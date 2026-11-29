@@ -9,9 +9,9 @@
 
 Турнирный сайт Arena - [https://arena.projectset.ru/sandbox?p=dots](https://arena.projectset.ru/sandbox?p=dots)
 
-DASHBOARD_TOKEN для просмотра логов из хоста бота - c2aa2b35b55c86dae9f78b46577a961067fd72d8c563f8e2
+DASHBOARD_TOKEN для просмотра логов из хоста бота - ***********************************************
 
-Пароль от НАШЕГО токена: 0909
+Пароль от НАШЕГО токена: ****
 
 ## Быстрый старт
 
