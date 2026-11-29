@@ -19,7 +19,7 @@ export function validateCheckpoint(state) {
   const vector = (values, length) => Array.isArray(values) && values.length === length && values.every(Number.isFinite);
   const weights = state?.weights;
   if (state?.version !== 1 || !Number.isSafeInteger(state.size) || state.size < 4 || state.size > 100 ||
-      !Number.isSafeInteger(state.cycle) || state.cycle < 1 ||
+      !Number.isSafeInteger(state.cycle) || state.cycle < 0 ||
       !Number.isSafeInteger(state.nextGame) || state.nextGame < 0 ||
       !Array.isArray(weights?.hidden) || weights.hidden.length !== HIDDEN ||
       !weights.hidden.every(row => vector(row, INPUTS + 1)) ||

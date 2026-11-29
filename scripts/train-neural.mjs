@@ -178,38 +178,57 @@ const qualifies = result => result.timeouts === 0 && result.wins > result.losses
 
 const state = loadOptional(modelPath) ??
   { version: 1, size, cycle: 0, nextGame: 1, weights: createWeights(seededRandom(44849)) };
+state.nextColor ??= 'red';
+state.batchGames ??= 0;
+state.pendingEvaluation ??= false;
+if (!['red', 'blue'].includes(state.nextColor) || !Number.isSafeInteger(state.batchGames) ||
+    state.batchGames < 0 || typeof state.pendingEvaluation !== 'boolean' ||
+    (state.nextColor === 'blue') !== (state.batchGames % 2 === 1) ||
+    (state.pendingEvaluation && (state.cycle === 0 || state.batchGames !== 0))) {
+  throw new Error('Повреждён прогресс обучения в файле весов');
+}
 let champion = loadOptional(championPath);
 await mkdir(dirname(modelPath), { recursive: true });
 await mkdir(dirname(championPath), { recursive: true });
 
 for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); completed++) {
-  const examples = { policy: [], arbiter: [] };
-  const margins = [];
-  for (let pair = 0; pair < pairs && !stopping; pair++) {
-    for (const color of [RED, BLUE]) {
-      if (stopping) break;
-      margins.push(await episode(state, state.nextGame + pair, color, examples));
+  while (!stopping && !state.pendingEvaluation) {
+    const examples = { policy: [], arbiter: [] };
+    const seed = state.nextGame;
+    const color = state.nextColor === 'red' ? RED : BLUE;
+    const difference = await episode(state, seed, color, examples);
+    if (stopping) break;
+    for (const [head, rows] of Object.entries(examples)) {
+      for (const row of rows) trainPair(state.weights, head, ...row, head === 'policy' ? 0.005 : 0.03);
     }
+    state.batchGames++;
+    state.nextColor = NAME[opp(color)];
+    if (color === BLUE) {
+      state.nextGame++;
+      if (state.batchGames >= pairs * 2) {
+        state.cycle++;
+        state.batchGames = 0;
+        state.pendingEvaluation = true;
+      }
+    }
+    await save(modelPath, state);
+    console.log(JSON.stringify({ game: seed, color: NAME[color], cycle: state.cycle, margin: difference,
+      nextSeed: state.nextGame, nextColor: state.nextColor, policyExamples: examples.policy.length,
+      arbiterExamples: examples.arbiter.length, checkpoint: modelPath }));
   }
   if (stopping) break;
-  for (const [head, rows] of Object.entries(examples)) {
-    for (const row of rows) trainPair(state.weights, head, ...row, head === 'policy' ? 0.005 : 0.03);
-  }
-  state.cycle++;
-  state.nextGame += pairs;
-  await save(modelPath, state);
-  console.log(JSON.stringify({ cycle: state.cycle, games: margins.length, nextSeed: state.nextGame,
-    policyExamples: examples.policy.length, arbiterExamples: examples.arbiter.length,
-    wins: margins.filter(value => value > 0).length, draws: margins.filter(value => value === 0).length,
-    losses: margins.filter(value => value < 0).length, checkpoint: modelPath }));
   const firstSeed = -1 - (state.cycle - 1) * evalPairs;
   const baseline = await evaluate(state, null, firstSeed);
-  const previous = !stopping && champion && qualifies(baseline) ? await evaluate(state, champion, firstSeed) : null;
-  const promoted = !stopping && qualifies(baseline) && (!champion || (previous && qualifies(previous)));
+  const previous = !stopping && champion && champion.cycle < state.cycle && qualifies(baseline)
+    ? await evaluate(state, champion, firstSeed) : null;
+  if (stopping) break;
+  const promoted = qualifies(baseline) && (!champion || (previous && qualifies(previous)));
   if (promoted) {
-    await save(championPath, state);
-    champion = structuredClone(state);
+    champion = structuredClone({ ...state, pendingEvaluation: false });
+    await save(championPath, champion);
   }
+  state.pendingEvaluation = false;
+  await save(modelPath, state);
   console.log(JSON.stringify({ evaluation: state.cycle, firstSeed, baseline, previous, promoted: Boolean(promoted),
     championCycle: champion?.cycle ?? null }));
   if (!stopping && (cycles === 0 || completed + 1 < cycles)) await delay(idleMs);
