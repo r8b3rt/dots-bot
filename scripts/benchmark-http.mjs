@@ -4,9 +4,19 @@ import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { loadArena, seededRandom } from '../tests/support/arena.mjs';
 
-const { DotsGame, NAME } = await loadArena();
+const { DotsGame, NAME } = process.env.DOTS_ENGINE ? await loadArena() :
+  await import('../tests/support/arena-reference.mjs');
 const { createBotServer } = await import(pathToFileURL(resolve(process.argv[3] ?? 'server/index.js')));
-const { games } = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const { games } = process.argv[2] ? JSON.parse(await readFile(process.argv[2], 'utf8')) : { games: {} };
+const sizes = [...new Set((process.env.DOTS_BENCH_SIZES ?? '20,50,100').split(',').map(Number))];
+if (sizes.some(size => !Number.isInteger(size) || size < 4 || size > 100)) {
+  throw new RangeError('DOTS_BENCH_SIZES должен содержать размеры поля от 4 до 100 через запятую');
+}
+if (process.env.DOTS_AI_MODE === 'neural') {
+  const { loadCheckpoint } = await import('../ai/neural.js');
+  const { size } = loadCheckpoint();
+  if (!sizes.includes(size)) throw new Error(`Добавьте размер модели ${size} в DOTS_BENCH_SIZES`);
+}
 let fallbacks = 0;
 const server = createBotServer({ botToken: '', gameLogs: { record(event) { if (event.fallback) fallbacks++; } } });
 server.listen(0, '127.0.0.1');
@@ -33,10 +43,10 @@ try {
       arena.play(x, y, color);
     }
   }
-  for (const n of [50, 100]) {
+  for (const n of sizes) {
     const arena = new DotsGame(n, n);
     const random = seededRandom(n);
-    for (const density of [0.01, 0.4, 0.8]) {
+    for (const density of [0, 0.01, 0.4, 0.8]) {
       while (arena.order.length < n * n * density) {
         const i = Math.floor(random() * n * n);
         if (arena.owner[i]) continue;
@@ -46,7 +56,7 @@ try {
       }
       arena._settle();
       await sample(arena);
-      if (density === 0.8 && n === 100) await Promise.all(Array.from({ length: 4 }, () => sample(arena)));
+      if (density === 0.8) await Promise.all(Array.from({ length: 4 }, () => sample(arena)));
     }
   }
   await new Promise(resolve => setImmediate(resolve));
