@@ -5,6 +5,7 @@ import { DotsGame } from './support/arena-reference.mjs';
 import { chooseMove } from '../bot/index.js';
 import { adviser } from '../ai/local-advisers.js';
 import { loadAdvice } from '../ai/hybrid.js';
+import { createNeuralAdvice, createWeights } from '../ai/neural.js';
 import { requestBudget, responseLimit } from '../bot/time-budget.js';
 
 const crisis = JSON.parse(readFileSync(new URL('./fixtures/hardware-245.json', import.meta.url)));
@@ -33,6 +34,15 @@ test('Hardware, ход 245: все режимы достигают лучшей 
     const move = chooseMove(crisis, { advice });
     assert.equal(worstReply(move.x, move.y), best);
   }
+  const weights = createWeights(() => 0.75);
+  weights.policy.fill(-100);
+  weights.arbiter.fill(100);
+  const model = { size: 20, weights };
+  const advice = createNeuralAdvice(model, crisis);
+  for (const [x, y] of arena.freeCells()) assert.ok(Math.abs(advice(arena.owner, arena.idx(x, y))) <= 8);
+  const move = chooseMove(crisis, { advice });
+  assert.equal(worstReply(move.x, move.y), best);
+  assert.equal(createNeuralAdvice({ ...model, size: 8 }, crisis), undefined);
 });
 test('ошибка одного советника сохраняет второй, отсутствие обоих сохраняет поиск', () => {
   const model = { policy: [0, 0, 0, 0, 0, 0], risk: [NaN] };
