@@ -22,6 +22,8 @@ const moveTimeoutMs = integer('DOTS_TRAIN_MOVE_MS', 100, 10, 60_000);
 const idleMs = integer('DOTS_TRAIN_IDLE_MS', 2000, 0, 60_000);
 const evalPairs = integer('DOTS_TRAIN_EVAL_PAIRS', 1, 1, 20);
 const evalMoveMs = integer('DOTS_TRAIN_EVAL_MOVE_MS', 800, 10, 60_000);
+const selfPlayEvery = integer('DOTS_TRAIN_SELFPLAY_EVERY', 0, 0, 1000);
+const reviewLimit = integer('DOTS_TRAIN_REVIEW_POSITIONS', 3, 1, 12);
 const modelPath = resolve(process.env.DOTS_NEURAL_MODEL || MODEL_PATH);
 const championPath = resolve(process.env.DOTS_NEURAL_CHAMPION || `${modelPath}.champion.json`);
 if (championPath.toLowerCase() === modelPath.toLowerCase()) throw new Error('Укажите разные файлы для кандидата и проверенных весов');
@@ -75,30 +77,34 @@ function modelMove(state, request) {
   return teacher(request, { advice: createNeuralAdvice(state, request) });
 }
 
-async function rollout(position, move, color, gameId) {
+async function rollout(position, move, color, gameId, playOpponent) {
   const game = position.clone();
   play(game, move);
   while (!game.full && !stopping) {
     const request = requestFor(game, gameId);
-    play(game, game.turn === color ? teacher(request) : await opponent(request));
+    play(game, game.turn === color ? teacher(request) : await playOpponent(request));
     if (game.order.length % 16 === 0) await yieldToEvents();
   }
   return margin(game, color);
 }
 
-async function episode(state, pair, color, examples) {
+async function episode(state, pair, color, examples, champion) {
   const { weights } = state;
   const { game, random } = startGame(pair);
   const gameId = `${run}-${pair}-${color}`;
-  const branchFrom = Math.floor(size ** 2 * (0.55 + 0.2 * random()));
-  let compared = false;
+  const selfPlay = selfPlayEvery > 0 && pair % selfPlayEvery === 0;
+  const referenceModel = selfPlay ? (champion ?? state) : null;
+  const playOpponent = referenceModel ? request => modelMove(referenceModel, request) : opponent;
+  const source = referenceModel ? { opponent: champion ? 'champion' : 'mirror', opponentCycle: referenceModel.cycle } :
+    { opponent: endpoint ? 'http' : 'teacher' };
+  const reviews = Array(reviewLimit);
   const index = ({ x, y }) => y * size + x;
   while (!game.full && !stopping) {
     if (game.order.length % 16 === 0) await yieldToEvents();
     if (stopping) break;
     const request = requestFor(game, gameId);
     if (game.turn !== color) {
-      play(game, await opponent(request));
+      play(game, await playOpponent(request));
       continue;
     }
     const baseline = teacher(request);
@@ -113,20 +119,35 @@ async function episode(state, pair, color, examples) {
         { x: randomCell[0], y: randomCell[1] };
       examples.policy.push([cellFeatures(input, index(baseline)), cellFeatures(input, index(negative)), 1]);
     }
-    const alternative = index(selected) !== index(baseline) ? selected : proposed;
-    if (!compared && game.order.length >= branchFrom && index(alternative) !== index(baseline)) {
-      compared = true;
-      const prediction = await rollout(game, alternative, color, `${gameId}-neural`);
-      if (stopping) break;
-      const reference = await rollout(game, baseline, color, `${gameId}-teacher`);
-      if (!stopping && prediction !== reference) {
-        const target = (1 + Math.tanh((prediction - reference) / 4)) / 2;
-        examples.arbiter.push([cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target]);
+    const changed = index(selected) !== index(baseline);
+    const alternative = changed ? selected : proposed;
+    const progress = game.order.length / (size * size);
+    const slot = Math.floor((progress - 0.5) * 2 * reviewLimit);
+    if (slot >= 0 && slot < reviewLimit && index(alternative) !== index(baseline)) {
+      const priority = Number(changed) + random();
+      if (!reviews[slot] || priority > reviews[slot].priority) {
+        reviews[slot] = { position: game.clone(), input, alternative, baseline, priority };
       }
     }
     play(game, selected);
   }
-  return margin(game, color);
+  let reviewed = 0;
+  for (const review of reviews) {
+    if (stopping) break;
+    if (!review) continue;
+    const { position, input, alternative, baseline } = review;
+    const branch = `${gameId}-${position.order.length}`;
+    const prediction = await rollout(position, alternative, color, `${branch}-neural`, playOpponent);
+    if (stopping) break;
+    const reference = await rollout(position, baseline, color, `${branch}-teacher`, playOpponent);
+    if (stopping) break;
+    reviewed++;
+    if (prediction !== reference) {
+      const target = (1 + Math.tanh((prediction - reference) / 4)) / 2;
+      examples.arbiter.push([cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target]);
+    }
+  }
+  return { difference: margin(game, color), reviewed, ...source };
 }
 
 async function evaluate(candidate, reference, firstSeed) {
@@ -196,7 +217,7 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
     const examples = { policy: [], arbiter: [] };
     const seed = state.nextGame;
     const color = state.nextColor === 'red' ? RED : BLUE;
-    const difference = await episode(state, seed, color, examples);
+    const { difference, ...review } = await episode(state, seed, color, examples, champion);
     if (stopping) break;
     for (const [head, rows] of Object.entries(examples)) {
       for (const row of rows) trainPair(state.weights, head, ...row, head === 'policy' ? 0.005 : 0.03);
@@ -214,7 +235,7 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
     await save(modelPath, state);
     console.log(JSON.stringify({ game: seed, color: NAME[color], cycle: state.cycle, margin: difference,
       nextSeed: state.nextGame, nextColor: state.nextColor, policyExamples: examples.policy.length,
-      arbiterExamples: examples.arbiter.length, checkpoint: modelPath }));
+      arbiterExamples: examples.arbiter.length, ...review, checkpoint: modelPath }));
   }
   if (stopping) break;
   const firstSeed = -1 - (state.cycle - 1) * evalPairs;
