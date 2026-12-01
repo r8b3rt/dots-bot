@@ -55,7 +55,9 @@ function requestFor(game, gameId) {
 }
 
 function play(game, move) {
-  if (!game.play(move?.x, move?.y).ok) throw new Error('Игрок вернул недопустимый ход');
+  const result = game.play(move?.x, move?.y);
+  if (!result.ok) throw new Error('Игрок вернул недопустимый ход');
+  return result;
 }
 
 function margin(game, color) {
@@ -65,12 +67,14 @@ function margin(game, color) {
 function startGame(pair) {
   const random = seededRandom(Math.imul(pair, 0x9e3779b1));
   const game = new DotsGame(size, size);
+  const replay = [];
   for (let opening = 0; opening < 2; opening++) {
     const free = game.freeCells();
     const [x, y] = free[Math.floor(random() * free.length)];
     play(game, { x, y });
+    replay.push([x, y]);
   }
-  return { game, random };
+  return { game, random, replay };
 }
 
 function modelMove(state, request) {
@@ -90,7 +94,7 @@ async function rollout(position, move, color, gameId, playOpponent) {
 
 async function episode(state, pair, color, examples, champion) {
   const { weights } = state;
-  const { game, random } = startGame(pair);
+  const { game, random, replay } = startGame(pair);
   const gameId = `${run}-${pair}-${color}`;
   const selfPlay = selfPlayEvery > 0 && pair % selfPlayEvery === 0;
   const referenceModel = selfPlay ? (champion ?? state) : null;
@@ -98,13 +102,22 @@ async function episode(state, pair, color, examples, champion) {
   const source = referenceModel ? { opponent: champion ? 'champion' : 'mirror', opponentCycle: referenceModel.cycle } :
     { opponent: endpoint ? 'http' : 'teacher' };
   const reviews = Array(reviewLimit);
+  const recentDecisions = [];
+  let worstLoss;
   const index = ({ x, y }) => y * size + x;
   while (!game.full && !stopping) {
     if (game.order.length % 16 === 0) await yieldToEvents();
     if (stopping) break;
     const request = requestFor(game, gameId);
     if (game.turn !== color) {
-      play(game, await playOpponent(request));
+      const move = await playOpponent(request);
+      const { killed } = play(game, move);
+      replay.push([move.x, move.y]);
+      const lost = killed.filter(point => point.color === color).length;
+      if (lost >= 3 && recentDecisions.length) {
+        const decision = recentDecisions.at(-1);
+        if (!worstLoss || lost > worstLoss.lost) worstLoss = { ...decision, lost };
+      }
       continue;
     }
     const baseline = teacher(request);
@@ -121,6 +134,8 @@ async function episode(state, pair, color, examples, champion) {
     }
     const changed = index(selected) !== index(baseline);
     const alternative = changed ? selected : proposed;
+    if (changed) recentDecisions.push({ position: game.clone(), input, alternative, baseline });
+    if (recentDecisions.length && game.order.length - recentDecisions[0].position.order.length >= 6) recentDecisions.shift();
     const progress = game.order.length / (size * size);
     const slot = Math.floor((progress - 0.5) * 2 * reviewLimit);
     if (slot >= 0 && slot < reviewLimit && index(alternative) !== index(baseline)) {
@@ -130,9 +145,12 @@ async function episode(state, pair, color, examples, champion) {
       }
     }
     play(game, selected);
+    replay.push([selected.x, selected.y]);
   }
   let reviewed = 0;
-  for (const review of reviews) {
+  const prioritized = worstLoss ? [worstLoss, ...reviews.filter(review => review &&
+    review.position.order.length !== worstLoss.position.order.length)].slice(0, reviewLimit) : reviews;
+  for (const review of prioritized) {
     if (stopping) break;
     if (!review) continue;
     const { position, input, alternative, baseline } = review;
@@ -147,7 +165,11 @@ async function episode(state, pair, color, examples, champion) {
       examples.arbiter.push([cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target]);
     }
   }
-  return { difference: margin(game, color), reviewed, ...source };
+  const difference = margin(game, color);
+  const lossDecision = worstLoss && { ply: worstLoss.position.order.length,
+    played: worstLoss.alternative, teacher: worstLoss.baseline };
+  return { difference, reviewed, lossReview: worstLoss?.lost ?? 0, lossDecision,
+    replay: difference <= -20 ? replay : undefined, ...source };
 }
 
 async function evaluate(candidate, reference, firstSeed) {
