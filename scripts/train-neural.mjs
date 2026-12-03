@@ -125,15 +125,16 @@ async function episode(state, pair, color, examples, champion) {
     const input = encodePosition(request);
     const proposed = proposeMove(weights, input);
     const selected = modelMove(state, request);
-    const free = game.freeCells().filter(([x, y]) => x !== baseline.x || y !== baseline.y);
-    if (free.length) {
-      const randomCell = free[Math.floor(random() * free.length)];
-      const negative = index(proposed) !== index(baseline) && random() < 0.5 ? proposed :
-        { x: randomCell[0], y: randomCell[1] };
-      examples.policy.push([cellFeatures(input, index(baseline)), cellFeatures(input, index(negative)), 1]);
-    }
     const changed = index(selected) !== index(baseline);
     const alternative = changed ? selected : proposed;
+    const free = game.freeCells().filter(([x, y]) => {
+      const cell = y * size + x;
+      return cell !== index(baseline) && cell !== index(alternative);
+    });
+    if (free.length) {
+      const [x, y] = free[Math.floor(random() * free.length)];
+      examples.policy.push([cellFeatures(input, index(baseline)), cellFeatures(input, y * size + x), 1]);
+    }
     if (changed) recentDecisions.push({ position: game.clone(), input, alternative, baseline });
     if (recentDecisions.length && game.order.length - recentDecisions[0].position.order.length >= 6) recentDecisions.shift();
     const progress = game.order.length / (size * size);
@@ -162,7 +163,7 @@ async function episode(state, pair, color, examples, champion) {
     reviewed++;
     if (prediction !== reference) {
       const target = (1 + Math.tanh((prediction - reference) / 4)) / 2;
-      examples.arbiter.push([cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target]);
+      examples.compared.push([cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target]);
     }
   }
   const difference = margin(game, color);
@@ -236,13 +237,15 @@ await mkdir(dirname(championPath), { recursive: true });
 
 for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); completed++) {
   while (!stopping && !state.pendingEvaluation) {
-    const examples = { policy: [], arbiter: [] };
+    const examples = { policy: [], compared: [] };
     const seed = state.nextGame;
     const color = state.nextColor === 'red' ? RED : BLUE;
     const { difference, ...review } = await episode(state, seed, color, examples, champion);
     if (stopping) break;
-    for (const [head, rows] of Object.entries(examples)) {
-      for (const row of rows) trainPair(state.weights, head, ...row, head === 'policy' ? 0.005 : 0.03);
+    for (const row of examples.policy) trainPair(state.weights, 'policy', ...row, 0.005);
+    for (const row of examples.compared) {
+      trainPair(state.weights, 'policy', ...row, 0.02);
+      trainPair(state.weights, 'arbiter', ...row, 0.03);
     }
     state.batchGames++;
     state.nextColor = NAME[opp(color)];
@@ -257,7 +260,8 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
     await save(modelPath, state);
     console.log(JSON.stringify({ game: seed, color: NAME[color], cycle: state.cycle, margin: difference,
       nextSeed: state.nextGame, nextColor: state.nextColor, policyExamples: examples.policy.length,
-      arbiterExamples: examples.arbiter.length, ...review, checkpoint: modelPath }));
+      policyReviewExamples: examples.compared.length, arbiterExamples: examples.compared.length,
+      ...review, checkpoint: modelPath }));
   }
   if (stopping) break;
   const firstSeed = -1 - (state.cycle - 1) * evalPairs;
