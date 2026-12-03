@@ -24,6 +24,10 @@ const evalPairs = integer('DOTS_TRAIN_EVAL_PAIRS', 1, 1, 20);
 const evalMoveMs = integer('DOTS_TRAIN_EVAL_MOVE_MS', 800, 10, 60_000);
 const selfPlayEvery = integer('DOTS_TRAIN_SELFPLAY_EVERY', 0, 0, 1000);
 const reviewLimit = integer('DOTS_TRAIN_REVIEW_POSITIONS', 3, 1, 12);
+const selfPlayOpponent = process.env.DOTS_TRAIN_SELFPLAY_OPPONENT ?? 'champion';
+if (!['champion', 'previous'].includes(selfPlayOpponent)) {
+  throw new Error('DOTS_TRAIN_SELFPLAY_OPPONENT: champion или previous');
+}
 const modelPath = resolve(process.env.DOTS_NEURAL_MODEL || MODEL_PATH);
 const championPath = resolve(process.env.DOTS_NEURAL_CHAMPION || `${modelPath}.champion.json`);
 if (championPath.toLowerCase() === modelPath.toLowerCase()) throw new Error('Укажите разные файлы для кандидата и проверенных весов');
@@ -97,10 +101,15 @@ async function episode(state, pair, color, examples, champion) {
   const { game, random, replay } = startGame(pair);
   const gameId = `${run}-${pair}-${color}`;
   const selfPlay = selfPlayEvery > 0 && pair % selfPlayEvery === 0;
-  const referenceModel = selfPlay ? (champion ?? state) : null;
+  const savedOpponent = selfPlayOpponent === 'previous' ? state.previous : champion;
+  const referenceModel = selfPlay ? (savedOpponent ?? state) : null;
   const playOpponent = referenceModel ? request => modelMove(referenceModel, request) : opponent;
-  const source = referenceModel ? { opponent: champion ? 'champion' : 'mirror', opponentCycle: referenceModel.cycle } :
-    { opponent: endpoint ? 'http' : 'teacher' };
+  const source = referenceModel ? {
+    opponent: savedOpponent ? selfPlayOpponent : 'mirror', opponentCycle: referenceModel.cycle,
+    ...(savedOpponent && selfPlayOpponent === 'previous' && {
+      opponentSeed: referenceModel.nextGame, opponentColor: referenceModel.nextColor,
+    }),
+  } : { opponent: endpoint ? 'http' : 'teacher' };
   const reviews = Array(reviewLimit);
   const recentDecisions = [];
   let worstLoss;
@@ -225,6 +234,7 @@ const state = loadOptional(modelPath) ??
 state.nextColor ??= 'red';
 state.batchGames ??= 0;
 state.pendingEvaluation ??= false;
+if (state.previous) validateCheckpoint(state.previous);
 if (!['red', 'blue'].includes(state.nextColor) || !Number.isSafeInteger(state.batchGames) ||
     state.batchGames < 0 || typeof state.pendingEvaluation !== 'boolean' ||
     (state.nextColor === 'blue') !== (state.batchGames % 2 === 1) ||
@@ -242,6 +252,12 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
     const color = state.nextColor === 'red' ? RED : BLUE;
     const { difference, ...review } = await episode(state, seed, color, examples, champion);
     if (stopping) break;
+    if (selfPlayOpponent === 'previous') {
+      state.previous = { version: state.version, size, cycle: state.cycle, nextGame: seed,
+        nextColor: NAME[color], weights: structuredClone(state.weights) };
+    } else {
+      delete state.previous;
+    }
     for (const row of examples.policy) trainPair(state.weights, 'policy', ...row, 0.005);
     for (const row of examples.compared) {
       trainPair(state.weights, 'policy', ...row, 0.02);
@@ -271,7 +287,8 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
   if (stopping) break;
   const promoted = qualifies(baseline) && (!champion || (previous && qualifies(previous)));
   if (promoted) {
-    champion = structuredClone({ ...state, pendingEvaluation: false });
+    const { previous: _previous, ...snapshot } = state;
+    champion = structuredClone({ ...snapshot, pendingEvaluation: false });
     await save(championPath, champion);
   }
   state.pendingEvaluation = false;
