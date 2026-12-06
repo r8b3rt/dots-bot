@@ -131,6 +131,13 @@
     }
     .arena-menu a { display: block; padding: .4rem .6rem; color: var(--ink); border-radius: 3px; }
     .arena-menu a:hover, .arena-menu a:focus-visible { color: var(--accent); background: var(--panel); }
+    .team-menu ul { width: min(22rem, calc(100vw - 3rem)); }
+    .team-menu li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+    .team-menu button { border-color: transparent; text-align: left; }
+    .team-status { display: inline-flex; align-items: center; gap: .35rem; padding-right: .4rem; white-space: nowrap; }
+    .team-status::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: var(--muted); }
+    .team-status[data-online="true"]::before { background: #228552; }
+    .team-status[data-online="false"]::before { background: #cf4141; }
     .game-picker { scroll-margin-top: 10rem; }
     .archive-controls { display: grid; gap: .45rem; margin: .7rem 0; }
     .archive-actions, .board-tools { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
@@ -214,7 +221,10 @@
         <div><dt>Ошибки</dt><dd id="errors">—</dd></div>
       </dl>
       <div class="address-tools">
-        <button id="copy-address" type="button">Скопировать адрес бота</button>
+        <details id="team-menu" class="arena-menu team-menu">
+          <summary>Адреса команд</summary>
+          <ul id="team-addresses" aria-label="Адреса и доступность серверов"></ul>
+        </details>
         <details id="arena-menu" class="arena-menu">
           <summary>Перейти на сайт Арены</summary>
           <ul>
@@ -1292,25 +1302,88 @@
         if (index >= frames.length - 1) stopReplay();
       }, 700);
     });
-    byId('copy-address').hidden = !['http:', 'https:'].includes(location.protocol);
-    byId('copy-address').addEventListener('click', async () => {
+    const teamMenu = byId('team-menu');
+    const teamAddresses = byId('team-addresses');
+    let teamRequest;
+
+    function showTeamMessage(message) {
+      const row = document.createElement('li');
+      row.textContent = message;
+      teamAddresses.replaceChildren(row);
+    }
+
+    async function refreshTeamAddresses() {
+      if (!teamMenu.open || document.hidden || teamRequest) return;
+      if (!teamAddresses.querySelector('button')) showTeamMessage('Проверяем серверы…');
+      teamRequest = fetchJson('/api/team-addresses');
       try {
-        await navigator.clipboard.writeText(location.origin);
+        const teams = await teamRequest;
+        const existingRows = new Map(Array.from(teamAddresses.children, row => [row.dataset.address, row]));
+        const rows = teams.map(({ name, address, online }) => {
+          let row = existingRows.get(address);
+          if (!row) {
+            row = document.createElement('li');
+            row.dataset.address = address;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = name;
+            button.title = address;
+            const status = document.createElement('span');
+            status.className = 'team-status caption';
+            row.append(button, status);
+          }
+          const status = row.lastElementChild;
+          status.dataset.online = String(online);
+          status.textContent = online ? 'На связи' : 'Недоступен';
+          return row;
+        });
+        if (rows.some((row, index) => teamAddresses.children[index] !== row)) {
+          teamAddresses.replaceChildren(...rows);
+        }
+      } catch {
+        if (!teamAddresses.querySelector('button')) showTeamMessage('Не удалось загрузить список.');
+        for (const status of teamAddresses.querySelectorAll('.team-status')) {
+          delete status.dataset.online;
+          status.textContent = 'Нет данных';
+        }
+      } finally {
+        teamRequest = undefined;
+      }
+    }
+
+    let teamTimer;
+    teamMenu.addEventListener('toggle', () => {
+      clearInterval(teamTimer);
+      if (!teamMenu.open) return;
+      notice('copy-message', '');
+      refreshTeamAddresses();
+      teamTimer = setInterval(refreshTeamAddresses, 15000);
+    });
+    document.addEventListener('visibilitychange', refreshTeamAddresses);
+    teamAddresses.addEventListener('click', async (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const { address } = button.parentElement.dataset;
+      try {
+        await navigator.clipboard.writeText(address);
         notice('copy-message', 'Адрес скопирован.');
       } catch {
-        notice('copy-message', `Адрес бота: ${location.origin}`);
+        notice('copy-message', address);
       }
+      teamMenu.open = false;
+      teamMenu.querySelector('summary').focus();
     });
-    const arenaMenu = byId('arena-menu');
-    document.addEventListener('click', (event) => {
-      if (arenaMenu.open && !arenaMenu.contains(event.target)) arenaMenu.open = false;
-    });
-    arenaMenu.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || !arenaMenu.open) return;
-      event.preventDefault();
-      arenaMenu.open = false;
-      arenaMenu.querySelector('summary').focus();
-    });
+    for (const menu of [teamMenu, byId('arena-menu')]) {
+      document.addEventListener('click', (event) => {
+        if (menu.open && !menu.contains(event.target)) menu.open = false;
+      });
+      menu.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !menu.open) return;
+        event.preventDefault();
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      });
+    }
     const restartDialog = byId('restart-dialog');
     const restartForm = byId('restart-form');
     const restartSubmit = restartForm.querySelector('[type=submit]');
