@@ -17,6 +17,31 @@ import { createGameLogs } from './game-logs.js';
 const BODY_LIMIT_BYTES = 8 * 1024 * 1024;
 const MAX_CACHED_GAMES = 128;
 const MAX_CACHED_MOVES = 3000;
+const TEAM_NAMES = [
+  'Hardware',
+  'Rottenfish',
+  'Десептиконы',
+  'Их было четверо',
+  'Нежизнеспособные',
+  'сварочные работы',
+  'фиксики',
+];
+
+async function checkTeamServer(name, index) {
+  const address = `https://d0${index + 1}.projectset.ru`;
+  let online = false;
+  try {
+    const response = await fetch(`${address}/v1/health`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(3500),
+    });
+    online = response.ok;
+    await response.body?.cancel();
+  } catch {
+    online = false;
+  }
+  return { name, address, online };
+}
 
 function sendJson(res, statusCode, data) {
   res.writeHead(statusCode, {
@@ -336,6 +361,12 @@ export function createBotServer({
         if (status === 200) sendJson(res, 200, { ok: true });
         else if (status === 429) sendError(res, 429, 'too_many_attempts', 'Слишком много попыток');
         else sendError(res, 401, 'unauthorized', 'Неверный пароль');
+        return;
+      }
+      if (serveDashboard && req.method === 'GET' && rawPath === '/api/team-addresses') {
+        if (!requireDashboardAccess(req, res)) return;
+        const teams = await Promise.all(TEAM_NAMES.map(checkTeamServer));
+        sendJson(res, 200, teams);
         return;
       }
       if (req.method === 'GET' && rawPath === '/api/status') {
