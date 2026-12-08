@@ -50,6 +50,8 @@ async function loadPlayer(name, switches, role) {
   if (name === 'greedy') return (_request, game, random) => greedyMove(game, random);
   const url = name === 'current' ? new URL('../bot/index.js', import.meta.url) : pathToFileURL(resolve(name));
   url.searchParams.set('role', role);
+  const run = new URL(import.meta.url).search;
+  if (run) url.searchParams.set('match', run);
   const { chooseMove, TACTICS } = await import(url);
   assert.equal(typeof chooseMove, 'function', name);
   for (const key of switches.split(',').filter(Boolean)) {
@@ -80,6 +82,8 @@ for (const opponentName of opponents) {
     let draws = 0;
     let losses = 0;
     let difference = 0;
+    let bigLosses = 0;
+    let bigWins = 0;
     let pointsFor = 0;
     let pointsAgainst = 0;
     let partial = 0;
@@ -122,6 +126,8 @@ for (const opponentName of opponents) {
         pointsFor += game.scoreOf(playerColor);
         pointsAgainst += game.scoreOf(opp(playerColor));
         difference += delta;
+        if (game.full && delta <= -20) bigLosses++;
+        if (game.full && delta >= 20) bigWins++;
         const result = forfeited ? (forfeited === playerColor ? -1 : 1) : delta;
         if (result > 0) wins++;
         else if (result < 0) losses++;
@@ -132,7 +138,7 @@ for (const opponentName of opponents) {
     console.log(JSON.stringify({
       player: playerName, playerFlags, opponent: opponentName, opponentFlags, size, seed, games, wins, draws, losses,
       meanPointsFor: pointsFor / games, meanPointsAgainst: pointsAgainst / games,
-      meanScoreDifference: difference / games, winRate95: wilson(wins, games), moveTimeoutMs,
+      meanScoreDifference: difference / games, bigLosses, bigWins, winRate95: wilson(wins, games), moveTimeoutMs,
       maxPlies: maxPlies === Infinity ? null : maxPlies, partial, timeouts,
     }));
   }

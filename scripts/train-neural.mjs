@@ -24,10 +24,16 @@ const evalPairs = integer('DOTS_TRAIN_EVAL_PAIRS', 1, 1, 20);
 const evalMoveMs = integer('DOTS_TRAIN_EVAL_MOVE_MS', 800, 10, 60_000);
 const selfPlayEvery = integer('DOTS_TRAIN_SELFPLAY_EVERY', 0, 0, 1000);
 const reviewLimit = integer('DOTS_TRAIN_REVIEW_POSITIONS', 3, 1, 12);
+const lossReviewMs = integer('DOTS_TRAIN_LOSS_REVIEW_MS', moveTimeoutMs, moveTimeoutMs, 60_000);
 const selfPlayOpponent = process.env.DOTS_TRAIN_SELFPLAY_OPPONENT ?? 'champion';
-if (!['champion', 'previous'].includes(selfPlayOpponent)) {
-  throw new Error('DOTS_TRAIN_SELFPLAY_OPPONENT: champion или previous');
+if (!['champion', 'previous', 'mixed'].includes(selfPlayOpponent)) {
+  throw new Error('DOTS_TRAIN_SELFPLAY_OPPONENT: champion, previous или mixed');
 }
+const archives = (process.env.DOTS_TRAIN_ARCHIVES ?? '').split(';').filter(Boolean).map(path => {
+  const model = loadCheckpoint(path);
+  if (model.size !== size) throw new Error(`Архив рассчитан на другой размер: ${path}`);
+  return model;
+});
 const modelPath = resolve(process.env.DOTS_NEURAL_MODEL || MODEL_PATH);
 const championPath = resolve(process.env.DOTS_NEURAL_CHAMPION || `${modelPath}.champion.json`);
 if (championPath.toLowerCase() === modelPath.toLowerCase()) throw new Error('Укажите разные файлы для кандидата и проверенных весов');
@@ -85,11 +91,11 @@ function modelMove(state, request) {
   return teacher(request, { advice: createNeuralAdvice(state, request) });
 }
 
-async function rollout(position, move, color, gameId, playOpponent) {
+async function rollout(position, move, color, gameId, playOpponent, budget) {
   const game = position.clone();
   play(game, move);
   while (!game.full && !stopping) {
-    const request = requestFor(game, gameId);
+    const request = { ...requestFor(game, gameId), moveTimeoutMs: budget };
     play(game, game.turn === color ? teacher(request) : await playOpponent(request));
     if (game.order.length % 16 === 0) await yieldToEvents();
   }
@@ -100,13 +106,16 @@ async function episode(state, pair, color, examples, champion) {
   const { weights } = state;
   const { game, random, replay } = startGame(pair);
   const gameId = `${run}-${pair}-${color}`;
-  const selfPlay = selfPlayEvery > 0 && pair % selfPlayEvery === 0;
-  const savedOpponent = selfPlayOpponent === 'previous' ? state.previous : champion;
+  const leagueSlot = pair % 4;
+  const selfPlay = selfPlayEvery > 0 && pair % selfPlayEvery === 0 && !(selfPlayOpponent === 'mixed' && leagueSlot === 2);
+  const opponentKind = selfPlayOpponent === 'mixed' ? (leagueSlot === 3 ? 'archive' : 'previous') : selfPlayOpponent;
+  const frozen = archives[Math.floor(pair / 4) % archives.length] ?? champion;
+  const savedOpponent = opponentKind === 'previous' ? state.previous : opponentKind === 'archive' ? frozen : champion;
   const referenceModel = selfPlay ? (savedOpponent ?? state) : null;
   const playOpponent = referenceModel ? request => modelMove(referenceModel, request) : opponent;
   const source = referenceModel ? {
-    opponent: savedOpponent ? selfPlayOpponent : 'mirror', opponentCycle: referenceModel.cycle,
-    ...(savedOpponent && selfPlayOpponent === 'previous' && {
+    opponent: savedOpponent ? opponentKind : 'mirror', opponentCycle: referenceModel.cycle,
+    ...(savedOpponent && opponentKind === 'previous' && {
       opponentSeed: referenceModel.nextGame, opponentColor: referenceModel.nextColor,
     }),
   } : { opponent: endpoint ? 'http' : 'teacher' };
@@ -165,14 +174,17 @@ async function episode(state, pair, color, examples, champion) {
     if (!review) continue;
     const { position, input, alternative, baseline } = review;
     const branch = `${gameId}-${position.order.length}`;
-    const prediction = await rollout(position, alternative, color, `${branch}-neural`, playOpponent);
+    const budget = review === worstLoss ? lossReviewMs : moveTimeoutMs;
+    const prediction = await rollout(position, alternative, color, `${branch}-neural`, playOpponent, budget);
     if (stopping) break;
-    const reference = await rollout(position, baseline, color, `${branch}-teacher`, playOpponent);
+    const reference = await rollout(position, baseline, color, `${branch}-teacher`, playOpponent, budget);
     if (stopping) break;
     reviewed++;
     if (prediction !== reference) {
       const target = (1 + Math.tanh((prediction - reference) / 4)) / 2;
-      examples.compared.push([cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target]);
+      const row = [cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target];
+      examples.compared.push(row);
+      if (review === worstLoss) examples.lossReplay = [Array.from(row[0]), Array.from(row[1]), target];
     }
   }
   const difference = margin(game, color);
@@ -183,7 +195,7 @@ async function episode(state, pair, color, examples, champion) {
 }
 
 async function evaluate(candidate, reference, firstSeed) {
-  const result = { wins: 0, draws: 0, losses: 0, margin: 0, timeouts: 0 };
+  const result = { wins: 0, draws: 0, losses: 0, margin: 0, timeouts: 0, bigLosses: 0, bigWins: 0 };
   for (let pair = 0; pair < evalPairs; pair++) {
     for (const color of [RED, BLUE]) {
       const { game } = startGame(firstSeed - pair);
@@ -200,6 +212,8 @@ async function evaluate(candidate, reference, firstSeed) {
       if (stopping) return result;
       const difference = margin(game, color);
       result.margin += difference;
+      if (difference <= -20) result.bigLosses++;
+      if (difference >= 20) result.bigWins++;
       result[difference > 0 ? 'wins' : difference < 0 ? 'losses' : 'draws']++;
     }
   }
@@ -227,13 +241,14 @@ function loadOptional(path) {
   }
 }
 
-const qualifies = result => result.timeouts === 0 && result.wins > result.losses && result.margin > 0;
+const qualifies = result => result.timeouts === 0 && result.wins > result.losses && result.margin > 0 && result.bigLosses <= result.bigWins;
 
 const state = loadOptional(modelPath) ??
   { version: 1, size, cycle: 0, nextGame: 1, weights: createWeights(seededRandom(44849)) };
 state.nextColor ??= 'red';
 state.batchGames ??= 0;
 state.pendingEvaluation ??= false;
+state.lossReplay ??= [];
 if (state.previous) validateCheckpoint(state.previous);
 if (!['red', 'blue'].includes(state.nextColor) || !Number.isSafeInteger(state.batchGames) ||
     state.batchGames < 0 || typeof state.pendingEvaluation !== 'boolean' ||
@@ -252,7 +267,7 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
     const color = state.nextColor === 'red' ? RED : BLUE;
     const { difference, ...review } = await episode(state, seed, color, examples, champion);
     if (stopping) break;
-    if (selfPlayOpponent === 'previous') {
+    if (selfPlayOpponent !== 'champion') {
       state.previous = { version: state.version, size, cycle: state.cycle, nextGame: seed,
         nextColor: NAME[color], weights: structuredClone(state.weights) };
     } else {
@@ -263,6 +278,14 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
       trainPair(state.weights, 'policy', ...row, 0.02);
       trainPair(state.weights, 'arbiter', ...row, 0.03);
     }
+    const replayCount = Math.min(2, state.lossReplay.length);
+    for (let i = 0; i < replayCount; i++) {
+      const index = (Math.imul(seed, 31) + color + i) >>> 0;
+      const row = state.lossReplay[index % state.lossReplay.length];
+      trainPair(state.weights, 'policy', ...row, 0.01);
+      trainPair(state.weights, 'arbiter', ...row, 0.015);
+    }
+    if (examples.lossReplay) state.lossReplay = [...state.lossReplay, examples.lossReplay].slice(-64);
     state.batchGames++;
     state.nextColor = NAME[opp(color)];
     if (color === BLUE) {
@@ -276,7 +299,7 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
     await save(modelPath, state);
     console.log(JSON.stringify({ game: seed, color: NAME[color], cycle: state.cycle, margin: difference,
       nextSeed: state.nextGame, nextColor: state.nextColor, policyExamples: examples.policy.length,
-      policyReviewExamples: examples.compared.length, arbiterExamples: examples.compared.length,
+      policyReviewExamples: examples.compared.length, arbiterExamples: examples.compared.length, replayExamples: replayCount,
       ...review, checkpoint: modelPath }));
   }
   if (stopping) break;
@@ -287,7 +310,7 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
   if (stopping) break;
   const promoted = qualifies(baseline) && (!champion || (previous && qualifies(previous)));
   if (promoted) {
-    const { previous: _previous, ...snapshot } = state;
+    const { previous: _previous, lossReplay: _lossReplay, ...snapshot } = state;
     champion = structuredClone({ ...snapshot, pendingEvaluation: false });
     await save(championPath, champion);
   }
