@@ -6,9 +6,32 @@ import { chooseMove } from '../bot/index.js';
 import { adviser } from '../ai/local-advisers.js';
 import { loadAdvice } from '../ai/hybrid.js';
 import { createNeuralAdvice, createWeights } from '../ai/neural.js';
+import { reviewMoves } from '../ai/teacher-review.js';
 import { requestBudget, responseLimit } from '../bot/time-budget.js';
 
 const crisis = JSON.parse(readFileSync(new URL('./fixtures/hardware-245.json', import.meta.url)));
+test('углублённый разбор проверяет обе ветки и сохраняет исходную позицию', () => {
+  const game = DotsGame.fromMoves(4, 4, [[1, 1], [2, 2]]);
+  const before = game.snapshot();
+  const played = { x: 0, y: 1 };
+  const teacher = { x: 1, y: 0 };
+  const audit = reviewMoves(game, 'review-test', 1, { 1: 'red', 2: 'blue' }, played, teacher, 80);
+  assert.deepEqual(audit.probes.slice(0, 2).map(branch => branch.move), [played, teacher]);
+  assert.ok(audit.probes.length <= 3);
+  for (const { line, margin, move } of audit.probes) {
+    const branch = game.clone();
+    assert.ok(branch.play(move.x, move.y).ok);
+    assert.equal(line.length, 4);
+    for (const reply of line) {
+      const result = branch.play(reply.x, reply.y);
+      assert.ok(result.ok);
+      assert.deepEqual(reply.lost, result.killed.filter(point => point.color === 1).map(({ x, y }) => [x, y]));
+    }
+    assert.equal(margin, branch.scoreOf(1) - branch.scoreOf(2));
+  }
+  assert.deepEqual(game.snapshot(), before);
+});
+
 test('Hardware, ход 245: все режимы достигают лучшей возможной разницы после ответа', () => {
   const arena = new DotsGame(20, 20);
   for (const [name, code] of [['red', 1], ['blue', 2]]) {

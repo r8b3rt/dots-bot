@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { setImmediate as yieldToEvents, setTimeout as delay } from 'node:timers/promises';
 import { chooseMove as teacher } from '../bot/index.js';
 import { encodePosition } from '../ai/position.js';
+import { reviewMoves } from '../ai/teacher-review.js';
 import {
   MODEL_PATH, cellFeatures, createNeuralAdvice, createWeights, loadCheckpoint, proposeMove, trainPair, validateCheckpoint,
 } from '../ai/neural.js';
@@ -25,6 +26,7 @@ const evalMoveMs = integer('DOTS_TRAIN_EVAL_MOVE_MS', 800, 10, 60_000);
 const selfPlayEvery = integer('DOTS_TRAIN_SELFPLAY_EVERY', 0, 0, 1000);
 const reviewLimit = integer('DOTS_TRAIN_REVIEW_POSITIONS', 3, 1, 12);
 const lossReviewMs = integer('DOTS_TRAIN_LOSS_REVIEW_MS', moveTimeoutMs, moveTimeoutMs, 60_000);
+const deepReviewMs = integer('DOTS_TRAIN_DEEP_REVIEW_MS', 0, 0, 60_000);
 const selfPlayOpponent = process.env.DOTS_TRAIN_SELFPLAY_OPPONENT ?? 'champion';
 if (!['champion', 'previous', 'mixed'].includes(selfPlayOpponent)) {
   throw new Error('DOTS_TRAIN_SELFPLAY_OPPONENT: champion, previous или mixed');
@@ -89,6 +91,18 @@ function startGame(pair) {
 
 function modelMove(state, request) {
   return teacher(request, { advice: createNeuralAdvice(state, request) });
+}
+
+function deepLesson(position, alternative, baseline, color, id) {
+  const audit = reviewMoves(position, id, color, NAME, alternative, baseline, deepReviewMs);
+  const played = audit.probes[0];
+  // Compare checked alternatives only when the short continuations differ in material.
+  const best = audit.probes.reduce((a, b) => b.margin > a.margin ? b : a);
+  const gain = best.margin - played.margin;
+  const input = encodePosition({ ...position.snapshot(), you: NAME[color] });
+  const features = ({ x, y }) => Array.from(cellFeatures(input, y * size + x));
+  const row = gain >= 2 ? [features(best.move), features(played.move), (1 + Math.tanh(gain / 4)) / 2] : null;
+  return { audit, gain, row };
 }
 
 async function rollout(position, move, color, gameId, playOpponent, budget) {
@@ -167,6 +181,7 @@ async function episode(state, pair, color, examples, champion) {
     replay.push([selected.x, selected.y]);
   }
   let reviewed = 0;
+  let deepReview;
   const prioritized = worstLoss ? [worstLoss, ...reviews.filter(review => review &&
     review.position.order.length !== worstLoss.position.order.length)].slice(0, reviewLimit) : reviews;
   for (const review of prioritized) {
@@ -174,6 +189,16 @@ async function episode(state, pair, color, examples, champion) {
     if (!review) continue;
     const { position, input, alternative, baseline } = review;
     const branch = `${gameId}-${position.order.length}`;
+    if (review === worstLoss && deepReviewMs) {
+      const { audit, row, gain } = deepLesson(position, alternative, baseline, color, branch);
+      deepReview = { ...audit, gain };
+      if (row) {
+        examples.compared.push(row);
+        examples.lossReplay = row;
+        reviewed++;
+        continue;
+      }
+    }
     const budget = review === worstLoss ? lossReviewMs : moveTimeoutMs;
     const prediction = await rollout(position, alternative, color, `${branch}-neural`, playOpponent, budget);
     if (stopping) break;
@@ -190,22 +215,30 @@ async function episode(state, pair, color, examples, champion) {
   const difference = margin(game, color);
   const lossDecision = worstLoss && { ply: worstLoss.position.order.length,
     played: worstLoss.alternative, teacher: worstLoss.baseline };
-  return { difference, reviewed, lossReview: worstLoss?.lost ?? 0, lossDecision,
+  return { difference, reviewed, lossReview: worstLoss?.lost ?? 0, lossDecision, deepReview,
     replay: difference <= -20 ? replay : undefined, ...source };
 }
 
-async function evaluate(candidate, reference, firstSeed) {
+async function evaluate(candidate, reference, firstSeed, failures) {
   const result = { wins: 0, draws: 0, losses: 0, margin: 0, timeouts: 0, bigLosses: 0, bigWins: 0 };
   for (let pair = 0; pair < evalPairs; pair++) {
     for (const color of [RED, BLUE]) {
-      const { game } = startGame(firstSeed - pair);
+      const { game, replay } = startGame(firstSeed - pair);
+      let largestCapture;
       while (!game.full && !stopping) {
         const request = { ...requestFor(game, `${run}-eval-${firstSeed}-${pair}-${color}`), moveTimeoutMs: evalMoveMs };
         const player = game.turn === color ? candidate : reference;
         const started = performance.now();
         const move = player ? modelMove(player, request) : teacher(request);
         if (performance.now() - started > evalMoveMs) result.timeouts++;
-        play(game, move);
+        const { killed } = play(game, move);
+        replay.push([move.x, move.y]);
+        if (game.turn === color && failures) {
+          const lost = killed.filter(point => point.color === color).length;
+          if (lost >= 3 && (!largestCapture || lost > largestCapture.lost)) {
+            largestCapture = { ply: replay.length, lost };
+          }
+        }
         // Let signal handlers run even when both players are synchronous.
         if (game.order.length % 16 === 0) await yieldToEvents();
       }
@@ -214,10 +247,35 @@ async function evaluate(candidate, reference, firstSeed) {
       result.margin += difference;
       if (difference <= -20) result.bigLosses++;
       if (difference >= 20) result.bigWins++;
+      if (failures && difference <= -20) failures.push({ seed: firstSeed - pair, color, difference, replay, largestCapture });
       result[difference > 0 ? 'wins' : difference < 0 ? 'losses' : 'draws']++;
     }
   }
   return result;
+}
+
+function diagnoseFailure(failure) {
+  const { replay, color, seed, largestCapture } = failure;
+  if (!largestCapture) return null;
+  const game = new DotsGame(size, size);
+  const firstPly = Math.max(2, largestCapture.ply - 10);
+  let first;
+  let divergences = 0;
+  for (let ply = 0; ply < largestCapture.ply; ply++) {
+    const [x, y] = replay[ply];
+    if (ply >= firstPly && game.turn === color) {
+      const id = `${run}-diagnostic-${seed}-${color}-${ply}`;
+      const baseline = teacher({ ...requestFor(game, id), moveTimeoutMs: evalMoveMs });
+      if (x !== baseline.x || y !== baseline.y) {
+        const check = { ply, ...deepLesson(game, { x, y }, baseline, color, id) };
+        if (check.row) return check;
+        first ??= check;
+        if (++divergences === 2) break;
+      }
+    }
+    play(game, { x, y });
+  }
+  return first ?? null;
 }
 
 async function save(path, state) {
@@ -304,7 +362,8 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
   }
   if (stopping) break;
   const firstSeed = -1 - (state.cycle - 1) * evalPairs;
-  const baseline = await evaluate(state, null, firstSeed);
+  const failures = [];
+  const baseline = await evaluate(state, null, firstSeed, deepReviewMs ? failures : undefined);
   const previous = !stopping && champion && champion.cycle < state.cycle && qualifies(baseline)
     ? await evaluate(state, champion, firstSeed) : null;
   if (stopping) break;
@@ -313,6 +372,15 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
     const { previous: _previous, lossReplay: _lossReplay, ...snapshot } = state;
     champion = structuredClone({ ...snapshot, pendingEvaluation: false });
     await save(championPath, champion);
+  }
+  if (failures.length) {
+    const worst = failures.reduce((a, b) => b.difference < a.difference ? b : a);
+    const diagnostic = diagnoseFailure(worst);
+    for (const failure of failures) {
+      console.log(JSON.stringify({ evaluationLoss: state.cycle, ...failure, color: NAME[failure.color],
+        ...(failure === worst && diagnostic && { diagnostic: { ply: diagnostic.ply, gain: diagnostic.gain, ...diagnostic.audit } }) }));
+    }
+    if (diagnostic?.row) state.lossReplay = [...state.lossReplay, diagnostic.row].slice(-64);
   }
   state.pendingEvaluation = false;
   await save(modelPath, state);

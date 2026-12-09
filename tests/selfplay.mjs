@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
+import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadArena, seededRandom } from './support/arena.mjs';
 
@@ -9,6 +10,7 @@ const pairs = Number(process.env.DOTS_PAIRS ?? 100);
 const seed = Number(process.env.DOTS_SEED ?? 1);
 const moveTimeoutMs = Number(process.env.DOTS_MOVE_TIMEOUT ?? 30);
 const maxPlies = Number(process.env.DOTS_MAX_PLIES ?? Infinity);
+const replayPath = process.env.DOTS_MATCH_REPLAYS;
 const gameTimeoutMs = 900_000;
 assert(sizes.every(n => Number.isInteger(n) && n >= 2 && n <= 100));
 assert(Number.isSafeInteger(pairs) && pairs >= 1 && Number.isSafeInteger(seed));
@@ -92,10 +94,12 @@ for (const opponentName of opponents) {
       for (const playerColor of [RED, BLUE]) {
         const random = seededRandom(seed + pair);
         const game = new DotsGame(size, size);
+        const replay = replayPath ? [] : null;
         // Одна и та же пара стартовых ходов при обмене цветов.
         for (let ply = 0; ply < 2; ply++) {
           const { x, y } = randomMove(game, random);
           assert(game.play(x, y).ok);
+          replay?.push([x, y]);
         }
         let timeLeftMs = gameTimeoutMs;
         let forfeited;
@@ -120,13 +124,18 @@ for (const opponentName of opponents) {
             timeLeftMs -= elapsed;
           }
           assert.ok(game.play(move?.x, move?.y).ok, JSON.stringify({ request, move }));
+          replay?.push([move.x, move.y]);
         }
         if (!game.full && !forfeited && timeLeftMs > 0) partial++;
         const delta = game.scoreOf(playerColor) - game.scoreOf(opp(playerColor));
         pointsFor += game.scoreOf(playerColor);
         pointsAgainst += game.scoreOf(opp(playerColor));
         difference += delta;
-        if (game.full && delta <= -20) bigLosses++;
+        if (game.full && delta <= -20) {
+          bigLosses++;
+          if (replay) appendFileSync(replayPath, JSON.stringify({ player: playerName, opponent: opponentName,
+            size, seed: seed + pair, color: NAME[playerColor], margin: delta, moveTimeoutMs, replay }) + '\n');
+        }
         if (game.full && delta >= 20) bigWins++;
         const result = forfeited ? (forfeited === playerColor ? -1 : 1) : delta;
         if (result > 0) wins++;
