@@ -27,6 +27,9 @@ const selfPlayEvery = integer('DOTS_TRAIN_SELFPLAY_EVERY', 0, 0, 1000);
 const reviewLimit = integer('DOTS_TRAIN_REVIEW_POSITIONS', 3, 1, 12);
 const lossReviewMs = integer('DOTS_TRAIN_LOSS_REVIEW_MS', moveTimeoutMs, moveTimeoutMs, 60_000);
 const deepReviewMs = integer('DOTS_TRAIN_DEEP_REVIEW_MS', 0, 0, 60_000);
+const teacherStride = integer('DOTS_TRAIN_TEACHER_STRIDE', 1, 1, 20);
+const fullReviewLimit = integer('DOTS_TRAIN_FULL_REVIEW_LIMIT', reviewLimit, 0, 12);
+const fastReviews = fullReviewLimit < reviewLimit;
 const selfPlayOpponent = process.env.DOTS_TRAIN_SELFPLAY_OPPONENT ?? 'champion';
 if (!['champion', 'previous', 'mixed'].includes(selfPlayOpponent)) {
   throw new Error('DOTS_TRAIN_SELFPLAY_OPPONENT: champion, previous или mixed');
@@ -93,15 +96,18 @@ function modelMove(state, request) {
   return teacher(request, { advice: createNeuralAdvice(state, request) });
 }
 
-function deepLesson(position, alternative, baseline, color, id) {
-  const audit = reviewMoves(position, id, color, NAME, alternative, baseline, deepReviewMs);
+function deepLesson(position, alternative, baseline, color, id, budget = deepReviewMs, learnWins = false) {
+  const audit = reviewMoves(position, id, color, NAME, alternative, baseline, budget);
   const played = audit.probes[0];
   // Compare checked alternatives only when the short continuations differ in material.
-  const best = audit.probes.reduce((a, b) => b.margin > a.margin ? b : a);
-  const gain = best.margin - played.margin;
-  const input = encodePosition({ ...position.snapshot(), you: NAME[color] });
-  const features = ({ x, y }) => Array.from(cellFeatures(input, y * size + x));
-  const row = gain >= 2 ? [features(best.move), features(played.move), (1 + Math.tanh(gain / 4)) / 2] : null;
+  const best = audit.probes.slice(1).reduce((a, b) => !a || b.margin > a.margin ? b : a, null);
+  const gain = best ? best.margin - played.margin : 0;
+  let row = null;
+  if (gain >= 2 || (learnWins && gain <= -2)) {
+    const input = encodePosition({ ...position.snapshot(), you: NAME[color] });
+    const features = ({ x, y }) => Array.from(cellFeatures(input, y * size + x));
+    row = [features(best.move), features(played.move), (1 + Math.tanh(gain / 4)) / 2];
+  }
   return { audit, gain, row };
 }
 
@@ -117,6 +123,7 @@ async function rollout(position, move, color, gameId, playOpponent, budget) {
 }
 
 async function episode(state, pair, color, examples, champion) {
+  const started = performance.now();
   const { weights } = state;
   const { game, random, replay } = startGame(pair);
   const gameId = `${run}-${pair}-${color}`;
@@ -136,6 +143,7 @@ async function episode(state, pair, color, examples, champion) {
   const reviews = Array(reviewLimit);
   const recentDecisions = [];
   let worstLoss;
+  let teacherSearches = 0;
   const index = ({ x, y }) => y * size + x;
   while (!game.full && !stopping) {
     if (game.order.length % 16 === 0) await yieldToEvents();
@@ -152,53 +160,75 @@ async function episode(state, pair, color, examples, champion) {
       }
       continue;
     }
-    const baseline = teacher(request);
-    if (!game.isFree(baseline?.x, baseline?.y)) throw new Error('Учитель вернул недопустимый ход');
-    const input = encodePosition(request);
-    const proposed = proposeMove(weights, input);
     const selected = modelMove(state, request);
-    const changed = index(selected) !== index(baseline);
-    const alternative = changed ? selected : proposed;
-    const free = game.freeCells().filter(([x, y]) => {
-      const cell = y * size + x;
-      return cell !== index(baseline) && cell !== index(alternative);
-    });
-    if (free.length) {
-      const [x, y] = free[Math.floor(random() * free.length)];
-      examples.policy.push([cellFeatures(input, index(baseline)), cellFeatures(input, y * size + x), 1]);
+    let baseline;
+    let alternative = selected;
+    if (Math.floor(game.order.length / 2) % teacherStride === 0) {
+      baseline = teacher(request);
+      teacherSearches++;
+      if (!game.isFree(baseline?.x, baseline?.y)) throw new Error('Учитель вернул недопустимый ход');
+      const input = encodePosition(request);
+      if (!fastReviews && index(selected) === index(baseline)) alternative = proposeMove(weights, input);
+      const free = game.freeCells().filter(([x, y]) => {
+        const cell = y * size + x;
+        return cell !== index(baseline) && cell !== index(alternative);
+      });
+      if (free.length) {
+        const [x, y] = free[Math.floor(random() * free.length)];
+        examples.policy.push([cellFeatures(input, index(baseline)), cellFeatures(input, y * size + x), 1]);
+      }
     }
-    if (changed) recentDecisions.push({ position: game.clone(), input, alternative, baseline });
+    const changed = baseline && index(selected) !== index(baseline);
+    const recent = fastReviews || changed ? { position: game.clone(), alternative, baseline } : null;
+    if (recent) recentDecisions.push(recent);
     if (recentDecisions.length && game.order.length - recentDecisions[0].position.order.length >= 6) recentDecisions.shift();
     const progress = game.order.length / (size * size);
     const slot = Math.floor((progress - 0.5) * 2 * reviewLimit);
-    if (slot >= 0 && slot < reviewLimit && index(alternative) !== index(baseline)) {
-      const priority = Number(changed) + random();
+    if (slot >= 0 && slot < reviewLimit && (fastReviews || !baseline || index(alternative) !== index(baseline))) {
+      const priority = Number(Boolean(changed)) + random();
       if (!reviews[slot] || priority > reviews[slot].priority) {
-        reviews[slot] = { position: game.clone(), input, alternative, baseline, priority };
+        reviews[slot] = { ...(recent ?? { position: game.clone(), alternative, baseline }), priority };
       }
     }
     play(game, selected);
     replay.push([selected.x, selected.y]);
   }
   let reviewed = 0;
+  let fullReviews = 0;
+  let shortReviews = 0;
   let deepReview;
+  let lossDecision;
   const prioritized = worstLoss ? [worstLoss, ...reviews.filter(review => review &&
     review.position.order.length !== worstLoss.position.order.length)].slice(0, reviewLimit) : reviews;
   for (const review of prioritized) {
     if (stopping) break;
     if (!review) continue;
-    const { position, input, alternative, baseline } = review;
+    const { position, alternative } = review;
     const branch = `${gameId}-${position.order.length}`;
-    if (review === worstLoss && deepReviewMs) {
-      const { audit, row, gain } = deepLesson(position, alternative, baseline, color, branch);
-      deepReview = { ...audit, gain };
+    let baseline = review.baseline;
+    if (!baseline) {
+      baseline = teacher(requestFor(position, branch));
+      teacherSearches++;
+    }
+    if (review === worstLoss) lossDecision = { ply: position.order.length, played: alternative, teacher: baseline };
+    if (fastReviews || (review === worstLoss && deepReviewMs)) {
+      const budget = review === worstLoss && deepReviewMs ? deepReviewMs : moveTimeoutMs * 2;
+      const { audit, row, gain } = deepLesson(position, alternative, baseline, color, branch, budget, fastReviews);
+      shortReviews++;
+      if (review === worstLoss) deepReview = { ...audit, gain };
       if (row) {
         examples.compared.push(row);
-        examples.lossReplay = row;
+        if (review === worstLoss && gain > 0) examples.lossReplay = row;
         reviewed++;
         continue;
       }
+      if (index(alternative) === index(baseline)) baseline = audit.deep ?? baseline;
     }
+    if (fullReviews >= fullReviewLimit || index(alternative) === index(baseline)) {
+      reviewed++;
+      continue;
+    }
+    fullReviews++;
     const budget = review === worstLoss ? lossReviewMs : moveTimeoutMs;
     const prediction = await rollout(position, alternative, color, `${branch}-neural`, playOpponent, budget);
     if (stopping) break;
@@ -207,15 +237,15 @@ async function episode(state, pair, color, examples, champion) {
     reviewed++;
     if (prediction !== reference) {
       const target = (1 + Math.tanh((prediction - reference) / 4)) / 2;
+      const input = encodePosition({ ...position.snapshot(), you: NAME[color] });
       const row = [cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target];
       examples.compared.push(row);
       if (review === worstLoss) examples.lossReplay = [Array.from(row[0]), Array.from(row[1]), target];
     }
   }
   const difference = margin(game, color);
-  const lossDecision = worstLoss && { ply: worstLoss.position.order.length,
-    played: worstLoss.alternative, teacher: worstLoss.baseline };
-  return { difference, reviewed, lossReview: worstLoss?.lost ?? 0, lossDecision, deepReview,
+  return { difference, reviewed, fullReviews, shortReviews, teacherSearches, elapsedMs: Math.round(performance.now() - started),
+    lossReview: worstLoss?.lost ?? 0, lossDecision, deepReview,
     replay: difference <= -20 ? replay : undefined, ...source };
 }
 
