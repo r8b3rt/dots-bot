@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
+import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { loadArena, seededRandom } from './support/arena.mjs';
 
@@ -9,6 +10,7 @@ const pairs = Number(process.env.DOTS_PAIRS ?? 100);
 const seed = Number(process.env.DOTS_SEED ?? 1);
 const moveTimeoutMs = Number(process.env.DOTS_MOVE_TIMEOUT ?? 30);
 const maxPlies = Number(process.env.DOTS_MAX_PLIES ?? Infinity);
+const replayPath = process.env.DOTS_MATCH_REPLAYS;
 const gameTimeoutMs = 900_000;
 assert(sizes.every(n => Number.isInteger(n) && n >= 2 && n <= 100));
 assert(Number.isSafeInteger(pairs) && pairs >= 1 && Number.isSafeInteger(seed));
@@ -50,6 +52,8 @@ async function loadPlayer(name, switches, role) {
   if (name === 'greedy') return (_request, game, random) => greedyMove(game, random);
   const url = name === 'current' ? new URL('../bot/index.js', import.meta.url) : pathToFileURL(resolve(name));
   url.searchParams.set('role', role);
+  const run = new URL(import.meta.url).search;
+  if (run) url.searchParams.set('match', run);
   const { chooseMove, TACTICS } = await import(url);
   assert.equal(typeof chooseMove, 'function', name);
   for (const key of switches.split(',').filter(Boolean)) {
@@ -80,6 +84,8 @@ for (const opponentName of opponents) {
     let draws = 0;
     let losses = 0;
     let difference = 0;
+    let bigLosses = 0;
+    let bigWins = 0;
     let pointsFor = 0;
     let pointsAgainst = 0;
     let partial = 0;
@@ -88,10 +94,12 @@ for (const opponentName of opponents) {
       for (const playerColor of [RED, BLUE]) {
         const random = seededRandom(seed + pair);
         const game = new DotsGame(size, size);
+        const replay = replayPath ? [] : null;
         // Одна и та же пара стартовых ходов при обмене цветов.
         for (let ply = 0; ply < 2; ply++) {
           const { x, y } = randomMove(game, random);
           assert(game.play(x, y).ok);
+          replay?.push([x, y]);
         }
         let timeLeftMs = gameTimeoutMs;
         let forfeited;
@@ -116,12 +124,19 @@ for (const opponentName of opponents) {
             timeLeftMs -= elapsed;
           }
           assert.ok(game.play(move?.x, move?.y).ok, JSON.stringify({ request, move }));
+          replay?.push([move.x, move.y]);
         }
         if (!game.full && !forfeited && timeLeftMs > 0) partial++;
         const delta = game.scoreOf(playerColor) - game.scoreOf(opp(playerColor));
         pointsFor += game.scoreOf(playerColor);
         pointsAgainst += game.scoreOf(opp(playerColor));
         difference += delta;
+        if (game.full && delta <= -20) {
+          bigLosses++;
+          if (replay) appendFileSync(replayPath, JSON.stringify({ player: playerName, opponent: opponentName,
+            size, seed: seed + pair, color: NAME[playerColor], margin: delta, moveTimeoutMs, replay }) + '\n');
+        }
+        if (game.full && delta >= 20) bigWins++;
         const result = forfeited ? (forfeited === playerColor ? -1 : 1) : delta;
         if (result > 0) wins++;
         else if (result < 0) losses++;
@@ -132,7 +147,7 @@ for (const opponentName of opponents) {
     console.log(JSON.stringify({
       player: playerName, playerFlags, opponent: opponentName, opponentFlags, size, seed, games, wins, draws, losses,
       meanPointsFor: pointsFor / games, meanPointsAgainst: pointsAgainst / games,
-      meanScoreDifference: difference / games, winRate95: wilson(wins, games), moveTimeoutMs,
+      meanScoreDifference: difference / games, bigLosses, bigWins, winRate95: wilson(wins, games), moveTimeoutMs,
       maxPlies: maxPlies === Infinity ? null : maxPlies, partial, timeouts,
     }));
   }

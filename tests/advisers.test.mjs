@@ -5,9 +5,56 @@ import { DotsGame } from './support/arena-reference.mjs';
 import { chooseMove } from '../bot/index.js';
 import { adviser } from '../ai/local-advisers.js';
 import { loadAdvice } from '../ai/hybrid.js';
+import { cellFeatures, createNeuralAdvice, createWeights, trainPair, validateCheckpoint, widenCheckpoint } from '../ai/neural.js';
+import { encodePosition } from '../ai/position.js';
+import { reviewMoves } from '../ai/teacher-review.js';
 import { requestBudget, responseLimit } from '../bot/time-budget.js';
 
 const crisis = JSON.parse(readFileSync(new URL('./fixtures/hardware-245.json', import.meta.url)));
+test('расширение модели сохраняет оценки старой сети и обучается на внешнем кольце', () => {
+  const weights = createWeights(() => 0.75);
+  weights.arbiter.fill(-0.02);
+  const source = { version: 1, size: 20, cycle: 1, nextGame: 3, weights };
+  const widened = widenCheckpoint(source, () => 0.65);
+  const position = { ...new DotsGame(20, 20).snapshot(), you: 'red' };
+  position.points.red = [[5, 5]];
+  const originalAdvice = createNeuralAdvice(source, position);
+  const widenedAdvice = createNeuralAdvice(widened, position);
+  for (let index = 0; index < 400; index++) assert.equal(widenedAdvice(null, index), originalAdvice(null, index));
+
+  const input = encodePosition(position);
+  const near = cellFeatures(input, 5 * 20 + 8, 2);
+  const far = cellFeatures(input, 5 * 20 + 9, 2);
+  assert.deepEqual(near.slice(0, 127), far.slice(0, 127));
+  assert.notDeepEqual(near, far);
+  trainPair(widened.weights, 'policy', near, far, 1);
+  assert.ok(widened.weights.policy.slice(16).some(value => value !== 0));
+  assert.notEqual(widenedAdvice(null, 5 * 20 + 8), widenedAdvice(null, 5 * 20 + 9));
+  assert.throws(() => validateCheckpoint({ ...source, version: 2 }), /формат/);
+});
+
+test('углублённый разбор проверяет обе ветки и сохраняет исходную позицию', () => {
+  const game = DotsGame.fromMoves(4, 4, [[1, 1], [2, 2]]);
+  const before = game.snapshot();
+  const played = { x: 0, y: 1 };
+  const teacher = { x: 1, y: 0 };
+  const audit = reviewMoves(game, 'review-test', 1, { 1: 'red', 2: 'blue' }, played, teacher, 80);
+  assert.deepEqual(audit.probes.slice(0, 2).map(branch => branch.move), [played, teacher]);
+  assert.ok(audit.probes.length <= 3);
+  for (const { line, margin, move } of audit.probes) {
+    const branch = game.clone();
+    assert.ok(branch.play(move.x, move.y).ok);
+    assert.equal(line.length, 4);
+    for (const reply of line) {
+      const result = branch.play(reply.x, reply.y);
+      assert.ok(result.ok);
+      assert.deepEqual(reply.lost, result.killed.filter(point => point.color === 1).map(({ x, y }) => [x, y]));
+    }
+    assert.equal(margin, branch.scoreOf(1) - branch.scoreOf(2));
+  }
+  assert.deepEqual(game.snapshot(), before);
+});
+
 test('Hardware, ход 245: все режимы достигают лучшей возможной разницы после ответа', () => {
   const arena = new DotsGame(20, 20);
   for (const [name, code] of [['red', 1], ['blue', 2]]) {
@@ -33,6 +80,15 @@ test('Hardware, ход 245: все режимы достигают лучшей 
     const move = chooseMove(crisis, { advice });
     assert.equal(worstReply(move.x, move.y), best);
   }
+  const weights = createWeights(() => 0.75);
+  weights.policy.fill(-100);
+  weights.arbiter.fill(100);
+  const model = { size: 20, weights };
+  const advice = createNeuralAdvice(model, crisis);
+  for (const [x, y] of arena.freeCells()) assert.ok(Math.abs(advice(arena.owner, arena.idx(x, y))) <= 8);
+  const move = chooseMove(crisis, { advice });
+  assert.equal(worstReply(move.x, move.y), best);
+  assert.equal(createNeuralAdvice({ ...model, size: 8 }, crisis), undefined);
 });
 test('ошибка одного советника сохраняет второй, отсутствие обоих сохраняет поиск', () => {
   const model = { policy: [0, 0, 0, 0, 0, 0], risk: [NaN] };

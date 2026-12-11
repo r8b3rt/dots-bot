@@ -1,0 +1,13 @@
+services:
+  dots-bot:
+    environment:
+      DOTS_AI_MODE: neural
+      DOTS_NEURAL_MODEL: /app/models/production.json
+      MAX_RESPONSE_TIME_MS: '800'
+    volumes:
+      - type: bind
+        source: ./models
+        target: /app/models
+        read_only: true
+        bind:
+          create_host_path: false
