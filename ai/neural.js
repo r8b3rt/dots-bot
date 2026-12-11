@@ -3,42 +3,67 @@ import { resolve } from 'node:path';
 import { encodePosition, selectLegalMove } from './position.js';
 
 export const MODEL_PATH = 'models/dots-neural.json';
-const INPUTS = 5 * 25 + 2;
-const HIDDEN = 16;
+const BASE_INPUTS = 5 * 25 + 2;
+const OUTER_RING = Array.from({ length: 49 }, (_, i) => [i % 7 - 3, Math.floor(i / 7) - 3])
+  .filter(([x, y]) => Math.max(Math.abs(x), Math.abs(y)) === 3);
+const layouts = {
+  1: { inputs: BASE_INPUTS, hidden: 16 },
+  2: { inputs: BASE_INPUTS + 5 * OUTER_RING.length, hidden: 48 },
+};
 
-export function createWeights(random) {
+export function createWeights(random, version = 1) {
+  const { inputs, hidden } = layouts[version];
   return {
-    hidden: Array.from({ length: HIDDEN }, () =>
-      Array.from({ length: INPUTS + 1 }, () => (random() - 0.5) * 0.2)),
-    policy: Array.from({ length: HIDDEN }, () => (random() - 0.5) * 0.2),
-    arbiter: Array(HIDDEN).fill(0),
+    hidden: Array.from({ length: hidden }, () =>
+      Array.from({ length: inputs + 1 }, () => (random() - 0.5) * 0.2)),
+    policy: Array.from({ length: hidden }, () => (random() - 0.5) * 0.2),
+    arbiter: Array(hidden).fill(0),
   };
 }
 
 export function validateCheckpoint(state) {
   const vector = (values, length) => Array.isArray(values) && values.length === length && values.every(Number.isFinite);
   const weights = state?.weights;
-  if (state?.version !== 1 || !Number.isSafeInteger(state.size) || state.size < 4 || state.size > 100 ||
+  const layout = Number.isInteger(state?.version) && layouts[state.version];
+  if (!layout || !Number.isSafeInteger(state.size) || state.size < 4 || state.size > 100 ||
       !Number.isSafeInteger(state.cycle) || state.cycle < 0 ||
       !Number.isSafeInteger(state.nextGame) || state.nextGame < 0 ||
-      !Array.isArray(weights?.hidden) || weights.hidden.length !== HIDDEN ||
-      !weights.hidden.every(row => vector(row, INPUTS + 1)) ||
-      !vector(weights.policy, HIDDEN) || !vector(weights.arbiter, HIDDEN)) {
+      !Array.isArray(weights?.hidden) || weights.hidden.length !== layout.hidden ||
+      !weights.hidden.every(row => vector(row, layout.inputs + 1)) ||
+      !vector(weights.policy, layout.hidden) || !vector(weights.arbiter, layout.hidden)) {
     throw new TypeError('Неверный формат контрольной точки нейросети');
   }
   return state;
+}
+
+export function widenCheckpoint(source, random) {
+  validateCheckpoint(source);
+  if (source.version !== 1) throw new Error('Для переноса нужна модель версии 1');
+  const weights = createWeights(random, 2);
+  const { inputs } = layouts[2];
+  weights.policy.fill(0);
+  for (const [i, old] of source.weights.hidden.entries()) {
+    const row = weights.hidden[i];
+    row.fill(0);
+    for (let j = 0; j < BASE_INPUTS; j++) row[j] = old[j];
+    row[inputs] = old[BASE_INPUTS];
+    weights.policy[i] = source.weights.policy[i];
+    weights.arbiter[i] = source.weights.arbiter[i];
+  }
+  const { size, cycle, nextGame } = source;
+  return validateCheckpoint({ version: 2, size, cycle, nextGame, weights });
 }
 
 export function loadCheckpoint(path = process.env.DOTS_NEURAL_MODEL || MODEL_PATH) {
   return validateCheckpoint(JSON.parse(readFileSync(resolve(path), 'utf8')));
 }
 
-export function cellFeatures(input, index) {
+export function cellFeatures(input, index, version = 1) {
   const { width, height, planes } = input;
   const size = width * height;
   const x = index % width;
   const y = Math.floor(index / width);
-  const features = new Float32Array(INPUTS);
+  const features = new Float32Array(layouts[version].inputs);
   for (let dy = -2; dy <= 2; dy++) {
     for (let dx = -2; dx <= 2; dx++) {
       const nx = x + dx;
@@ -49,15 +74,28 @@ export function cellFeatures(input, index) {
       for (let plane = 0; plane < 5; plane++) features[plane * 25 + offset] = planes[plane * size + cell];
     }
   }
-  features[INPUTS - 2] = Math.min(x, width - 1 - x, 4) / 4;
-  features[INPUTS - 1] = Math.min(y, height - 1 - y, 4) / 4;
+  features[BASE_INPUTS - 2] = Math.min(x, width - 1 - x, 4) / 4;
+  features[BASE_INPUTS - 1] = Math.min(y, height - 1 - y, 4) / 4;
+  if (version === 2) {
+    for (const [offset, [dx, dy]] of OUTER_RING.entries()) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+      const cell = ny * width + nx;
+      for (let plane = 0; plane < 5; plane++) {
+        features[BASE_INPUTS + plane * OUTER_RING.length + offset] = planes[plane * size + cell];
+      }
+    }
+  }
   return features;
 }
 
 function activate(weights, features) {
+  const active = [];
+  for (let i = 0; i < features.length; i++) if (features[i] !== 0) active.push(i);
   return weights.hidden.map(row => {
-    let sum = row[INPUTS];
-    for (let i = 0; i < INPUTS; i++) sum += row[i] * features[i];
+    let sum = row[features.length];
+    for (const i of active) sum += row[i] * features[i];
     return Math.tanh(sum);
   });
 }
@@ -66,11 +104,11 @@ function score(head, hidden) {
   return hidden.reduce((sum, value, index) => sum + value * head[index], 0);
 }
 
-export function proposeMove(weights, input, deadline = Infinity) {
+export function proposeMove(weights, input, deadline = Infinity, version = 1) {
   const scores = new Float64Array(input.legalMask.length);
   for (let index = 0; index < scores.length; index++) {
     if (index % 16 === 0 && performance.now() >= deadline) return null;
-    if (input.legalMask[index]) scores[index] = score(weights.policy, activate(weights, cellFeatures(input, index)));
+    if (input.legalMask[index]) scores[index] = score(weights.policy, activate(weights, cellFeatures(input, index, version)));
   }
   return selectLegalMove(scores, input);
 }
@@ -82,24 +120,27 @@ export function createNeuralAdvice(state, request) {
   const input = encodePosition(request);
   const { weights } = state;
   return (_board, index) => {
-    const hidden = activate(weights, cellFeatures(input, index));
+    const hidden = activate(weights, cellFeatures(input, index, state.version));
     return 3 * Math.tanh(score(weights.policy, hidden)) + 5 * Math.tanh(score(weights.arbiter, hidden));
   };
 }
 
 // Pairwise logistic loss. Both outputs share the same trainable hidden layer.
 export function trainPair(weights, output, first, second, target, learningRate = 0.02) {
+  if (first.length !== second.length || first.length + 1 !== weights.hidden[0].length) {
+    throw new TypeError('Размер обучающих признаков не соответствует модели');
+  }
   const head = weights[output];
   const a = activate(weights, first);
   const b = activate(weights, second);
   const logit = score(head, a) - score(head, b);
   const step = learningRate * (target - 1 / (1 + Math.exp(-logit)));
-  for (let j = 0; j < HIDDEN; j++) {
+  for (let j = 0; j < weights.hidden.length; j++) {
     const firstGradient = step * head[j] * (1 - a[j] ** 2);
     const secondGradient = step * head[j] * (1 - b[j] ** 2);
     const row = weights.hidden[j];
-    for (let i = 0; i < INPUTS; i++) row[i] += firstGradient * first[i] - secondGradient * second[i];
-    row[INPUTS] += firstGradient - secondGradient;
+    for (let i = 0; i < first.length; i++) row[i] += firstGradient * first[i] - secondGradient * second[i];
+    row[first.length] += firstGradient - secondGradient;
     head[j] += step * (a[j] - b[j]);
   }
 }

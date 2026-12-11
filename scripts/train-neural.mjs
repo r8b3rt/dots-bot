@@ -7,6 +7,7 @@ import { encodePosition } from '../ai/position.js';
 import { reviewMoves } from '../ai/teacher-review.js';
 import {
   MODEL_PATH, cellFeatures, createNeuralAdvice, createWeights, loadCheckpoint, proposeMove, trainPair, validateCheckpoint,
+  widenCheckpoint,
 } from '../ai/neural.js';
 import { loadArena, seededRandom } from '../tests/support/arena.mjs';
 
@@ -17,6 +18,10 @@ function integer(name, fallback, min, max) {
 }
 
 const size = integer('DOTS_TRAIN_SIZE', 8, 4, 100);
+const warmStart = process.env.DOTS_TRAIN_WARM_START;
+const modelVersion = process.env.DOTS_TRAIN_MODEL_VERSION || warmStart
+  ? integer('DOTS_TRAIN_MODEL_VERSION', 2, 1, 2) : undefined;
+if (warmStart && modelVersion !== 2) throw new Error('Перенос весов поддерживается только в модель версии 2');
 const pairs = integer('DOTS_TRAIN_PAIRS', 4, 1, 1000);
 const cycles = integer('DOTS_TRAIN_CYCLES', 0, 0, Number.MAX_SAFE_INTEGER);
 const moveTimeoutMs = integer('DOTS_TRAIN_MOVE_MS', 100, 10, 60_000);
@@ -96,7 +101,7 @@ function modelMove(state, request) {
   return teacher(request, { advice: createNeuralAdvice(state, request) });
 }
 
-function deepLesson(position, alternative, baseline, color, id, budget = deepReviewMs, learnWins = false) {
+function deepLesson(position, alternative, baseline, color, id, version, budget = deepReviewMs, learnWins = false) {
   const audit = reviewMoves(position, id, color, NAME, alternative, baseline, budget);
   const played = audit.probes[0];
   // Compare checked alternatives only when the short continuations differ in material.
@@ -105,7 +110,7 @@ function deepLesson(position, alternative, baseline, color, id, budget = deepRev
   let row = null;
   if (gain >= 2 || (learnWins && gain <= -2)) {
     const input = encodePosition({ ...position.snapshot(), you: NAME[color] });
-    const features = ({ x, y }) => Array.from(cellFeatures(input, y * size + x));
+    const features = ({ x, y }) => Array.from(cellFeatures(input, y * size + x, version));
     row = [features(best.move), features(played.move), (1 + Math.tanh(gain / 4)) / 2];
   }
   return { audit, gain, row };
@@ -124,7 +129,7 @@ async function rollout(position, move, color, gameId, playOpponent, budget) {
 
 async function episode(state, pair, color, examples, champion) {
   const started = performance.now();
-  const { weights } = state;
+  const { weights, version } = state;
   const { game, random, replay } = startGame(pair);
   const gameId = `${run}-${pair}-${color}`;
   const leagueSlot = pair % 4;
@@ -168,14 +173,14 @@ async function episode(state, pair, color, examples, champion) {
       teacherSearches++;
       if (!game.isFree(baseline?.x, baseline?.y)) throw new Error('Учитель вернул недопустимый ход');
       const input = encodePosition(request);
-      if (!fastReviews && index(selected) === index(baseline)) alternative = proposeMove(weights, input);
+      if (!fastReviews && index(selected) === index(baseline)) alternative = proposeMove(weights, input, Infinity, version);
       const free = game.freeCells().filter(([x, y]) => {
         const cell = y * size + x;
         return cell !== index(baseline) && cell !== index(alternative);
       });
       if (free.length) {
         const [x, y] = free[Math.floor(random() * free.length)];
-        examples.policy.push([cellFeatures(input, index(baseline)), cellFeatures(input, y * size + x), 1]);
+        examples.policy.push([cellFeatures(input, index(baseline), version), cellFeatures(input, y * size + x, version), 1]);
       }
     }
     const changed = baseline && index(selected) !== index(baseline);
@@ -213,7 +218,7 @@ async function episode(state, pair, color, examples, champion) {
     if (review === worstLoss) lossDecision = { ply: position.order.length, played: alternative, teacher: baseline };
     if (fastReviews || (review === worstLoss && deepReviewMs)) {
       const budget = review === worstLoss && deepReviewMs ? deepReviewMs : moveTimeoutMs * 2;
-      const { audit, row, gain } = deepLesson(position, alternative, baseline, color, branch, budget, fastReviews);
+      const { audit, row, gain } = deepLesson(position, alternative, baseline, color, branch, version, budget, fastReviews);
       shortReviews++;
       if (review === worstLoss) deepReview = { ...audit, gain };
       if (row) {
@@ -238,7 +243,7 @@ async function episode(state, pair, color, examples, champion) {
     if (prediction !== reference) {
       const target = (1 + Math.tanh((prediction - reference) / 4)) / 2;
       const input = encodePosition({ ...position.snapshot(), you: NAME[color] });
-      const row = [cellFeatures(input, index(alternative)), cellFeatures(input, index(baseline)), target];
+      const row = [cellFeatures(input, index(alternative), version), cellFeatures(input, index(baseline), version), target];
       examples.compared.push(row);
       if (review === worstLoss) examples.lossReplay = [Array.from(row[0]), Array.from(row[1]), target];
     }
@@ -284,7 +289,7 @@ async function evaluate(candidate, reference, firstSeed, failures) {
   return result;
 }
 
-function diagnoseFailure(failure) {
+function diagnoseFailure(failure, version) {
   const { replay, color, seed, largestCapture } = failure;
   if (!largestCapture) return null;
   const game = new DotsGame(size, size);
@@ -297,7 +302,7 @@ function diagnoseFailure(failure) {
       const id = `${run}-diagnostic-${seed}-${color}-${ply}`;
       const baseline = teacher({ ...requestFor(game, id), moveTimeoutMs: evalMoveMs });
       if (x !== baseline.x || y !== baseline.y) {
-        const check = { ply, ...deepLesson(game, { x, y }, baseline, color, id) };
+        const check = { ply, ...deepLesson(game, { x, y }, baseline, color, id, version) };
         if (check.row) return check;
         first ??= check;
         if (++divergences === 2) break;
@@ -331,8 +336,13 @@ function loadOptional(path) {
 
 const qualifies = result => result.timeouts === 0 && result.wins > result.losses && result.margin > 0 && result.bigLosses <= result.bigWins;
 
-const state = loadOptional(modelPath) ??
-  { version: 1, size, cycle: 0, nextGame: 1, weights: createWeights(seededRandom(44849)) };
+const version = modelVersion ?? 1;
+const random = seededRandom(44849);
+const state = loadOptional(modelPath) ?? (warmStart ? widenCheckpoint(loadCheckpoint(warmStart), random) :
+  { version, size, cycle: 0, nextGame: 1, weights: createWeights(random, version) });
+if (state.size !== size || (modelVersion && state.version !== modelVersion)) {
+  throw new Error('Размер поля или версия обучаемой модели не совпадает с настройками');
+}
 state.nextColor ??= 'red';
 state.batchGames ??= 0;
 state.pendingEvaluation ??= false;
@@ -385,7 +395,7 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
       }
     }
     await save(modelPath, state);
-    console.log(JSON.stringify({ game: seed, color: NAME[color], cycle: state.cycle, margin: difference,
+    console.log(JSON.stringify({ game: seed, color: NAME[color], cycle: state.cycle, modelVersion: state.version, margin: difference,
       nextSeed: state.nextGame, nextColor: state.nextColor, policyExamples: examples.policy.length,
       policyReviewExamples: examples.compared.length, arbiterExamples: examples.compared.length, replayExamples: replayCount,
       ...review, checkpoint: modelPath }));
@@ -405,7 +415,7 @@ for (let completed = 0; !stopping && (cycles === 0 || completed < cycles); compl
   }
   if (failures.length) {
     const worst = failures.reduce((a, b) => b.difference < a.difference ? b : a);
-    const diagnostic = diagnoseFailure(worst);
+    const diagnostic = diagnoseFailure(worst, state.version);
     for (const failure of failures) {
       console.log(JSON.stringify({ evaluationLoss: state.cycle, ...failure, color: NAME[failure.color],
         ...(failure === worst && diagnostic && { diagnostic: { ply: diagnostic.ply, gain: diagnostic.gain, ...diagnostic.audit } }) }));

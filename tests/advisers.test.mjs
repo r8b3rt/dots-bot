@@ -5,11 +5,34 @@ import { DotsGame } from './support/arena-reference.mjs';
 import { chooseMove } from '../bot/index.js';
 import { adviser } from '../ai/local-advisers.js';
 import { loadAdvice } from '../ai/hybrid.js';
-import { createNeuralAdvice, createWeights } from '../ai/neural.js';
+import { cellFeatures, createNeuralAdvice, createWeights, trainPair, validateCheckpoint, widenCheckpoint } from '../ai/neural.js';
+import { encodePosition } from '../ai/position.js';
 import { reviewMoves } from '../ai/teacher-review.js';
 import { requestBudget, responseLimit } from '../bot/time-budget.js';
 
 const crisis = JSON.parse(readFileSync(new URL('./fixtures/hardware-245.json', import.meta.url)));
+test('расширение модели сохраняет оценки старой сети и обучается на внешнем кольце', () => {
+  const weights = createWeights(() => 0.75);
+  weights.arbiter.fill(-0.02);
+  const source = { version: 1, size: 20, cycle: 1, nextGame: 3, weights };
+  const widened = widenCheckpoint(source, () => 0.65);
+  const position = { ...new DotsGame(20, 20).snapshot(), you: 'red' };
+  position.points.red = [[5, 5]];
+  const originalAdvice = createNeuralAdvice(source, position);
+  const widenedAdvice = createNeuralAdvice(widened, position);
+  for (let index = 0; index < 400; index++) assert.equal(widenedAdvice(null, index), originalAdvice(null, index));
+
+  const input = encodePosition(position);
+  const near = cellFeatures(input, 5 * 20 + 8, 2);
+  const far = cellFeatures(input, 5 * 20 + 9, 2);
+  assert.deepEqual(near.slice(0, 127), far.slice(0, 127));
+  assert.notDeepEqual(near, far);
+  trainPair(widened.weights, 'policy', near, far, 1);
+  assert.ok(widened.weights.policy.slice(16).some(value => value !== 0));
+  assert.notEqual(widenedAdvice(null, 5 * 20 + 8), widenedAdvice(null, 5 * 20 + 9));
+  assert.throws(() => validateCheckpoint({ ...source, version: 2 }), /формат/);
+});
+
 test('углублённый разбор проверяет обе ветки и сохраняет исходную позицию', () => {
   const game = DotsGame.fromMoves(4, 4, [[1, 1], [2, 2]]);
   const before = game.snapshot();
