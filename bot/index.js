@@ -649,14 +649,20 @@ function holdsAfterBlock(board, width, height, redCode, minimum, deadline) {
   return performance.now() < deadline;
 }
 
-function preventLateFork(board, width, height, redCode, { ours, enemy }, deadline) {
-  const minimumLoss = 6;
+function preventFork(board, width, height, redCode, { ours, enemy }, deadline, early) {
+  const minimumLoss = early ? 5 : 6;
   const initial = materialScore(board);
   const simulate = (position, index, color) =>
     applyMove(position, index, width, height, color, 3 - color, undefined, redCode).board;
   for (let index = 0; index < board.length; index++) {
     if (board[index] !== EMPTY || ours[index] || enemy[index]) continue;
     if (performance.now() >= deadline) break;
+    if (early) {
+      // On a sparse board, restrict preparations to extensions of an enemy wall.
+      const x = index % width;
+      if (!NEIGHBORS_8.some(([dx, dy]) => x + dx >= 0 && x + dx < width
+        && board[index + dy * width + dx] === ENEMY_LIVE)) continue;
+    }
     const prepared = applyMove(board, index, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).board;
     const territory = enclosed(prepared, width, height, OUR_LIVE);
     const closures = captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, territory, redCode);
@@ -664,7 +670,8 @@ function preventLateFork(board, width, height, redCode, { ours, enemy }, deadlin
     const loss = unavoidableForkLoss(prepared, closures.slice(0, 4).map(move => move.index), simulate, deadline);
     if (loss === null || loss < minimumLoss) continue;
     const blocked = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode).board;
-    if (holdsAfterBlock(blocked, width, height, redCode, initial, deadline)) return index;
+    // A single exposed stone is an acceptable price for preventing a large early fork.
+    if (holdsAfterBlock(blocked, width, height, redCode, initial - Number(early), deadline)) return index;
   }
   return -1;
 }
@@ -970,10 +977,12 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
 
   const forced = [...attacks, ...blocks].map(({ index }) => index);
   const ordinaryDeadline = started + thinkBudget * 0.8;
+  const earlyFork = freeCount > 100 && board.length - freeCount >= 10;
   if (attacks.length === 0 && dangers.length === 0 && board.length >= 100 && board.length <= 400
-    && freeCount > 7 && freeCount <= 100 && thinkBudget >= 150) {
-    const forkDeadline = Math.min(ordinaryDeadline, performance.now() + Math.min(90, thinkBudget * 0.2));
-    const block = preventLateFork(board, width, height, redCode, rootThreats, forkDeadline);
+    && freeCount > 7 && (freeCount <= 100 || earlyFork) && thinkBudget >= 150) {
+    const forkBudget = earlyFork ? Math.min(180, thinkBudget * 0.4) : Math.min(90, thinkBudget * 0.2);
+    const forkDeadline = Math.min(ordinaryDeadline, performance.now() + forkBudget);
+    const block = preventFork(board, width, height, redCode, rootThreats, forkDeadline, earlyFork);
     if (block >= 0) return moveAt(block);
   }
   let analysis;
