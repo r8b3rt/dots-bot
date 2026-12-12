@@ -43,7 +43,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
   const isLogin = isDeveloper && !signedIn;
   const type = isPage ? 'text/html; charset=utf-8' : TYPES.get(path.extname(relative));
   if (!type) return false;
-  if (!isPage && !signedIn && relative !== 'favicon.svg') return false;
+  if (!isPage && !signedIn && !['favicon.svg', 'theme.css'].includes(relative)) return false;
   const root = isPlayer ? WEB_ROOT : ROOT;
   const rootPrefix = root + path.sep;
   const filename = isLogin ? 'login.html' : isDeveloper || isPlayer ? 'index.html' : relative || 'menu.html';
@@ -61,7 +61,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
     if (isLogin || isPlayer) {
       const html = await readFile(target, 'utf8');
       const bodyTag = isLogin
-        ? `<body data-password-access="${passwordAccess}" data-token-access="${tokenAccess}">`
+        ? `<body data-password-access="${passwordAccess}" data-token-access="${tokenAccess}" class="entry-page">`
         : '<body data-hosted-player>';
       const page = Buffer.from(html.replace('<body>', bodyTag));
       size = page.length;

@@ -4,54 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dots Bot · панель</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230f172a%22%2F%3E%0A%20%20%3Cpolygon%20points%3D%2232%2C11%2053%2C32%2032%2C53%2011%2C32%22%20fill%3D%22%23ef4444%22%20fill-opacity%3D%220.18%22%20stroke%3D%22%23ef4444%22%20stroke-width%3D%225%22%20stroke-linejoin%3D%22round%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2232%22%20cy%3D%2211%22%20r%3D%226.5%22%20fill%3D%22%23ef4444%22%2F%3E%3Ccircle%20cx%3D%2253%22%20cy%3D%2232%22%20r%3D%226.5%22%20fill%3D%22%23ef4444%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2232%22%20cy%3D%2253%22%20r%3D%226.5%22%20fill%3D%22%23ef4444%22%2F%3E%3Ccircle%20cx%3D%2211%22%20cy%3D%2232%22%20r%3D%226.5%22%20fill%3D%22%23ef4444%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%227.5%22%20fill%3D%22%233b82f6%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M28.5%2028.5l7%207M35.5%2028.5l-7%207%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/theme.css">
   <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #eef0f4; --surface: #fff; --panel: #f6f7fa; --ink: #182238;
-      --muted: #465674; --line: #c4ccdb; --grid: #b9c4d7; --accent: #22579e;
-      --green: #087252; --red: #b9283e; --blue: #225cc0; --amber: #855100;
-      --button: #213555; --button-ink: #fff;
-      --body-font: 'Trebuchet MS', 'Segoe UI', sans-serif;
-      --mono: 'Menlo', 'Consolas', monospace;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme]) { color-scheme: dark; }
-    }
-    :root[data-theme="dark"], :root[data-system-theme="dark"]:not([data-theme]) {
-      color-scheme: dark;
-      --bg: #0c1322; --surface: #121d30; --panel: #101929; --ink: #f0f4fa;
-      --muted: #a6b5ce; --line: #36455f; --grid: #354762; --accent: #91bfff;
-      --green: #78dbb1; --red: #ff7b8c; --blue: #7fabff; --amber: #f9c877;
-      --button: #d8e8ff; --button-ink: #142037;
-    }
-    :root[data-theme="light"] { color-scheme: light; }
-    *, *::before, *::after { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 var(--body-font); }
+    :root { --mono: "Menlo", "Consolas", monospace; }
     body, button, input, select { transition: background-color .15s ease, color .15s ease; }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition: none !important; animation: none !important; }
     }
     h1, h2, h3, p { margin: 0; }
-    h1 { font: 700 clamp(1.9rem, 5vw, 3.35rem)/1 'Georgia', serif; letter-spacing: -.05em; }
-    h2 { font: 700 1.45rem/1.2 'Georgia', serif; }
+    h1 { font: 500 clamp(2.5rem, 6vw, 4.4rem)/.9 var(--title-font); letter-spacing: -.05em; }
+    h2 { font: 500 1.5rem/1.1 var(--title-font); }
     h3 { font-size: 1rem; }
     button, input, select { font: inherit; color: inherit; }
     button, select { cursor: pointer; }
     button, input, select, .github-link, .menu-link {
       min-height: 2.6rem; padding: .45rem .7rem; border: 1px solid var(--line);
-      border-radius: 5px; background: var(--surface);
+      border-radius: var(--control-radius); background: var(--panel);
     }
     button:hover, select:hover, .github-link:hover, .menu-link:hover { border-color: var(--accent); }
     button:disabled { cursor: default; opacity: .6; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-    .primary { color: var(--button-ink); background: var(--button); border-color: var(--button); font-weight: bold; }
+    .primary { color: var(--panel); background: var(--ink); border-color: var(--ink); font-weight: bold; }
     .wrap { width: min(100% - 2.5rem, 78rem); margin: auto; }
-    .masthead { position: sticky; top: 0; z-index: 5; border-bottom: 1px solid var(--line); background: var(--surface); box-shadow: inset 0 3px 0 var(--accent); }
-    .masthead .wrap { display: flex; justify-content: space-between; align-items: center; padding-block: 1.65rem; gap: 1.1rem; flex-wrap: wrap; }
+    .masthead { position: sticky; top: 0; z-index: 5; border-bottom: 1px solid var(--line); background: var(--paper); }
+    .masthead .wrap { display: flex; justify-content: space-between; align-items: center; padding-block: 1rem; gap: 1.1rem; flex-wrap: wrap; }
     .brand, .tools, .meta { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
-    .brand img { width: 3.1rem; height: 3.1rem; }
+    .brand img { width: 34px; height: 34px; }
     .subtitle { color: var(--muted); margin-top: .22rem; font-size: .9rem; }
     .address-tools { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; }
     .github-link, .menu-link { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
@@ -66,18 +45,18 @@
     .statusline { display: flex; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; margin-bottom: .55rem; }
     .caption { color: var(--muted); font-size: .86rem; }
     .notice { color: var(--amber); font-size: .88rem; margin-block: .4rem; overflow-wrap: anywhere; }
-    .metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin: 0 0 1.45rem; overflow: hidden; }
+    .metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--panel); margin: 0 0 1.45rem; overflow: hidden; }
     .metrics div { padding: .85rem 1rem; border-right: 1px solid var(--line); }
     .metrics div:last-child { border-right: 0; }
     .metrics dt { color: var(--muted); font-size: .83rem; }
     .metrics dd { margin: .18rem 0 0; font: 1.18rem/1.5 var(--mono); overflow-wrap: anywhere; }
     .workspace { margin-top: 1rem; display: grid; grid-template-columns: minmax(0, 2.65fr) minmax(15rem, 1fr); gap: 1rem; align-items: start; }
-    .box { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; overflow: hidden; }
+    .box { border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--panel); min-width: 0; overflow: hidden; box-shadow: var(--shadow); }
     .box-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; padding: .8rem 1rem; border-bottom: 1px solid var(--line); }
     .box-body { padding: .9rem 1rem; }
-    .board-shell { display: grid; place-items: center; position: relative; padding: .5rem; background: var(--panel); }
+    .board-shell { display: grid; place-items: center; position: relative; padding: .5rem; background: var(--paper); }
     .board-shell:has(canvas[hidden]) { min-height: 23rem; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-position: center center; background-size: 1.4rem 1.4rem; }
-    .empty { padding: .8rem 1.1rem; margin: 1rem; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); text-align: center; }
+    .empty { padding: .8rem 1.1rem; margin: 1rem; border-radius: var(--control-radius); border: 1px solid var(--line); background: var(--panel); text-align: center; }
     #board { display: block; width: 100%; max-width: 42rem; height: clamp(16rem, 54vw, 34rem); }
     #chart { display: block; width: 100%; height: 11.5rem; }
     .replay { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .8rem; border-block: 1px solid var(--line); }
@@ -107,7 +86,7 @@
     .follow-session input { min-height: 0; margin: 0; accent-color: var(--accent); }
     .game-link[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
     #game-title { overflow-wrap: anywhere; }
-    dialog { max-width: calc(100% - 2rem); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: .5rem; }
+    dialog { max-width: calc(100% - 2rem); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: .5rem; }
     .auth-entry { display: flex; gap: .4rem; margin-top: .35rem; }
     .auth-entry input { width: 100%; min-width: 0; }
     .table-shell { max-height: 26rem; overflow: auto; }
@@ -122,13 +101,13 @@
     .arena-menu { position: relative; }
     .arena-menu summary {
       min-height: 2.6rem; padding: .45rem .7rem; border: 1px solid var(--line);
-      border-radius: 5px; background: var(--surface); cursor: pointer;
+      border-radius: var(--control-radius); background: var(--panel); cursor: pointer;
     }
     .arena-menu summary:hover, .arena-menu[open] summary { border-color: var(--accent); }
     .arena-menu ul {
       position: absolute; z-index: 4; inset-inline-start: 0; top: calc(100% + .25rem);
       min-width: 100%; padding: .25rem; margin: 0; list-style: none;
-      background: var(--surface); border: 1px solid var(--line); border-radius: 5px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--control-radius);
     }
     .arena-menu a { display: block; padding: .4rem .6rem; color: var(--ink); border-radius: 3px; }
     .arena-menu a:hover, .arena-menu a:focus-visible { color: var(--accent); background: var(--panel); }
@@ -137,8 +116,8 @@
     .team-menu button { border-color: transparent; text-align: left; }
     .team-status { display: inline-flex; align-items: center; gap: .35rem; padding-right: .4rem; white-space: nowrap; }
     .team-status::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: var(--muted); }
-    .team-status[data-online="true"]::before { background: #228552; }
-    .team-status[data-online="false"]::before { background: #cf4141; }
+    .team-status[data-online="true"]::before { background: var(--green); }
+    .team-status[data-online="false"]::before { background: var(--red); }
     .game-picker { scroll-margin-top: 10rem; }
     .archive-controls { display: grid; gap: .45rem; margin: .7rem 0; }
     .archive-actions, .board-tools { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
@@ -478,7 +457,6 @@
     }
 
     function updateTheme() {
-      root.dataset.systemTheme = systemTheme.matches ? 'dark' : 'light';
       const dark = root.dataset.theme ? root.dataset.theme === 'dark' : systemTheme.matches;
       byId('theme').textContent = dark ? 'Светлая тема' : 'Тёмная тема';
       requestAnimationFrame(drawCanvases);
@@ -1066,8 +1044,16 @@
     }
 
     function canvasPalette() {
-      const style = getComputedStyle(root);
-      return name => style.getPropertyValue(name).trim();
+      const probe = document.createElement('span');
+      probe.hidden = true;
+      document.body.append(probe);
+      const colors = new Map();
+      for (const name of ['--accent', '--amber', '--blue', '--green', '--grid', '--ink', '--line', '--muted', '--panel', '--red']) {
+        probe.style.color = `var(${name})`;
+        colors.set(name, getComputedStyle(probe).color);
+      }
+      probe.remove();
+      return name => colors.get(name);
     }
 
     function redrawBoard() {

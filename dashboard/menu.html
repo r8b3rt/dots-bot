@@ -5,53 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Точки · Главное меню</title>
+  <link rel="stylesheet" href="/theme.css">
   <style>
-    :root {
-      color-scheme: light dark;
-      --bg: light-dark(#eef0f4, #0c1322);
-      --surface: light-dark(#fff, #121d30);
-      --ink: light-dark(#182238, #f0f4fa);
-      --line: light-dark(#c4ccdb, #36455f);
-      --accent: light-dark(#22579e, #91bfff);
-      font: 1rem/1.5 'Trebuchet MS', 'Segoe UI', sans-serif;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; min-height: 100dvh; display: grid; place-items: center;
-      padding: 1rem; background: var(--bg); color: var(--ink);
-    }
-    main { width: min(100%, 30rem); padding: clamp(1.25rem, 5vw, 2rem); }
-    h1 { margin: 0 0 1.25rem; font: 700 2.5rem/1 Georgia, serif; }
     nav { display: grid; gap: .6rem; }
     .resources { margin-top: 1rem; }
     a { color: inherit; }
-    .button, summary {
-      display: block; padding: .5rem .7rem; border: 1px solid var(--line);
-      border-radius: 5px; background: var(--surface); text-decoration: none;
-    }
-    .modes a { font-weight: bold; }
-    summary { display: list-item; cursor: pointer; }
-    .button:hover, summary:hover, details[open] summary { border-color: var(--accent); }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     ul {
       margin: .25rem 0 0; padding: .35rem; list-style: none;
-      border: 1px solid var(--line); border-radius: 5px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: 5px; background: var(--panel);
     }
     li a { display: block; padding: .35rem .5rem; }
     li a:hover { color: var(--accent); }
   </style>
 </head>
-<body>
-  <main>
-    <h1>Точки</h1>
-    <nav class="modes" aria-label="Выбор режима">
-      <a class="button" href="/play">Войти как игрок</a>
-      <a class="button" href="/developer">Войти как разработчик</a>
+<body class="entry-page">
+  <main class="entry-card">
+    <header class="entry-brand"><img src="/favicon.svg" width="34" height="34" alt=""><h1>Точки</h1></header>
+    <nav aria-label="Выбор режима">
+      <a class="entry-control primary" href="/play">Войти как игрок</a>
+      <a class="entry-control" href="/developer">Войти как разработчик</a>
     </nav>
     <nav class="resources" aria-label="Ссылки проекта">
-      <a class="button" href="https://github.com/r8b3rt/dots-bot/tree/main">Перейти на GitHub проект</a>
+      <a class="entry-control" href="https://github.com/r8b3rt/dots-bot/tree/main">Перейти на GitHub проект</a>
       <details>
-        <summary>Перейти на сайт Арены</summary>
+        <summary class="entry-control">Перейти на сайт Арены</summary>
         <ul>
           <li><a href="https://arena.projectset.ru/" target="_blank" rel="noopener noreferrer">Главная</a></li>
           <li><a href="https://arena.projectset.ru/sandbox?p=dots" target="_blank" rel="noopener noreferrer">Песочница</a></li>
