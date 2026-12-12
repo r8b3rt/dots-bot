@@ -35,7 +35,7 @@ function get(port, path, method = 'GET') {
 
 test('панель и фавиконы доступны через GET и HEAD', async (t) => {
   const port = await start(t, { serveDashboard: true });
-  for (const route of ['/', '/index.html']) {
+  for (const route of ['/developer', '/index.html']) {
     const page = await get(port, route);
     assert.equal(page.status, 200);
     assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
@@ -44,6 +44,7 @@ test('панель и фавиконы доступны через GET и HEAD',
     assert.match(page.body, /<title>Точки · Вход<\/title>/);
     assert.doesNotMatch(page.body, /id="(?:metrics-title|board|games|toggle-bot)"/);
     assert.match(page.body, /href="\/favicon\.svg"/);
+    assert.match(page.body, /href="\/">В главное меню/);
     const icon = await get(port, '/favicon.svg');
     assert.equal(icon.status, 200);
     assert.equal(icon.headers['content-type'], 'image/svg+xml');
@@ -56,6 +57,29 @@ test('панель и фавиконы доступны через GET и HEAD',
   const ico = await get(port, '/favicon.ico');
   assert.equal(ico.status, 204);
   assert.equal(ico.body, '');
+});
+
+test('главное меню и режим игрока открываются без входа в панель', async (t) => {
+  const port = await start(t, { serveDashboard: true });
+  const menu = await get(port, '/');
+  assert.equal(menu.status, 200);
+  for (const href of ['/play', '/developer', 'https://github.com/r8b3rt/dots-bot/tree/main',
+    'https://arena.projectset.ru/', 'https://arena.projectset.ru/sandbox?p=dots',
+    'https://arena.projectset.ru/student', 'https://arena.projectset.ru/docs']) {
+    assert.ok(menu.body.includes(`href="${href}"`), href);
+  }
+  const web = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const player = await get(port, '/play');
+  assert.equal(player.status, 200);
+  assert.equal(player.body, web.replace('<body>', '<body data-hosted-player>'));
+  assert.match(player.body, /href="\/">В главное меню/);
+  for (const [route, page] of [['/', menu], ['/play', player]]) {
+    assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
+    const head = await get(port, route, 'HEAD');
+    assert.equal(head.status, 200);
+    assert.equal(head.headers['content-length'], page.headers['content-length']);
+    assert.equal(head.body, '');
+  }
 });
 
 test('недопустимые пути и отсутствующие файлы возвращают JSON 404', async (t) => {
@@ -76,7 +100,7 @@ test('SERVE_DASHBOARD=0 отключает страницу и статичес�
     else process.env.SERVE_DASHBOARD = previous;
   });
   const port = await start(t);
-  for (const route of ['/', '/index.html', '/favicon.svg', '/favicon.ico']) {
+  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico']) {
     assert.equal((await get(port, route)).status, 404, route);
   }
   assert.equal((await get(port, '/v1/health')).status, 200);
@@ -387,7 +411,7 @@ test('управление ботом использует сессию чере
   const paused = await post('/v1/move', input);
   assert.equal(paused.status, 503);
   assert.equal((await paused.json()).error.code, 'bot_disabled');
-  assert.match(await (await api(port, '/', { headers: session })).text(), /id="board"/);
+  assert.match(await (await api(port, '/developer', { headers: session })).text(), /id="board"/);
   assert.deepEqual(await (await post('/api/bot-state', { enabled: true }, session)).json(), { botEnabled: true });
   assert.deepEqual(await (await post('/v1/move', input)).json(), { x: 10, y: 10 });
 });

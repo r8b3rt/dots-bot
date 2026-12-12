@@ -19,6 +19,7 @@
     button[aria-pressed="true"], form button { background: #355b9e; border-color: #355b9e; color: white; }
     :focus-visible { outline: 2px solid #779ee7; outline-offset: 2px; }
     p { margin: .9rem 0 0; }
+    a { color: inherit; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -35,6 +36,7 @@
       <button id="submit" type="submit">Войти</button>
     </form>
     <p id="message" role="status" hidden></p>
+    <p><a href="/">В главное меню</a></p>
     <noscript><p>Для входа включите JavaScript.</p></noscript>
   </main>
   <script>
@@ -100,7 +102,7 @@
         });
         if (response.ok) {
           signedIn = true;
-          location.replace('/');
+          location.replace('/developer');
         } else if (response.status === 401) {
           showMessage(passwordMode ? 'Неверный пароль.' : 'Неверный токен.');
         } else if (response.status === 429) {
