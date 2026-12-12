@@ -8,7 +8,7 @@ import {
 } from './dashboard-analysis.js';
 
 const ROOT = fileURLToPath(new URL('../dashboard', import.meta.url));
-const ROOT_PREFIX = ROOT + path.sep;
+const WEB_ROOT = fileURLToPath(new URL('../web', import.meta.url));
 const TYPES = new Map([
   ['.svg', 'image/svg+xml'],
   ['.png', 'image/png'],
@@ -37,26 +37,35 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
     return true;
   }
 
-  const isIndex = relative === '' || relative === 'index.html';
-  const type = isIndex ? 'text/html; charset=utf-8' : TYPES.get(path.extname(relative));
+  const isDeveloper = relative === 'developer' || relative === 'index.html';
+  const isPlayer = relative === 'play';
+  const isPage = relative === '' || isDeveloper || isPlayer;
+  const isLogin = isDeveloper && !signedIn;
+  const type = isPage ? 'text/html; charset=utf-8' : TYPES.get(path.extname(relative));
   if (!type) return false;
-  if (!isIndex && !signedIn && relative !== 'favicon.svg') return false;
-  const file = path.resolve(ROOT, isIndex ? (signedIn ? 'index.html' : 'login.html') : relative);
-  if (!file.startsWith(ROOT_PREFIX)) return false;
+  if (!isPage && !signedIn && relative !== 'favicon.svg') return false;
+  const root = isPlayer ? WEB_ROOT : ROOT;
+  const rootPrefix = root + path.sep;
+  const filename = isLogin ? 'login.html' : isDeveloper || isPlayer ? 'index.html' : relative || 'menu.html';
+  const file = path.resolve(root, filename);
+  if (!file.startsWith(rootPrefix)) return false;
 
   let size;
   let body;
   try {
     const target = await realpath(file);
-    if (!target.startsWith(ROOT_PREFIX)) return false;
+    if (!target.startsWith(rootPrefix)) return false;
     const info = await stat(target);
     if (!info.isFile()) return false;
     size = info.size;
-    if (isIndex && !signedIn) {
+    if (isLogin || isPlayer) {
       const html = await readFile(target, 'utf8');
-      const login = Buffer.from(html.replace('<body>', `<body data-password-access="${passwordAccess}" data-token-access="${tokenAccess}">`));
-      size = login.length;
-      if (req.method === 'GET') body = login;
+      const bodyTag = isLogin
+        ? `<body data-password-access="${passwordAccess}" data-token-access="${tokenAccess}">`
+        : '<body data-hosted-player>';
+      const page = Buffer.from(html.replace('<body>', bodyTag));
+      size = page.length;
+      if (req.method === 'GET') body = page;
     } else if (req.method === 'GET') {
       body = await readFile(target);
     }
@@ -67,7 +76,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
   res.writeHead(200, {
     'Content-Type': type,
     'Content-Length': body?.length ?? size,
-    'Cache-Control': isIndex ? 'no-store' : 'no-cache',
+    'Cache-Control': isPage ? 'no-store' : 'no-cache',
   });
   res.end(body);
   return true;

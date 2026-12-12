@@ -48,7 +48,7 @@ function sessionCookie(response) {
 
 test('сервер показывает только вход до авторизации и снова после выхода', async t => {
   const api = await start(t, createDashboard());
-  for (const route of ['/', '/index.html', '/%69ndex.html']) {
+  for (const route of ['/developer', '/index.html', '/%69ndex.html']) {
     const response = await api(route);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -63,14 +63,16 @@ test('сервер показывает только вход до автори�
   const login = await api('/api/dashboard-session', post({ password }));
   assert.equal(login.status, 200);
   const headers = sessionCookie(login);
-  const panel = await (await api('/', { headers })).text();
+  const panel = await (await api('/developer', { headers })).text();
   assert.match(panel, /id="board"/);
+  assert.match(panel, /href="\/">В главное меню/);
   assert.doesNotMatch(panel, /type="password"/);
+  assert.match(await (await api('/', { headers })).text(), /Войти как игрок/);
   assert.equal((await api('/api/status', { headers })).status, 200);
   const logout = await api('/api/dashboard-session/logout', post({}, headers));
   assert.equal(logout.status, 200);
   assert.match(logout.headers.get('set-cookie'), /Max-Age=0/);
-  assert.match(await (await api('/', { headers })).text(), /Вход в панель/);
+  assert.match(await (await api('/developer', { headers })).text(), /Вход в панель/);
   assert.equal((await api('/api/games', { headers })).status, 401);
 });
 
@@ -128,7 +130,7 @@ test('кнопка удаления удаляет все отмеченные �
   }
   const list = async () => (await api('/api/games', { headers: auth })).json();
   const headers = sessionCookie(await api('/api/dashboard-session', post({}, auth)));
-  const response = await api('/', { headers });
+  const response = await api('/developer', { headers });
   assert.equal(response.status, 200);
   const html = await response.text();
   const button = {};

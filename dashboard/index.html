@@ -39,11 +39,11 @@
     h3 { font-size: 1rem; }
     button, input, select { font: inherit; color: inherit; }
     button, select { cursor: pointer; }
-    button, input, select, .github-link {
+    button, input, select, .github-link, .menu-link {
       min-height: 2.6rem; padding: .45rem .7rem; border: 1px solid var(--line);
       border-radius: 5px; background: var(--surface);
     }
-    button:hover, select:hover, .github-link:hover { border-color: var(--accent); }
+    button:hover, select:hover, .github-link:hover, .menu-link:hover { border-color: var(--accent); }
     button:disabled { cursor: default; opacity: .6; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     .primary { color: var(--button-ink); background: var(--button); border-color: var(--button); font-weight: bold; }
@@ -54,7 +54,8 @@
     .brand img { width: 3.1rem; height: 3.1rem; }
     .subtitle { color: var(--muted); margin-top: .22rem; font-size: .9rem; }
     .address-tools { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; }
-    .github-link { margin-left: auto; display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+    .github-link, .menu-link { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+    .github-link { margin-left: auto; }
     .tools { justify-content: flex-end; }
     .meta { color: var(--muted); font: .78rem/1.5 var(--mono); }
     #health { color: var(--green); font-weight: bold; }
@@ -194,6 +195,7 @@
       <div class="tools">
         <div class="meta"><span id="health" data-state="pending">Проверяем связь</span><span id="version"></span><span id="uptime"></span></div>
         <button id="theme" type="button" aria-label="Переключить тему">Тема</button>
+        <a class="menu-link" href="/">В главное меню</a>
         <button id="refresh" type="button" class="primary" hidden>Обновить</button>
         <button id="toggle-bot" type="button" hidden disabled>Выключить бота</button>
       </div>
@@ -665,7 +667,7 @@
     function showLogin() {
       if (document.body.hidden) return;
       document.body.hidden = true;
-      location.replace('/');
+      location.replace('/developer');
     }
 
     async function refreshGames(force = false) {
@@ -1169,7 +1171,7 @@
         await fetchJson('/api/dashboard-session/logout', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
         });
-        showLogin();
+        location.replace('/');
       } catch {
         notice('selection-message', 'Не удалось выйти. Попробуйте ещё раз.');
       }
