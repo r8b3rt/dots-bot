@@ -152,6 +152,41 @@ test('sandbox#7, ход 113: вилка выигрывает четыре очк
   }
 });
 
+test('доигрывание sandbox#10: защита длинного контура до потери 17 точек', (t) => {
+  const { width, height, placements } = JSON.parse(readFileSync(new URL('./fixtures/long-wall-continuation.json', import.meta.url)));
+  const xy = i => [i % width, Math.floor(i / width)];
+  const moves = placements.map(xy);
+  const position = ply => DotsGame.fromMoves(width, height, moves.slice(0, ply));
+  assert.equal(position(176).score.blue - position(175).score.blue, 17);
+  const early = position(162);
+  // Пока красные играют вдали от стены, любая из восьми комбинаций
+  // замыкает контур. Проверяем каждую на независимом движке правил.
+  for (const first of [124, 125]) {
+    for (const second of [144, 145]) {
+      for (const far of [193, 194]) {
+        const line = early.clone();
+        for (const i of [placements[162], 164, 0, first, 1, second, 2, far]) assert.ok(line.play(...xy(i)).ok);
+        assert.equal(line.score.blue - early.score.blue, 16);
+      }
+    }
+  }
+  t.mock.method(performance, 'now', () => 0);
+  const defend = arena => chooseMove({ ...arena.snapshot(), you: 'red', moveTimeoutMs: 5000, timeLeftMs: 900000 });
+  assert.deepEqual(defend(early), { x: 4, y: 8 });
+  const swapped = early.snapshot();
+  for (const key of ['points', 'dead', 'score']) {
+    [swapped[key].red, swapped[key].blue] = [swapped[key].blue, swapped[key].red];
+  }
+  assert.deepEqual(chooseMove({ ...swapped, you: 'blue', moveTimeoutMs: 5000, timeLeftMs: 900000 }), { x: 4, y: 8 });
+  early.play(4, 8);
+  early.play(5, 8);
+  assert.deepEqual(defend(early), { x: 5, y: 7 });
+
+  const later = defend(position(166));
+  assert.equal(later.y, 9);
+  assert.ok([13, 14].includes(later.x));
+});
+
 test('sandbox#40, ход 55: красные закрывают угрозу и сохраняют вилку', (t) => {
   const prefix = [
     [10, 10], [10, 9], [9, 9], [9, 10], [10, 8], [11, 9], [9, 11], [8, 10], [11, 7],

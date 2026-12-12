@@ -713,6 +713,109 @@ function findQuietFork(board, width, height, redCode, { ours, enemy }, deadline,
   return -1;
 }
 
+const LONG_WALL_MIN_LOSS = 8;
+
+// Check that all four ways of finishing the wall actually kill the same stones.
+function sharedWallLoss(prepared, nearEnds, farEnds, width, height, ours, redCode) {
+  const victims = prepared.map(cell => Number(cell === OUR_LIVE));
+  for (const near of nearEnds) {
+    const extended = applyMove(prepared, near, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).board;
+    for (const far of farEnds) {
+      const leaf = applyMove(extended, far, width, height, ENEMY_LIVE, OUR_LIVE, undefined, redCode).board;
+      for (let i = 0; i < victims.length; i++) {
+        if (leaf[i] !== OUR_DEAD) victims[i] = 0;
+      }
+    }
+  }
+  return countLive(victims, 1);
+}
+
+// A long wall can still have two gaps. At the active end the opponent extends
+// the wall, then either of two local stones makes either distant closure work.
+function* longWallClosures(board, width, height, redCode, { ours, enemy }, lastIndex, deadline) {
+  const distance = (i, j) => Math.max(Math.abs(i % width - j % width),
+    Math.abs(Math.floor(i / width) - Math.floor(j / width)));
+  const prepared = board.slice();
+  for (let start = 0; start < board.length; start++) {
+    if (performance.now() >= deadline) return;
+    if (board[start] || ours[start] || enemy[start] || distance(start, lastIndex) > 2
+      || !adjacentTo(board, start, width, ENEMY_LIVE)) continue;
+    prepared[start] = ENEMY_LIVE;
+    // The caller already ruled out immediate captures. Restrict the second
+    // extension to quiet moves as well, so the original territory mask is valid.
+    if (!captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).length) {
+      const alternatives = [];
+      for (const [dx, dy] of NEIGHBORS_8) {
+        if (performance.now() >= deadline) return;
+        const x = start % width + dx;
+        const near = start + dy * width + dx;
+        if (x < 0 || x >= width || prepared[near] !== EMPTY || ours[near] || enemy[near]) continue;
+        prepared[near] = ENEMY_LIVE;
+        const farEnds = captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode)
+          .filter(m => m.count >= LONG_WALL_MIN_LOSS && distance(start, m.index) > 2).map(m => m.index);
+        prepared[near] = EMPTY;
+        if (farEnds.length < 2) continue;
+        for (const previous of alternatives) {
+          const shared = farEnds.filter(i => previous.farEnds.includes(i));
+          if (shared.length !== 2) continue;
+          const nearEnds = [previous.near, near];
+          if (sharedWallLoss(prepared, nearEnds, shared, width, height, ours, redCode) >= LONG_WALL_MIN_LOSS) {
+            yield { nearEnds, farEnds: shared };
+          }
+        }
+        alternatives.push({ near, farEnds });
+      }
+    }
+    prepared[start] = EMPTY;
+  }
+}
+
+function preventLongWall(board, width, height, redCode, zones, last, deadline) {
+  if (!last || performance.now() >= deadline) return -1;
+  if (!buildGroups(board, width, height, OUR_LIVE).sizes.some(size => size >= LONG_WALL_MIN_LOSS)) return -1;
+  const lastIndex = coordIndex(last[0], last[1], width);
+  let blocks;
+  for (const { farEnds } of longWallClosures(board, width, height, redCode, zones, lastIndex, deadline)) {
+    blocks = blocks ? blocks.filter(i => farEnds.includes(i)) : farEnds;
+    if (!blocks.length) return -1;
+  }
+  if (!blocks) {
+    blocks = [];
+    // Interrupt the extension that would give all three gaps interchangeable
+    // closures. Keep time for checking the block and the ordinary search.
+    const scanDeadline = Math.min(deadline, performance.now() + 40);
+    const next = board.slice();
+    for (let index = 0; index < board.length && performance.now() < scanDeadline; index++) {
+      if (board[index] || zones.ours[index] || zones.enemy[index]
+        || Math.abs(index % width - last[0]) > 4 || Math.abs(Math.floor(index / width) - last[1]) > 4
+        || !adjacentTo(board, index, width, ENEMY_LIVE)) continue;
+      next[index] = ENEMY_LIVE;
+      if (!captureMoves(next, width, height, ENEMY_LIVE, OUR_LIVE, zones.ours, redCode).length) {
+        const pairs = new Set();
+        for (const { nearEnds, farEnds } of longWallClosures(next, width, height, redCode, zones, index, scanDeadline)) {
+          // Each start yields each pair of local ends only once. A repeated
+          // pair of gaps therefore has two interchangeable starts as well.
+          const key = [...nearEnds.sort((a, b) => a - b), ...farEnds.sort((a, b) => a - b)].join(',');
+          if (pairs.has(key)) {
+            blocks.push(index);
+            break;
+          }
+          pairs.add(key);
+        }
+      }
+      next[index] = EMPTY;
+    }
+  }
+  const initial = materialScore(board);
+  for (const index of blocks) {
+    if (performance.now() >= deadline) break;
+    const blocked = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, zones.enemy, redCode).board;
+    if (holdsAgainstCaptures(blocked, width, height, redCode, initial, deadline)
+      && holdsAfterBlock(blocked, width, height, redCode, initial - 1, deadline)) return index;
+  }
+  return -1;
+}
+
 // Достаточно одного ответа соперника, удерживающего потолок размена.
 function keepsTradeAtFloor(board, width, height, redCode, floor, deadline) {
   const enemyZone = enclosed(board, width, height, ENEMY_LIVE);
@@ -1021,6 +1124,8 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     const forkDeadline = Math.min(ordinaryDeadline, performance.now() + forkBudget);
     const forkMove = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, earlyFork);
     if (forkMove >= 0) return moveAt(forkMove);
+    const wallBlock = preventLongWall(board, width, height, redCode, rootThreats, request.last, forkDeadline);
+    if (wallBlock >= 0) return moveAt(wallBlock);
   }
   let analysis;
   if (TACTICS.frontierAnalysis) {
