@@ -5,35 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Точки · Вход</title>
+  <link rel="stylesheet" href="/theme.css">
   <style>
-    :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 1rem; background: Canvas; color: CanvasText; }
-    main { width: min(100%, 25rem); padding: clamp(1.25rem, 5vw, 2rem); border: 1px solid GrayText; border-radius: .75rem; }
-    h1 { margin: 0 0 1.25rem; font: 700 1.7rem Georgia, serif; }
     nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
-    label, input, form button { display: block; width: 100%; }
-    input, button { font: inherit; padding: .55rem .7rem; border: 1px solid GrayText; border-radius: .35rem; }
+    label { display: block; font-size: .91rem; }
+    input, form button { width: 100%; }
     input { margin: .35rem 0 .8rem; }
-    button { cursor: pointer; }
-    button[aria-pressed="true"], form button { background: #355b9e; border-color: #355b9e; color: white; }
-    :focus-visible { outline: 2px solid #779ee7; outline-offset: 2px; }
     p { margin: .9rem 0 0; }
     a { color: inherit; }
-    [hidden] { display: none !important; }
+    #message { color: var(--red); }
   </style>
 </head>
 <body>
-  <main aria-labelledby="title">
-    <h1 id="title">Вход в панель</h1>
+  <main class="entry-card" aria-labelledby="title">
+    <header class="entry-brand"><img src="/favicon.svg" width="34" height="34" alt=""><h1 id="title">Вход в панель</h1></header>
     <nav aria-label="Способ входа">
-      <button id="project-access" type="button" hidden>Наш токен</button>
-      <button id="manual-access" type="button" hidden>Токен панели</button>
+      <button class="entry-control" id="project-access" type="button" hidden>Наш токен</button>
+      <button class="entry-control" id="manual-access" type="button" hidden>Токен панели</button>
     </nav>
     <form id="login" hidden>
       <label id="credential-label" for="credential">Пароль</label>
-      <input id="credential" type="password" autocomplete="current-password" required>
-      <button id="submit" type="submit">Войти</button>
+      <input class="entry-control" id="credential" type="password" autocomplete="current-password" required>
+      <button class="entry-control primary" id="submit" type="submit">Войти</button>
     </form>
     <p id="message" role="status" hidden></p>
     <p><a href="/">В главное меню</a></p>

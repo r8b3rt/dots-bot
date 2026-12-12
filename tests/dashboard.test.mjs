@@ -63,6 +63,10 @@ test('главное меню и режим игрока открываются 
   const port = await start(t, { serveDashboard: true });
   const menu = await get(port, '/');
   assert.equal(menu.status, 200);
+  assert.match(menu.body, /href="\/theme\.css"/);
+  const theme = await get(port, '/theme.css');
+  assert.equal(theme.status, 200);
+  assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');
   for (const href of ['/play', '/developer', 'https://github.com/r8b3rt/dots-bot/tree/main',
     'https://arena.projectset.ru/', 'https://arena.projectset.ru/sandbox?p=dots',
     'https://arena.projectset.ru/student', 'https://arena.projectset.ru/docs']) {
