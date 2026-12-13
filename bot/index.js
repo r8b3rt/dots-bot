@@ -682,6 +682,44 @@ function holdsAfterBlock(board, width, height, redCode, minimum, deadline) {
   return performance.now() < deadline;
 }
 
+// A single closure can force a block which in turn gives the attacker a fork.
+// Check the direct block and every alternative defense on the actual board.
+function forcesCaptureAfterBlock(prepared, finish, attacker, width, height, redCode, simulate, deadline) {
+  const defender = 3 - attacker;
+  const sign = attacker === OUR_LIVE ? 1 : -1;
+  const initial = materialScore(prepared);
+  const minimumGain = 4;
+  const blocked = simulate(prepared, finish, defender);
+  const bx = finish % width;
+  const by = Math.floor(finish / width);
+  let forkFound = false;
+  for (let y = Math.max(0, by - 2); !forkFound && y <= Math.min(height - 1, by + 2); y++) {
+    for (let x = Math.max(0, bx - 2); x <= Math.min(width - 1, bx + 2); x++) {
+      if (performance.now() >= deadline) return false;
+      const index = coordIndex(x, y, width);
+      if (blocked[index] !== EMPTY || !adjacentTo(blocked, index, width, attacker)) continue;
+      const next = simulate(blocked, index, attacker);
+      const zone = enclosed(next, width, height, defender);
+      const ends = captureMoves(next, width, height, attacker, defender, zone, redCode);
+      if (ends.length < 2) continue;
+      const gain = proveForkGain(next, attacker, ends.slice(0, 4).map(m => m.index), simulate, deadline);
+      if (gain !== null && gain > 0 && sign * (materialScore(next) - initial) + gain >= minimumGain) {
+        forkFound = true;
+        break;
+      }
+    }
+  }
+  if (!forkFound) return false;
+  for (let reply = 0; reply < prepared.length; reply++) {
+    if (reply === finish || prepared[reply] !== EMPTY) continue;
+    if (performance.now() >= deadline) return false;
+    const defended = simulate(prepared, reply, defender);
+    const closed = simulate(defended, finish, attacker);
+    if (sign * (materialScore(closed) - initial) < minimumGain) return false;
+  }
+  return performance.now() < deadline;
+}
+
 function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: immediate }, deadline, early) {
   const minimumLoss = early && !immediate.length ? 2 : 6;
   const initial = materialScore(board);
@@ -689,6 +727,7 @@ function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: im
     applyMove(position, index, width, height, color, 3 - color, undefined, redCode).board;
   const attacks = [];
   const defenses = [];
+  const forcing = [];
   const prepared = board.slice();
   for (let index = 0; index < board.length; index++) {
     if (board[index] !== EMPTY || ours[index] || enemy[index]) continue;
@@ -702,6 +741,8 @@ function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: im
       if ((closures[1]?.count ?? 0) >= minimumLoss) {
         const candidates = color === ENEMY_LIVE ? defenses : attacks;
         candidates.push({ index, closures });
+      } else if (!immediate.length && closures.length === 1 && closures[0].count >= 4) {
+        forcing.push({ index, color, finish: closures[0].index, count: closures[0].count });
       }
     }
     prepared[index] = EMPTY;
@@ -733,6 +774,17 @@ function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: im
     const blocked = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode).board;
     // A single exposed stone is an acceptable price for preventing a large early fork.
     if (holdsAfterBlock(blocked, width, height, redCode, initial - Number(early && !immediate.length), deadline)) return index;
+  }
+  for (const { index, color, finish } of forcing.sort((a, b) => b.count - a.count)) {
+    if (performance.now() >= deadline) break;
+    const setup = simulate(board, index, color);
+    if (!forcesCaptureAfterBlock(setup, finish, color, width, height, redCode, simulate, deadline)) continue;
+    if (color === OUR_LIVE) return index;
+    for (const defense of [index, finish]) {
+      if (performance.now() >= deadline) break;
+      const blocked = simulate(board, defense, OUR_LIVE);
+      if (holdsAfterBlock(blocked, width, height, redCode, initial - 1, deadline)) return defense;
+    }
   }
   return -1;
 }
