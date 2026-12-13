@@ -118,6 +118,7 @@
     .team-status::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: var(--muted); }
     .team-status[data-online="true"]::before { background: var(--green); }
     .team-status[data-online="false"]::before { background: var(--red); }
+    .team-status[data-bot-disabled]::before { background: var(--muted); }
     .game-picker { scroll-margin-top: 10rem; }
     .archive-controls { display: grid; gap: .45rem; margin: .7rem 0; }
     .archive-actions, .board-tools { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
@@ -1293,6 +1294,17 @@
     const teamMenu = byId('team-menu');
     const teamAddresses = byId('team-addresses');
     let teamRequest;
+    const ownTeamAddress = 'https://d03.projectset.ru';
+
+    function renderTeamStatus(row) {
+      const status = row.lastElementChild;
+      const disabled = row.dataset.address === ownTeamAddress && botEnabled === false;
+      status.toggleAttribute('data-bot-disabled', disabled);
+      if (disabled) status.textContent = 'Бот выключен';
+      else if (status.dataset.online === 'true') status.textContent = 'На связи';
+      else if (status.dataset.online === 'false') status.textContent = 'Недоступен';
+      else status.textContent = 'Нет данных';
+    }
 
     function showTeamMessage(message) {
       const row = document.createElement('li');
@@ -1322,7 +1334,7 @@
           }
           const status = row.lastElementChild;
           status.dataset.online = String(online);
-          status.textContent = online ? 'На связи' : 'Недоступен';
+          renderTeamStatus(row);
           return row;
         });
         if (rows.some((row, index) => teamAddresses.children[index] !== row)) {
@@ -1332,7 +1344,7 @@
         if (!teamAddresses.querySelector('button')) showTeamMessage('Не удалось загрузить список.');
         for (const status of teamAddresses.querySelectorAll('.team-status')) {
           delete status.dataset.online;
-          status.textContent = 'Нет данных';
+          renderTeamStatus(status.parentElement);
         }
       } finally {
         teamRequest = undefined;
@@ -1382,6 +1394,8 @@
     let requestedState;
     function updateBotState(enabled) {
       botEnabled = enabled;
+      const ownTeamRow = teamAddresses.querySelector(`[data-address="${ownTeamAddress}"]`);
+      if (ownTeamRow) renderTeamStatus(ownTeamRow);
       toggleBot.disabled = typeof enabled !== 'boolean';
       toggleBot.textContent = enabled === false ? 'Включить бота' : 'Выключить бота';
       if (enabled === false) {
