@@ -101,8 +101,8 @@ function modelMove(state, request) {
   return teacher(request, { advice: createNeuralAdvice(state, request) });
 }
 
-function deepLesson(position, alternative, baseline, color, id, version, budget = deepReviewMs, learnWins = false) {
-  const audit = reviewMoves(position, id, color, NAME, alternative, baseline, budget);
+function deepLesson(position, alternative, baseline, color, id, version, budget = deepReviewMs, learnWins = false, captureReply) {
+  const audit = reviewMoves(position, id, color, NAME, alternative, baseline, budget, captureReply);
   const played = audit.probes[0];
   // Compare checked alternatives only when the short continuations differ in material.
   const best = audit.probes.slice(1).reduce((a, b) => !a || b.margin > a.margin ? b : a, null);
@@ -161,7 +161,11 @@ async function episode(state, pair, color, examples, champion) {
       const lost = killed.filter(point => point.color === color).length;
       if (lost >= 3 && recentDecisions.length) {
         const decision = recentDecisions.at(-1);
-        if (!worstLoss || lost > worstLoss.lost) worstLoss = { ...decision, lost };
+        if (!worstLoss || lost > worstLoss.lost) {
+          const immediate = decision.position.order.length === game.order.length - 2;
+          worstLoss = { ...decision, lost, captureReply: version === 2 && immediate ? move : undefined,
+            earlier: version === 2 && fastReviews ? recentDecisions.find(entry => entry !== decision) : undefined };
+        }
       }
       continue;
     }
@@ -203,8 +207,9 @@ async function episode(state, pair, color, examples, champion) {
   let shortReviews = 0;
   let deepReview;
   let lossDecision;
-  const prioritized = worstLoss ? [worstLoss, ...reviews.filter(review => review &&
-    review.position.order.length !== worstLoss.position.order.length)].slice(0, reviewLimit) : reviews;
+  const defenseReviews = worstLoss ? [worstLoss, worstLoss.earlier].filter(Boolean) : [];
+  const prioritized = [...defenseReviews, ...reviews.filter(review => review &&
+    !defenseReviews.some(entry => entry.position.order.length === review.position.order.length))].slice(0, reviewLimit);
   for (const review of prioritized) {
     if (stopping) break;
     if (!review) continue;
@@ -217,13 +222,13 @@ async function episode(state, pair, color, examples, champion) {
     }
     if (review === worstLoss) lossDecision = { ply: position.order.length, played: alternative, teacher: baseline };
     if (fastReviews || (review === worstLoss && deepReviewMs)) {
-      const budget = review === worstLoss && deepReviewMs ? deepReviewMs : moveTimeoutMs * 2;
-      const { audit, row, gain } = deepLesson(position, alternative, baseline, color, branch, version, budget, fastReviews);
+      const budget = defenseReviews.includes(review) && deepReviewMs ? deepReviewMs : moveTimeoutMs * 2;
+      const { audit, row, gain } = deepLesson(position, alternative, baseline, color, branch, version, budget, fastReviews, review.captureReply);
       shortReviews++;
       if (review === worstLoss) deepReview = { ...audit, gain };
       if (row) {
         examples.compared.push(row);
-        if (review === worstLoss && gain > 0) examples.lossReplay = row;
+        if (defenseReviews.includes(review) && gain > 0) examples.lossReplay = row;
         reviewed++;
         continue;
       }

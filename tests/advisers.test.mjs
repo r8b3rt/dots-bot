@@ -55,6 +55,17 @@ test('углублённый разбор проверяет обе ветки �
   assert.deepEqual(game.snapshot(), before);
 });
 
+test('разбор перепроверяет фактическое окружение и ход, перекрывающий его', () => {
+  const game = DotsGame.fromMoves(7, 7, [[3, 3], [3, 2], [0, 0], [2, 3], [6, 6], [4, 3]]);
+  const played = { x: 0, y: 1 };
+  const capture = { x: 3, y: 4 };
+  const audit = reviewMoves(game, 'review-defense', 1, { 1: 'red', 2: 'blue' }, played, played, 80, capture);
+  assert.deepEqual(audit.probes[0].line[0], { ...capture, lost: [[3, 3]] });
+  const blocking = audit.probes.filter(({ move }) => move.x === capture.x && move.y === capture.y);
+  assert.equal(blocking.length, 1);
+  assert.deepEqual(blocking[0].line[0].lost, []);
+});
+
 test('Hardware, ход 245: все режимы достигают лучшей возможной разницы после ответа', () => {
   const arena = new DotsGame(20, 20);
   for (const [name, code] of [['red', 1], ['blue', 2]]) {
