@@ -35,6 +35,7 @@ const deepReviewMs = integer('DOTS_TRAIN_DEEP_REVIEW_MS', 0, 0, 60_000);
 const teacherStride = integer('DOTS_TRAIN_TEACHER_STRIDE', 1, 1, 20);
 const fullReviewLimit = integer('DOTS_TRAIN_FULL_REVIEW_LIMIT', reviewLimit, 0, 12);
 const fastReviews = fullReviewLimit < reviewLimit;
+const reviewCaptureDefenses = process.env.DOTS_TRAIN_CAPTURE_DEFENSE === '1';
 const selfPlayOpponent = process.env.DOTS_TRAIN_SELFPLAY_OPPONENT ?? 'champion';
 if (!['champion', 'previous', 'mixed'].includes(selfPlayOpponent)) {
   throw new Error('DOTS_TRAIN_SELFPLAY_OPPONENT: champion, previous или mixed');
@@ -163,8 +164,9 @@ async function episode(state, pair, color, examples, champion) {
         const decision = recentDecisions.at(-1);
         if (!worstLoss || lost > worstLoss.lost) {
           const immediate = decision.position.order.length === game.order.length - 2;
-          worstLoss = { ...decision, lost, captureReply: version === 2 && immediate ? move : undefined,
-            earlier: version === 2 && fastReviews ? recentDecisions.find(entry => entry !== decision) : undefined };
+          const reviewDefense = version === 2 && reviewCaptureDefenses;
+          worstLoss = { ...decision, lost, captureReply: reviewDefense && immediate ? move : undefined,
+            earlier: reviewDefense && fastReviews ? recentDecisions.find(entry => entry !== decision) : undefined };
         }
       }
       continue;
