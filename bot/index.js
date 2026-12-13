@@ -803,19 +803,22 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
   const initial = materialScore(board);
   const bx = danger.index % width;
   const by = Math.floor(danger.index / width);
-  for (let y = Math.max(0, by - 2); y <= Math.min(height - 1, by + 2); y++) {
-    for (let x = Math.max(0, bx - 2); x <= Math.min(width - 1, bx + 2); x++) {
+  // A one-stone threat can distract from a different group in the endgame.
+  const radius = danger.count === 1 ? Math.max(width, height) : 2;
+  const minimumFork = danger.count === 1 ? LONG_WALL_MIN_LOSS : danger.count + 2;
+  for (let y = Math.max(0, by - radius); y <= Math.min(height - 1, by + radius); y++) {
+    for (let x = Math.max(0, bx - radius); x <= Math.min(width - 1, bx + radius); x++) {
       if (performance.now() >= deadline) return -1;
       const setup = coordIndex(x, y, width);
       if (blocked[setup] !== EMPTY || ours[setup] || !adjacentTo(blocked, setup, width, ENEMY_LIVE)) continue;
       const prepared = simulate(blocked, setup, ENEMY_LIVE);
       const closures = captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode);
-      if ((closures[1]?.count ?? 0) < danger.count + 2) continue;
+      if ((closures[1]?.count ?? 0) < minimumFork) continue;
       const ends = closures.slice(0, 4).map(move => move.index);
       const damage = unavoidableForkLoss(prepared, ends, simulate, deadline);
       if (damage === null) return -1;
       const ceiling = materialScore(prepared) - damage;
-      if (ceiling > initial - danger.count - 2) continue;
+      if (ceiling > initial - minimumFork) continue;
       for (const index of [setup, ...ends]) {
         if (performance.now() >= deadline) return -1;
         const defended = simulate(board, index, OUR_LIVE);
@@ -1157,7 +1160,7 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
   const { ours, enemy, attacks, dangers } = rootThreats;
   const safe = findFreeIndex(board, width, height, ours, enemy);
   const blocks = dangers.filter(({ index }) => !enemy[index]);
-  if (!attacks.length && dangers.length === 1 && blocks[0]?.count >= 2 && board.length >= 100
+  if (!attacks.length && dangers.length === 1 && blocks.length && (blocks[0].count >= 2 || freeCount <= 100) && board.length >= 100
     && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
     const ladderDeadline = Math.min(deadline, performance.now() + Math.min(140, thinkBudget * 0.3));
     const defense = limitLadderLoss(board, width, height, redCode, rootThreats, ladderDeadline);
