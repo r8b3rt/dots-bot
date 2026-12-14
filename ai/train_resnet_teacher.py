@@ -37,13 +37,15 @@ def load_replay(path, capacity):
                 assert all(len(set(plane)) == len(plane) and all(0 <= i < cells for i in plane) for plane in planes)
                 red_turn = ply % 2 == 0
                 correction = row.get("correction", False)
+                teacher_label = row.get("teacherLabel", False)
                 assert value == (result if red_turn else -result)
                 if game.get("source") == "selfplay":
                     assert isinstance(target, list) and target
                 else:
                     learner_turn = red_turn == (learner == "red")
-                    assert not correction or (learner_turn and target is not None)
-                    assert (target is None) == (learner_turn and not correction)
+                    lesson = correction or teacher_label
+                    assert not lesson or (learner_turn and target is not None)
+                    assert (target is None) == (learner_turn and not lesson)
                 occupied = set().union(*planes[:4])
                 assert len(occupied) == ply and len(planes[4]) == 1 and planes[4][0] in occupied
                 if isinstance(target, list):
@@ -52,7 +54,7 @@ def load_replay(path, capacity):
                                for index, visits in target)
                 else:
                     assert target is None or (0 <= target < cells and target not in occupied)
-                replay.append((size, planes, target, value, int(not red_turn), correction))
+                replay.append((size, planes, target, value, int(not red_turn), 2 if correction else int(teacher_label)))
     if not replay or not any(row[2] is not None for row in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
     return list(replay), len(starts)
@@ -111,7 +113,10 @@ def main():
     for row in replay:
         buckets.setdefault(row[0], []).append(row)
     policy_count = sum(row[2] is not None for row in replay)
-    corrections = {size: [row for row in rows if row[-1]] for size, rows in buckets.items()}
+    lessons = {
+        size: [row for row in rows if row[-1] == 2] or [row for row in rows if row[-1] == 1]
+        for size, rows in buckets.items()
+    }
     sizes = sorted(buckets)
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
                       "sizes": {size: len(rows) for size, rows in buckets.items()}}), flush=True)
@@ -128,8 +133,8 @@ def main():
         )[0]
         batch_size = min(args.batch, 2) if size == 50 else args.batch
         rows = rng.choices(buckets[size], k=batch_size)
-        if corrections[size]:
-            rows[0] = rng.choice(corrections[size])
+        if lessons[size]:
+            rows[0] = rng.choice(lessons[size])
         boards, colors, targets, values = batch_from(rows, rng)
         board_sizes = boards.new_full((batch_size, 2), size)
         policy, value = model(boards, colors, board_sizes)
@@ -146,7 +151,7 @@ def main():
         loss.backward()
         optimizer.step()
         print(json.dumps({"step": step, "size": size, "policyLoss": policy_loss.item(), "valueLoss": value_loss.item(),
-                          "policyTargets": count.item(), "corrections": sum(row[-1] for row in rows)}), flush=True)
+                          "policyTargets": count.item(), "lessons": sum(row[-1] > 0 for row in rows)}), flush=True)
     after = learned_hash(model)
     if before == after:
         raise RuntimeError("Training did not update parameters")

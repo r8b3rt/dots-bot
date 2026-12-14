@@ -44,6 +44,7 @@ try {
       const game = new DotsGame(size, size);
       const positions = [];
       const losses = [];
+      const phaseDecisions = new Map();
       let previousDecision;
       for (let ply = 0; ply < 2; ply++) {
         const free = game.freeCells();
@@ -70,7 +71,13 @@ try {
         const index = move?.y * size + move?.x;
         assert.equal(legalMask[index], 1, 'Игрок вернул недопустимый ход');
         const row = { ply, turn, features, policy: search ? search.visits : turn !== learner ? index : null };
-        if (reviewLosses && turn === learner) previousDecision = { position: game.clone(), row, move };
+        if (reviewLosses && turn === learner) {
+          previousDecision = { position: game.clone(), row, move };
+          const phase = Math.floor(ply * 3 / cells);
+          if (!phaseDecisions.has(phase) && ply >= (phase + 0.5) * cells / 3) {
+            phaseDecisions.set(phase, previousDecision);
+          }
+        }
         const result = game.play(move.x, move.y);
         assert(result.ok);
         if (reviewLosses && turn !== learner && previousDecision) {
@@ -92,6 +99,15 @@ try {
           row.correction = true;
         }
       }
+      for (const { position, row, move } of phaseDecisions.values()) {
+        if (row.policy !== null) continue;
+        const answer = teacher({ ...position.snapshot(), you: NAME[learner], gameId: `label-${runId}-${row.ply}`,
+          moveNo: row.ply + 1, moveTimeoutMs: 120 });
+        if (position.isFree(answer?.x, answer?.y) && (answer.x !== move.x || answer.y !== move.y)) {
+          row.policy = answer.y * size + answer.x;
+          row.teacherLabel = true;
+        }
+      }
       const margin = game.scoreOf(RED) - game.scoreOf(BLUE);
       const row = {
         version: 1, size, stride, seed: start, learner: NAME[learner], margin,
@@ -103,6 +119,7 @@ try {
       console.log(JSON.stringify({ seed: start, size, learner: NAME[learner], source: row.source, positions: positions.length,
         policyTargets: positions.filter(position => position.policy !== null).length,
         corrections: positions.filter(position => position.correction).length,
+        teacherLabels: positions.filter(position => position.teacherLabel).length,
         margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }));
     }
   }
