@@ -12,37 +12,37 @@ from torch.nn import functional as F
 
 from export_resnet import create_model
 
-SIZE = 15
-CELLS = SIZE * SIZE
-
-
 def load_replay(path, capacity):
     replay = deque(maxlen=capacity)
     starts = set()
     with path.open(encoding="utf-8") as source:
         for line in source:
             game = json.loads(line)
-            assert game["version"] == 1 and game["size"] == SIZE
+            size = game["size"]
+            cells = size * size
+            stride = game.get("stride", 1)
+            assert game["version"] == 1 and size in (10, 15, 50) and stride in (1, 5)
             learner = game["learner"]
-            key = (game["seed"], learner)
+            key = (size, game["seed"], learner)
             assert learner in ("red", "blue") and key not in starts
             starts.add(key)
             positions = game["positions"]
-            assert len(positions) == CELLS - 2
+            assert len(positions) == len(range(2, cells, stride))
             margin = game["margin"]
             result = (margin > 0) - (margin < 0)
-            for ply, row in enumerate(positions):
+            for ply, row in zip(range(2, cells, stride), positions):
                 planes, target, value = row["features"], row["policy"], row["value"]
                 assert len(planes) == 5
-                assert all(len(set(plane)) == len(plane) and all(0 <= i < CELLS for i in plane) for plane in planes)
+                assert row.get("ply", ply) == ply
+                assert all(len(set(plane)) == len(plane) and all(0 <= i < cells for i in plane) for plane in planes)
                 red_turn = ply % 2 == 0
                 assert value == (result if red_turn else -result)
                 assert (target is None) == (red_turn == (learner == "red"))
                 occupied = set().union(*planes[:4])
-                assert len(occupied) == ply + 2 and len(planes[4]) == 1 and planes[4][0] in occupied
-                assert target is None or (0 <= target < CELLS and target not in occupied)
-                replay.append((planes, target, value))
-    if not replay or not any(target is not None for _, target, _ in replay):
+                assert len(occupied) == ply and len(planes[4]) == 1 and planes[4][0] in occupied
+                assert target is None or (0 <= target < cells and target not in occupied)
+                replay.append((size, planes, target, value))
+    if not replay or not any(target is not None for _, _, target, _ in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
     return list(replay), len(starts)
 
@@ -51,13 +51,13 @@ def batch_from(rows, rng):
     inputs = []
     targets = []
     values = []
-    for features, target, value in rows:
-        planes = torch.zeros(6, CELLS)
+    for size, features, target, value in rows:
+        planes = torch.zeros(6, size * size)
         for index, active in enumerate(features):
             planes[index, active] = 1
         if target is not None:
             planes[5, target] = 1
-        board = torch.rot90(planes.view(6, SIZE, SIZE), rng.randrange(4), dims=(1, 2))
+        board = torch.rot90(planes.view(6, size, size), rng.randrange(4), dims=(1, 2))
         if rng.randrange(2):
             board = board.flip((2,))
         inputs.append(board[:5])
@@ -83,21 +83,28 @@ def main():
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--init", type=Path, help="Initialize from an earlier weights checkpoint")
     parser.add_argument("--seed", type=int, default=5161)
+    parser.add_argument("--first-size", type=int, choices=(10, 15, 50))
     args = parser.parse_args()
     if min(args.steps, args.batch, args.capacity, args.threads) < 1:
         parser.error("steps, batch, capacity and threads must be positive")
     torch.set_num_threads(args.threads)
     rng = random.Random(args.seed)
     replay, games = load_replay(args.replay, args.capacity)
-    policy_count = sum(target is not None for _, target, _ in replay)
-    print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count}), flush=True)
+    buckets = {}
+    for row in replay:
+        buckets.setdefault(row[0], []).append(row)
+    policy_count = sum(target is not None for _, _, target, _ in replay)
+    print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
+                      "sizes": {size: len(rows) for size, rows in buckets.items()}}), flush=True)
     model = create_model().train()
     if args.init:
         model.load_state_dict(torch.load(args.init, map_location="cpu", weights_only=True))
     before = learned_hash(model)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
     for step in range(1, args.steps + 1):
-        boards, targets, values = batch_from(rng.choices(replay, k=args.batch), rng)
+        size = args.first_size if step == 1 and args.first_size else rng.choice(sorted(buckets))
+        batch_size = min(args.batch, 2) if size == 50 else args.batch
+        boards, targets, values = batch_from(rng.choices(buckets[size], k=batch_size), rng)
         policy, value = model(boards)
         occupied = boards[:, :4].bool().any(dim=1).flatten(1)
         logits = policy.flatten(1).masked_fill(occupied, float("-inf"))
@@ -110,7 +117,7 @@ def main():
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         optimizer.step()
-        print(json.dumps({"step": step, "policyLoss": policy_loss.item(), "valueLoss": value_loss.item(),
+        print(json.dumps({"step": step, "size": size, "policyLoss": policy_loss.item(), "valueLoss": value_loss.item(),
                           "policyTargets": count.item()}), flush=True)
     after = learned_hash(model)
     if before == after:
