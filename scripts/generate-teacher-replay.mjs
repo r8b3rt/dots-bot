@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, open } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { chooseMove as teacher } from '../bot/index.js';
 import { encodePosition, PLANE_NAMES } from '../ai/position.js';
 import { DotsGame, RED, BLUE, NAME, opp } from '../tests/support/arena-reference.mjs';
 import { seededRandom } from '../tests/support/arena.mjs';
+import { loadOnnxAdvice } from '../ai/onnx-advice.js';
+import { remoteOpponent } from '../ai/remote-opponent.mjs';
+import { searchResnetMove } from '../ai/resnet-search.mjs';
 
 const [model, path, pairsArg = '2', seedArg = '610001', budgetArg = '60', sizeArg = '15', colorArg = 'both'] = process.argv.slice(2);
 const [pairs, seed, budget] = [pairsArg, seedArg, budgetArg].map(Number);
@@ -15,7 +19,15 @@ assert(model && path && [pairs, seed, budget].every(value => Number.isSafeIntege
 const learnerColors = colorArg === 'both' ? [RED, BLUE] : [colorArg === 'red' ? RED : BLUE];
 assert(Number.isSafeInteger(seed + pairs - 1), 'Диапазон seed выходит за пределы безопасных целых');
 process.env.DOTS_ONNX_MODEL = model;
-const { chooseOnnxMove } = await import('../tests/support/onnx-player.mjs');
+const selfPlay = process.env.DOTS_RESNET_SELFPLAY === '1';
+const external = process.env.DOTS_RESNET_OPPONENT_URL;
+assert(!(selfPlay && external), 'Choose one opponent mode');
+const opponent = external ? remoteOpponent(external, process.env.DOTS_RESNET_OPPONENT_TOKEN) : teacher;
+const searchModel = selfPlay ? await loadOnnxAdvice(model, Number(process.env.DOTS_ONNX_THREADS ?? 1)) : null;
+const chooseOnnxMove = selfPlay ? null : (await import('../tests/support/onnx-player.mjs')).chooseOnnxMove;
+const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
+assert(Number.isSafeInteger(simulations) && simulations > 0);
+const runId = randomUUID();
 const cells = size * size;
 const stride = size === 50 ? 5 : 1;
 await mkdir(dirname(path), { recursive: true });
@@ -34,10 +46,10 @@ try {
       while (!game.full) {
         const turn = game.turn;
         const ply = game.order.length;
-        const request = { ...game.snapshot(), you: NAME[turn], gameId: `teacher-${start}-${learner}`,
+        const request = { ...game.snapshot(), you: NAME[turn], gameId: `resnet-${runId}-${start}-${learner}`,
           moveNo: game.order.length + 1, moveTimeoutMs: budget };
-        const move = turn === learner ? await chooseOnnxMove(request)
-          : teacher(request);
+        const search = selfPlay ? await searchResnetMove(game, searchModel, budget, simulations) : null;
+        const move = search ? search.move : turn === learner ? await chooseOnnxMove(request) : await opponent(request);
         assert(game.isFree(move?.x, move?.y), 'Игрок вернул недопустимый ход');
         if ((ply - 2) % stride !== 0) {
           assert(game.play(move.x, move.y).ok);
@@ -52,20 +64,22 @@ try {
         const index = move?.y * size + move?.x;
         assert.equal(legalMask[index], 1, 'Игрок вернул недопустимый ход');
         assert(game.play(move.x, move.y).ok);
-        positions.push({ ply, turn, features, policy: turn !== learner ? index : null });
+        positions.push({ ply, turn, features, policy: search ? search.visits : turn !== learner ? index : null });
       }
       const margin = game.scoreOf(RED) - game.scoreOf(BLUE);
       const row = {
         version: 1, size, stride, seed: start, learner: NAME[learner], margin,
+        ...(selfPlay ? { source: 'selfplay' } : external ? { source: new URL(external).hostname } : {}),
         positions: positions.map(({ turn, ...position }) =>
           ({ ...position, value: Math.sign(turn === RED ? margin : -margin) })),
       };
       await buffer.appendFile(JSON.stringify(row) + '\n');
-      console.log(JSON.stringify({ seed: start, size, learner: NAME[learner], positions: positions.length,
+      console.log(JSON.stringify({ seed: start, size, learner: NAME[learner], source: row.source, positions: positions.length,
         policyTargets: positions.filter(position => position.policy !== null).length,
         margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }));
     }
   }
 } finally {
   await buffer.close();
+  await searchModel?.close();
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const [output, initialWeights, initialOnnx, minutesArg = '120', seedArg = '620001'] = process.argv.slice(2);
@@ -10,9 +10,10 @@ assert(output && initialWeights && initialOnnx && Number.isSafeInteger(minutes) 
   Number.isSafeInteger(seed) && seed > 0, 'Usage: node scripts/run-resnet-teacher.mjs OUTPUT INITIAL.pt INITIAL.onnx [minutes] [seed]');
 
 const started = Date.now();
-const deadline = process.env.DOTS_TEACHER_DEADLINE ? Date.parse(process.env.DOTS_TEACHER_DEADLINE)
-  : started + minutes * 60_000;
-assert(Number.isFinite(deadline) && deadline > started && deadline - started <= 86_400_000, 'Invalid deadline');
+const continuous = process.env.DOTS_RESNET_SELFPLAY === '1' && process.env.DOTS_RESNET_CONTINUOUS === '1';
+const deadline = continuous ? null : process.env.DOTS_TEACHER_DEADLINE
+  ? Date.parse(process.env.DOTS_TEACHER_DEADLINE) : started + minutes * 60_000;
+assert(continuous || Number.isFinite(deadline) && deadline > started && deadline - started <= 86_400_000, 'Invalid deadline');
 const sizes = [10, 15, 50];
 const firstSize = Number(process.env.DOTS_TEACHER_FIRST_SIZE ?? 10);
 assert(sizes.includes(firstSize), 'Unsupported starting board size');
@@ -27,7 +28,7 @@ function stop(message) {
   reason ??= message;
   child?.kill();
 }
-const timer = setTimeout(() => stop('time-limit'), deadline - Date.now());
+const timer = continuous ? null : setTimeout(() => stop('time-limit'), deadline - Date.now());
 process.on('SIGINT', () => stop('interrupted'));
 process.on('SIGTERM', () => stop('interrupted'));
 
@@ -46,7 +47,8 @@ async function run(command, args) {
 
 async function publish(state) {
   const temp = `${statusPath}.tmp`;
-  const record = JSON.stringify({ ...state, started: new Date(started), deadline: new Date(deadline), updated: new Date() });
+  const record = JSON.stringify({ ...state, started: new Date(started), deadline: deadline ? new Date(deadline) : null,
+    updated: new Date() });
   await writeFile(temp, record + '\n');
   await rename(temp, statusPath);
   await appendFile(join(output, 'progress.jsonl'), record + '\n');
@@ -69,6 +71,10 @@ try {
     await publish({ ...current, state: 'running', activeSize: size, activeColor: color });
     await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '1', String(roundSeed), '60', String(size), color]);
     replayPaths.push(replay);
+    if (replayPaths.length > 16) {
+      const expired = replayPaths.shift();
+      if (continuous && expired !== process.env.DOTS_TEACHER_PRIOR_REPLAY) await unlink(expired);
+    }
     const window = await Promise.all(replayPaths.slice(-16).map(path => readFile(path, 'utf8')));
     await writeFile(bufferPath, window.join(''));
     await run(python, ['ai/train_resnet_teacher.py', bufferPath, weights, '--init', current.weights,

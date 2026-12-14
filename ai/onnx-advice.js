@@ -27,7 +27,7 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
   const usesColor = session.inputNames.includes('color');
   const usesSize = session.inputNames.includes('board_size');
   return {
-    async evaluate(request, { activeWindows = true, onWindows } = {}) {
+    async evaluate(request, { activeWindows = true, onWindows, withValue = false } = {}) {
       const { width, height, planes } = encodePosition(request);
       const color = usesColor ? new Tensor('int64', BigInt64Array.of(request.you === 'red' ? 0n : 1n), [1]) : null;
       const boardSize = usesSize ? new Tensor('float32', Float32Array.of(width, height), [1, 2]) : null;
@@ -35,6 +35,8 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
       const windows = activeWindows ? planActiveWindows(request) : [{ ...full, core: full }];
       const scores = new Float32Array(width * height);
       const scored = new Uint8Array(scores.length);
+      let totalValue = 0;
+      let totalArea = 0;
       onWindows?.({ windows: windows.length, cells: windows.reduce((sum, window) =>
         sum + (window.right - window.left) * (window.bottom - window.top), 0) });
       for (const window of windows) {
@@ -45,7 +47,12 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
         const feeds = { board: input };
         if (color) feeds.color = color;
         if (boardSize) feeds.board_size = boardSize;
-        const { policy } = await session.run(feeds, ['policy']);
+        const { policy, value } = await session.run(feeds, withValue ? ['policy', 'value'] : ['policy']);
+        if (value) {
+          const area = (window.core.right - window.core.left) * (window.core.bottom - window.core.top);
+          totalValue += area * value.data[0];
+          totalArea += area;
+        }
         if (policy.dims.join(',') !== `1,${cropHeight},${cropWidth}`) {
           throw new Error('Размер выхода ONNX не совпадает с окном');
         }
@@ -59,7 +66,7 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
           }
         }
       }
-      return (_board, index) => scores[index];
+      return withValue ? { scores, value: totalValue / totalArea } : (_board, index) => scores[index];
     },
     close: () => session.release(),
   };

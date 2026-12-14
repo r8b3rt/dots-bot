@@ -37,10 +37,18 @@ def load_replay(path, capacity):
                 assert all(len(set(plane)) == len(plane) and all(0 <= i < cells for i in plane) for plane in planes)
                 red_turn = ply % 2 == 0
                 assert value == (result if red_turn else -result)
-                assert (target is None) == (red_turn == (learner == "red"))
+                if game.get("source") == "selfplay":
+                    assert isinstance(target, list) and target
+                else:
+                    assert (target is None) == (red_turn == (learner == "red"))
                 occupied = set().union(*planes[:4])
                 assert len(occupied) == ply and len(planes[4]) == 1 and planes[4][0] in occupied
-                assert target is None or (0 <= target < cells and target not in occupied)
+                if isinstance(target, list):
+                    assert len({index for index, _ in target}) == len(target)
+                    assert all(0 <= index < cells and index not in occupied and visits > 0
+                               for index, visits in target)
+                else:
+                    assert target is None or (0 <= target < cells and target not in occupied)
                 replay.append((size, planes, target, value, int(not red_turn)))
     if not replay or not any(target is not None for _, _, target, _, _ in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
@@ -56,16 +64,20 @@ def batch_from(rows, rng):
         planes = torch.zeros(6, size * size)
         for index, active in enumerate(features):
             planes[index, active] = 1
-        if target is not None:
+        if isinstance(target, list):
+            total = sum(visits for _, visits in target)
+            for index, visits in target:
+                planes[5, index] = visits / total
+        elif target is not None:
             planes[5, target] = 1
         board = torch.rot90(planes.view(6, size, size), rng.randrange(4), dims=(1, 2))
         if rng.randrange(2):
             board = board.flip((2,))
         inputs.append(board[:5])
-        targets.append(int(board[5].flatten().argmax()) if target is not None else -100)
+        targets.append(board[5].flatten())
         values.append(value)
         colors.append(color)
-    return torch.stack(inputs), torch.tensor(colors), torch.tensor(targets), torch.tensor(values, dtype=torch.float32)
+    return torch.stack(inputs), torch.tensor(colors), torch.stack(targets), torch.tensor(values, dtype=torch.float32)
 
 
 def learned_hash(model):
@@ -113,8 +125,9 @@ def main():
         policy, value = model(boards, colors, board_sizes)
         occupied = boards[:, :4].bool().any(dim=1).flatten(1)
         logits = policy.flatten(1).masked_fill(occupied, float("-inf"))
-        count = (targets != -100).sum()
-        policy_loss = F.cross_entropy(logits, targets, reduction="sum") / count.clamp_min(1)
+        count = targets.any(dim=1).sum()
+        log_prob = F.log_softmax(logits, dim=1).masked_fill(occupied, 0)
+        policy_loss = -(targets * log_prob).sum() / count.clamp_min(1)
         value_loss = F.mse_loss(value.squeeze(1), values)
         loss = policy_loss + value_loss
         if not torch.isfinite(loss):
