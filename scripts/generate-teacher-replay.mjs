@@ -26,7 +26,7 @@ const external = process.env.DOTS_RESNET_OPPONENT_URL;
 assert(!(selfPlay && external), 'Choose one opponent mode');
 const opponent = external ? remoteOpponent(external, process.env.DOTS_RESNET_OPPONENT_TOKEN) : teacher;
 const searchModel = selfPlay ? await loadOnnxAdvice(model, Number(process.env.DOTS_ONNX_THREADS ?? 1)) : null;
-const chooseOnnxMove = selfPlay ? null : (await import('../tests/support/onnx-player.mjs')).chooseOnnxMove;
+const player = selfPlay ? null : await import('../tests/support/onnx-player.mjs');
 const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
 assert(Number.isSafeInteger(simulations) && simulations > 0);
 const runId = randomUUID();
@@ -51,7 +51,7 @@ try {
         const request = { ...game.snapshot(), you: NAME[turn], gameId: `resnet-${runId}-${start}-${learner}`,
           moveNo: game.order.length + 1, moveTimeoutMs: budget };
         const search = selfPlay ? await searchResnetMove(game, searchModel, budget, simulations) : null;
-        const move = search ? search.move : turn === learner ? await chooseOnnxMove(request) : await opponent(request);
+        const move = search ? search.move : turn === learner ? await player.chooseOnnxMove(request) : await opponent(request);
         assert(game.isFree(move?.x, move?.y), 'Игрок вернул недопустимый ход');
         if (evaluateOnly || (ply - 2) % stride !== 0) {
           assert(game.play(move.x, move.y).ok);
@@ -84,4 +84,5 @@ try {
 } finally {
   await buffer.close();
   await searchModel?.close();
+  await player?.closeOnnxPlayer();
 }

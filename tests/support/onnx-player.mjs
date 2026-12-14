@@ -18,3 +18,7 @@ export async function chooseOnnxMove(request, onInference, options) {
 export function chooseMove(request) {
   return chooseOnnxMove(request);
 }
+
+export function closeOnnxPlayer() {
+  return model.close();
+}
