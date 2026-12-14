@@ -20,6 +20,7 @@ const learnerColors = colorArg === 'both' ? [RED, BLUE] : [colorArg === 'red' ? 
 assert(Number.isSafeInteger(seed + pairs - 1), 'Диапазон seed выходит за пределы безопасных целых');
 process.env.DOTS_ONNX_MODEL = model;
 const selfPlay = process.env.DOTS_RESNET_SELFPLAY === '1';
+const evaluateOnly = process.env.DOTS_RESNET_EVALUATION === '1';
 const external = process.env.DOTS_RESNET_OPPONENT_URL;
 assert(!(selfPlay && external), 'Choose one opponent mode');
 const opponent = external ? remoteOpponent(external, process.env.DOTS_RESNET_OPPONENT_TOKEN) : teacher;
@@ -51,7 +52,7 @@ try {
         const search = selfPlay ? await searchResnetMove(game, searchModel, budget, simulations) : null;
         const move = search ? search.move : turn === learner ? await chooseOnnxMove(request) : await opponent(request);
         assert(game.isFree(move?.x, move?.y), 'Игрок вернул недопустимый ход');
-        if ((ply - 2) % stride !== 0) {
+        if (evaluateOnly || (ply - 2) % stride !== 0) {
           assert(game.play(move.x, move.y).ok);
           continue;
         }

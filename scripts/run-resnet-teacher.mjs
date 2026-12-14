@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -11,9 +12,12 @@ assert(output && initialWeights && initialOnnx && Number.isSafeInteger(minutes) 
 
 const started = Date.now();
 const continuous = process.env.DOTS_RESNET_SELFPLAY === '1' && process.env.DOTS_RESNET_CONTINUOUS === '1';
-const deadline = continuous ? null : process.env.DOTS_TEACHER_DEADLINE
+const gameLimit = Number(process.env.DOTS_RESNET_GAME_LIMIT ?? 0);
+assert(Number.isSafeInteger(gameLimit) && gameLimit >= 0);
+const deadline = continuous || gameLimit ? null : process.env.DOTS_TEACHER_DEADLINE
   ? Date.parse(process.env.DOTS_TEACHER_DEADLINE) : started + minutes * 60_000;
-assert(continuous || Number.isFinite(deadline) && deadline > started && deadline - started <= 86_400_000, 'Invalid deadline');
+assert(continuous || gameLimit || Number.isFinite(deadline) && deadline > started && deadline - started <= 86_400_000,
+  'Invalid deadline');
 const sizes = [10, 15, 50];
 const firstSize = Number(process.env.DOTS_TEACHER_FIRST_SIZE ?? 10);
 assert(sizes.includes(firstSize), 'Unsupported starting board size');
@@ -28,7 +32,11 @@ function stop(message) {
   reason ??= message;
   child?.kill();
 }
-const timer = continuous ? null : setTimeout(() => stop('time-limit'), deadline - Date.now());
+const timer = deadline ? setTimeout(() => stop('time-limit'), deadline - Date.now()) : null;
+const stopFile = process.env.DOTS_RESNET_STOP_FILE;
+const stopWatcher = stopFile ? setInterval(() => {
+  if (existsSync(stopFile)) stop('interrupted');
+}, 1000) : null;
 process.on('SIGINT', () => stop('interrupted'));
 process.on('SIGTERM', () => stop('interrupted'));
 
@@ -82,6 +90,7 @@ try {
     await run(python, ['ai/export_resnet.py', onnx, '--checkpoint', weights]);
     current = { round, weights, onnx, lastTrainingSeed: roundSeed, lastSize: size, lastColor: color };
     await publish({ ...current, state: 'running' });
+    if (round === gameLimit) reason = 'game-limit';
   }
 } catch (error) {
   if (!reason) {
@@ -91,5 +100,6 @@ try {
   }
 } finally {
   clearTimeout(timer);
+  clearInterval(stopWatcher);
   if (created) await publish({ ...current, state: 'stopped', reason });
 }

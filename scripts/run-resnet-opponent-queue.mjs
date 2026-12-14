@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -8,21 +9,27 @@ const [initialStatus, output, ...opponents] = process.argv.slice(2);
 assert(initialStatus && output && opponents.length, 'Usage: node scripts/run-resnet-opponent-queue.mjs STATUS OUTPUT URL ...');
 const urls = opponents.map(value => new URL(value));
 assert(urls.every(url => url.protocol === 'https:' && !url.username && !url.password), 'Use HTTPS bot URLs without credentials');
-const stageMinutes = Number(process.env.DOTS_RESNET_OPPONENT_MINUTES ?? 60);
-assert(Number.isSafeInteger(stageMinutes) && stageMinutes > 0 && stageMinutes <= 1440);
+const opponentsToBeat = [...urls.map(url => ({ name: url.hostname, url })), { name: 'local-algorithm' }];
+const sizes = [10, 15, 50];
+const gatePairs = Number(process.env.DOTS_RESNET_GATE_PAIRS ?? 2);
+assert(Number.isSafeInteger(gatePairs) && gatePairs > 0 && gatePairs <= 20);
 
 await mkdir(output);
 let stage;
-let child;
 let stopping = false;
 const wake = new AbortController();
+const stopFile = join(output, 'STOP');
 function stop() {
+  if (stopping) return;
   stopping = true;
   wake.abort();
-  child?.kill('SIGINT');
+  if (!existsSync(stopFile)) void writeFile(stopFile, '').catch(error => console.error(error));
 }
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
+const stopWatcher = setInterval(() => {
+  if (existsSync(stopFile)) stop();
+}, 1000);
 
 async function status(state, data = {}) {
   const record = JSON.stringify({ state, stage, updated: new Date(), ...data }) + '\n';
@@ -46,45 +53,98 @@ async function finished(path) {
   }
 }
 
-async function train(path, weights, onnx, seed, env) {
+async function run(script, args, env) {
   const result = await new Promise((resolve, reject) => {
-    child = spawn(process.execPath, ['scripts/run-resnet-teacher.mjs', path, weights, onnx,
-      String(stageMinutes), String(seed)], { env, stdio: 'inherit', windowsHide: true });
+    const child = spawn(process.execPath, [script, ...args], {
+      env: { ...env, DOTS_RESNET_STOP_FILE: stopFile },
+      stdio: 'inherit', windowsHide: true,
+    });
     child.once('error', reject);
     child.once('close', (code, signal) => {
-      child = undefined;
       resolve(code ?? signal);
     });
   });
-  if (result !== 0 && !stopping) throw new Error(`Trainer exited with ${result}; see stderr and ${path}/latest.json`);
+  if (result !== 0 && !stopping) throw new Error(`${script} exited with ${result}; see queue stderr`);
 }
 
 const env = { ...process.env };
 for (const key of ['DOTS_TEACHER_DEADLINE', 'DOTS_TEACHER_FIRST_SIZE', 'DOTS_TEACHER_PRIOR_REPLAY',
-  'DOTS_RESNET_SELFPLAY', 'DOTS_RESNET_CONTINUOUS', 'DOTS_RESNET_OPPONENT_URL', 'DOTS_RESNET_OPPONENT_TOKEN']) {
+  'DOTS_RESNET_SELFPLAY', 'DOTS_RESNET_CONTINUOUS', 'DOTS_RESNET_OPPONENT_URL', 'DOTS_RESNET_OPPONENT_TOKEN',
+  'DOTS_RESNET_GAME_LIMIT', 'DOTS_RESNET_EVALUATION']) {
   delete env[key];
+}
+
+function opponentEnv(opponent) {
+  if (!opponent.url) return env;
+  const tokenKey = `DOTS_OPPONENT_TOKEN_${opponent.name.split('.')[0].toUpperCase()}`;
+  return { ...env, DOTS_RESNET_OPPONENT_URL: opponent.url.href, DOTS_RESNET_OPPONENT_TOKEN: env[tokenKey] ?? '' };
+}
+
+async function gate(candidate, opponent, cycle, index) {
+  const result = { opponent: opponent.name, passed: true, games: [] };
+  for (const size of sizes) {
+    for (let pair = 0; pair < gatePairs; pair++) {
+      const seed = 2_000_000 + cycle * 10_000 + index * 1000 + size * 20 + pair;
+      for (const color of ['red', 'blue']) {
+        if (stopping) return { ...result, passed: false };
+        const replay = join(output, `gate-${cycle}-${index}-${size}-${pair}-${color}.jsonl`);
+        await status('checking', { cycle, checkpoint: candidate.onnx, opponent: opponent.name, size, seed, color });
+        await run('scripts/generate-teacher-replay.mjs',
+          [candidate.onnx, replay, '1', String(seed), '60', String(size), color],
+          { ...opponentEnv(opponent), DOTS_RESNET_EVALUATION: '1' });
+        if (stopping) return { ...result, passed: false };
+        const game = JSON.parse(await readFile(replay, 'utf8'));
+        const margin = color === 'red' ? game.margin : -game.margin;
+        result.games.push({ size, seed, color, margin });
+        if (margin <= 0) return { ...result, passed: false };
+      }
+    }
+  }
+  return result;
 }
 
 try {
   stage = 'local-teacher';
   await status('waiting', { checkpointStatus: initialStatus });
   let latest = await finished(initialStatus);
-  for (const [index, url] of urls.entries()) {
-    if (stopping) break;
-    stage = url.hostname;
-    const path = join(output, `opponent-${index + 1}`);
-    await status('running', { checkpointStatus: join(path, 'latest.json'), opponent: url.href });
-    const tokenKey = `DOTS_OPPONENT_TOKEN_${url.hostname.split('.')[0].toUpperCase()}`;
-    await train(path, latest.weights, latest.onnx, 800001 + index * 10000,
-      { ...env, DOTS_RESNET_OPPONENT_URL: url.href, DOTS_RESNET_OPPONENT_TOKEN: env[tokenKey] ?? '' });
-    if (stopping) break;
-    latest = await finished(join(path, 'latest.json'));
+  let trainAgainst = [opponentsToBeat[0]];
+  let block = 0;
+  let priorBlock;
+  for (let cycle = 1; !stopping && trainAgainst.length; cycle++) {
+    for (const opponent of trainAgainst) {
+      if (stopping) break;
+      stage = opponent.name;
+      const path = join(output, `training-${++block}`);
+      const checkpointStatus = join(path, 'latest.json');
+      await status('running', { checkpointStatus, opponent: opponent.name, cycle });
+      await run('scripts/run-resnet-teacher.mjs',
+        [path, latest.weights, latest.onnx, '60', String(800001 + block * 3)],
+        { ...opponentEnv(opponent), DOTS_RESNET_GAME_LIMIT: '6' });
+      if (stopping) break;
+      latest = JSON.parse(await readFile(checkpointStatus, 'utf8'));
+      assert(latest.reason === 'game-limit' && latest.round === 6, 'Opponent training block did not finish normally');
+      if (priorBlock) {
+        // Retire only checkpoints produced by this queue, preserving all game logs.
+        for (const file of ['weights-0.pt', 'weights-1.pt', 'model-0.onnx', 'model-1.onnx']) {
+          await rm(join(priorBlock, file), { force: true });
+        }
+      }
+      priorBlock = path;
+    }
+    stage = 'validation';
+    const results = [];
+    for (const [index, opponent] of opponentsToBeat.entries()) {
+      if (stopping) break;
+      results.push(await gate(latest, opponent, cycle, index));
+    }
+    await appendFile(join(output, 'gates.jsonl'), JSON.stringify({ cycle, checkpoint: latest.onnx, results }) + '\n');
+    trainAgainst = opponentsToBeat.filter((_, index) => !results[index]?.passed);
   }
   if (!stopping) {
     stage = 'selfplay';
     const path = join(output, 'selfplay');
     await status('running', { checkpointStatus: join(path, 'latest.json') });
-    await train(path, latest.weights, latest.onnx, 900001,
+    await run('scripts/run-resnet-teacher.mjs', [path, latest.weights, latest.onnx, '60', '900001'],
       { ...env, DOTS_RESNET_SELFPLAY: '1', DOTS_RESNET_CONTINUOUS: '1' });
   }
   await status('stopped');
@@ -95,4 +155,6 @@ try {
     console.error(error);
     process.exitCode = 1;
   }
+} finally {
+  clearInterval(stopWatcher);
 }
