@@ -111,7 +111,7 @@ for (const opponentName of opponents) {
             moveNo: game.order.length + 1, you: NAME[color], moveTimeoutMs, timeLeftMs,
           };
           const started = performance.now();
-          const move = current(request, game, random);
+          const move = await current(request, game, random);
           const elapsed = performance.now() - started;
           // Имитация таймера арены для тестируемых версий, без учёта времени
           // исчерпывающего перебора служебного жадного оппонента.
