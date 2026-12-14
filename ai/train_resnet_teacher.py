@@ -10,7 +10,7 @@ import random
 import torch
 from torch.nn import functional as F
 
-from export_resnet import create_model
+from export_resnet import create_model, load_weights
 
 def load_replay(path, capacity):
     replay = deque(maxlen=capacity)
@@ -41,8 +41,8 @@ def load_replay(path, capacity):
                 occupied = set().union(*planes[:4])
                 assert len(occupied) == ply and len(planes[4]) == 1 and planes[4][0] in occupied
                 assert target is None or (0 <= target < cells and target not in occupied)
-                replay.append((size, planes, target, value))
-    if not replay or not any(target is not None for _, _, target, _ in replay):
+                replay.append((size, planes, target, value, int(not red_turn)))
+    if not replay or not any(target is not None for _, _, target, _, _ in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
     return list(replay), len(starts)
 
@@ -51,7 +51,8 @@ def batch_from(rows, rng):
     inputs = []
     targets = []
     values = []
-    for size, features, target, value in rows:
+    colors = []
+    for size, features, target, value, color in rows:
         planes = torch.zeros(6, size * size)
         for index, active in enumerate(features):
             planes[index, active] = 1
@@ -63,7 +64,8 @@ def batch_from(rows, rng):
         inputs.append(board[:5])
         targets.append(int(board[5].flatten().argmax()) if target is not None else -100)
         values.append(value)
-    return torch.stack(inputs), torch.tensor(targets), torch.tensor(values, dtype=torch.float32)
+        colors.append(color)
+    return torch.stack(inputs), torch.tensor(colors), torch.tensor(targets), torch.tensor(values, dtype=torch.float32)
 
 
 def learned_hash(model):
@@ -93,19 +95,20 @@ def main():
     buckets = {}
     for row in replay:
         buckets.setdefault(row[0], []).append(row)
-    policy_count = sum(target is not None for _, _, target, _ in replay)
+    policy_count = sum(target is not None for _, _, target, _, _ in replay)
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
                       "sizes": {size: len(rows) for size, rows in buckets.items()}}), flush=True)
     model = create_model().train()
     if args.init:
-        model.load_state_dict(torch.load(args.init, map_location="cpu", weights_only=True))
+        load_weights(model, args.init)
     before = learned_hash(model)
+    colors_before = model.color_embedding.weight.detach().clone()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
     for step in range(1, args.steps + 1):
         size = args.first_size if step == 1 and args.first_size else rng.choice(sorted(buckets))
         batch_size = min(args.batch, 2) if size == 50 else args.batch
-        boards, targets, values = batch_from(rng.choices(buckets[size], k=batch_size), rng)
-        policy, value = model(boards)
+        boards, colors, targets, values = batch_from(rng.choices(buckets[size], k=batch_size), rng)
+        policy, value = model(boards, colors)
         occupied = boards[:, :4].bool().any(dim=1).flatten(1)
         logits = policy.flatten(1).masked_fill(occupied, float("-inf"))
         count = (targets != -100).sum()
@@ -126,7 +129,9 @@ def main():
     temporary = args.checkpoint.with_suffix(".tmp")
     torch.save(model.state_dict(), temporary)
     temporary.replace(args.checkpoint)
-    print(json.dumps({"before": before, "after": after, "checkpoint": str(args.checkpoint)}), flush=True)
+    color_changes = (model.color_embedding.weight.detach() - colors_before).norm(dim=1).tolist()
+    print(json.dumps({"before": before, "after": after, "colorChanges": dict(zip(("red", "blue"), color_changes)),
+                      "checkpoint": str(args.checkpoint)}), flush=True)
 
 
 if __name__ == "__main__":

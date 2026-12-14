@@ -6,12 +6,13 @@ import { encodePosition, PLANE_NAMES } from '../ai/position.js';
 import { DotsGame, RED, BLUE, NAME, opp } from '../tests/support/arena-reference.mjs';
 import { seededRandom } from '../tests/support/arena.mjs';
 
-const [model, path, pairsArg = '2', seedArg = '610001', budgetArg = '60', sizeArg = '15'] = process.argv.slice(2);
+const [model, path, pairsArg = '2', seedArg = '610001', budgetArg = '60', sizeArg = '15', colorArg = 'both'] = process.argv.slice(2);
 const [pairs, seed, budget] = [pairsArg, seedArg, budgetArg].map(Number);
 const size = Number(sizeArg);
 assert(model && path && [pairs, seed, budget].every(value => Number.isSafeInteger(value) && value > 0) &&
-  [10, 15, 50].includes(size),
-  'node scripts/generate-teacher-replay.mjs MODEL.onnx REPLAY.jsonl [pairs] [seed] [move_ms] [10|15|50]');
+  [10, 15, 50].includes(size) && ['red', 'blue', 'both'].includes(colorArg),
+  'node scripts/generate-teacher-replay.mjs MODEL.onnx REPLAY.jsonl [starts] [seed] [move_ms] [10|15|50] [red|blue|both]');
+const learnerColors = colorArg === 'both' ? [RED, BLUE] : [colorArg === 'red' ? RED : BLUE];
 assert(Number.isSafeInteger(seed + pairs - 1), 'Диапазон seed выходит за пределы безопасных целых');
 process.env.DOTS_ONNX_MODEL = model;
 const { chooseOnnxMove } = await import('../tests/support/onnx-player.mjs');
@@ -21,7 +22,7 @@ await mkdir(dirname(path), { recursive: true });
 const buffer = await open(path, 'wx');
 try {
   for (let pair = 0; pair < pairs; pair++) {
-    for (const learner of [RED, BLUE]) {
+    for (const learner of learnerColors) {
       const start = seed + pair;
       const random = seededRandom(start);
       const game = new DotsGame(size, size);

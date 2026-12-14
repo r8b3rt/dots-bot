@@ -14,6 +14,8 @@ const deadline = process.env.DOTS_TEACHER_DEADLINE ? Date.parse(process.env.DOTS
   : started + minutes * 60_000;
 assert(Number.isFinite(deadline) && deadline > started && deadline - started <= 86_400_000, 'Invalid deadline');
 const sizes = [10, 15, 50];
+const firstSize = Number(process.env.DOTS_TEACHER_FIRST_SIZE ?? 10);
+assert(sizes.includes(firstSize), 'Unsupported starting board size');
 const python = process.env.DOTS_TEACHER_PYTHON ?? 'python3';
 const statusPath = join(output, 'latest.json');
 const replayPaths = process.env.DOTS_TEACHER_PRIOR_REPLAY ? [process.env.DOTS_TEACHER_PRIOR_REPLAY] : [];
@@ -55,22 +57,24 @@ try {
   created = true;
   await publish({ ...current, state: 'running' });
   for (let round = 1; !reason; round++) {
-    const roundSeed = seed + round - 1;
-    const size = sizes[(round - 1) % sizes.length];
+    const pair = Math.floor((round - 1) / 2);
+    const roundSeed = seed + pair;
+    const size = sizes[(sizes.indexOf(firstSize) + pair) % sizes.length];
+    const color = round % 2 === 1 ? 'red' : 'blue';
     const replay = join(output, `games-${round}.jsonl`);
     const slot = round % 2;
     const weights = join(output, `weights-${slot}.pt`);
     const onnx = join(output, `model-${slot}.onnx`);
     const bufferPath = join(output, 'replay-window.jsonl');
-    await publish({ ...current, state: 'running', activeSize: size });
-    await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '1', String(roundSeed), '60', String(size)]);
+    await publish({ ...current, state: 'running', activeSize: size, activeColor: color });
+    await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '1', String(roundSeed), '60', String(size), color]);
     replayPaths.push(replay);
-    const window = await Promise.all(replayPaths.slice(-8).map(path => readFile(path, 'utf8')));
+    const window = await Promise.all(replayPaths.slice(-16).map(path => readFile(path, 'utf8')));
     await writeFile(bufferPath, window.join(''));
     await run(python, ['ai/train_resnet_teacher.py', bufferPath, weights, '--init', current.weights,
-      '--steps', '16', '--batch', '8', '--seed', String(roundSeed), '--first-size', String(size)]);
+      '--steps', '8', '--batch', '8', '--seed', String(seed + round - 1), '--first-size', String(size)]);
     await run(python, ['ai/export_resnet.py', onnx, '--checkpoint', weights]);
-    current = { round, weights, onnx, lastTrainingSeed: roundSeed, lastSize: size };
+    current = { round, weights, onnx, lastTrainingSeed: roundSeed, lastSize: size, lastColor: color };
     await publish({ ...current, state: 'running' });
   }
 } catch (error) {
