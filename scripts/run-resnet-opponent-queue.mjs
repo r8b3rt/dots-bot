@@ -9,7 +9,8 @@ const [initialStatus, output, ...opponents] = process.argv.slice(2);
 assert(initialStatus && output && opponents.length, 'Usage: node scripts/run-resnet-opponent-queue.mjs STATUS OUTPUT URL ...');
 const urls = opponents.map(value => new URL(value));
 assert(urls.every(url => url.protocol === 'https:' && !url.username && !url.password), 'Use HTTPS bot URLs without credentials');
-const opponentsToBeat = [...urls.map(url => ({ name: url.hostname, url })), { name: 'local-algorithm' }];
+const local = { name: 'local-algorithm' };
+const opponentsToBeat = [local, ...urls.map(url => ({ name: url.hostname, url }))];
 const sizes = [10, 15, 50];
 const gatePairs = Number(process.env.DOTS_RESNET_GATE_PAIRS ?? 2);
 assert(Number.isSafeInteger(gatePairs) && gatePairs > 0 && gatePairs <= 20);
@@ -42,7 +43,7 @@ async function status(state, data = {}) {
 async function finished(path) {
   for (;;) {
     const saved = JSON.parse(await readFile(path, 'utf8'));
-    if (saved.state === 'stopped' && saved.reason === 'time-limit') {
+    if (saved.state === 'stopped' && ['time-limit', 'gated-handoff'].includes(saved.reason)) {
       assert(saved.round > 0, 'Stage did not export a trained checkpoint');
       return saved;
     }
@@ -107,30 +108,42 @@ try {
   stage = 'local-teacher';
   await status('waiting', { checkpointStatus: initialStatus });
   let latest = await finished(initialStatus);
-  let trainAgainst = [opponentsToBeat[0]];
   let block = 0;
   let priorBlock;
-  for (let cycle = 1; !stopping && trainAgainst.length; cycle++) {
-    for (const opponent of trainAgainst) {
-      if (stopping) break;
-      stage = opponent.name;
-      const path = join(output, `training-${++block}`);
-      const checkpointStatus = join(path, 'latest.json');
-      await status('running', { checkpointStatus, opponent: opponent.name, cycle });
-      await run('scripts/run-resnet-teacher.mjs',
-        [path, latest.weights, latest.onnx, '60', String(800001 + block * 3)],
-        { ...opponentEnv(opponent), DOTS_RESNET_GAME_LIMIT: '6' });
-      if (stopping) break;
-      latest = JSON.parse(await readFile(checkpointStatus, 'utf8'));
-      assert(latest.reason === 'game-limit' && latest.round === 6, 'Opponent training block did not finish normally');
-      if (priorBlock) {
-        // Retire only checkpoints produced by this queue, preserving all game logs.
-        for (const file of ['weights-0.pt', 'weights-1.pt', 'model-0.onnx', 'model-1.onnx']) {
-          await rm(join(priorBlock, file), { force: true });
-        }
+  async function trainBlock(opponent, cycle, phase) {
+    if (stopping) return;
+    stage = opponent.name;
+    const path = join(output, `training-${++block}`);
+    const checkpointStatus = join(path, 'latest.json');
+    await status('running', { checkpointStatus, opponent: opponent.name, cycle, phase });
+    await run('scripts/run-resnet-teacher.mjs',
+      [path, latest.weights, latest.onnx, '60', String(800001 + block * 3)],
+      { ...opponentEnv(opponent), DOTS_RESNET_GAME_LIMIT: '6' });
+    if (stopping) return;
+    latest = JSON.parse(await readFile(checkpointStatus, 'utf8'));
+    assert(latest.reason === 'game-limit' && latest.round === 6, 'Opponent training block did not finish normally');
+    if (priorBlock) {
+      // Retire only checkpoints produced by this queue, preserving all game logs.
+      for (const file of ['weights-0.pt', 'weights-1.pt', 'model-0.onnx', 'model-1.onnx']) {
+        await rm(join(priorBlock, file), { force: true });
       }
-      priorBlock = path;
     }
+    priorBlock = path;
+  }
+
+  let cycle = 1;
+  while (!stopping) {
+    stage = 'local-validation';
+    const result = await gate(latest, local, cycle, 0);
+    await appendFile(join(output, 'gates.jsonl'),
+      JSON.stringify({ cycle, phase: 'local-only', checkpoint: latest.onnx, results: [result] }) + '\n');
+    if (result.passed || stopping) break;
+    await trainBlock(local, cycle++, 'local-only');
+  }
+
+  let trainAgainst = [opponentsToBeat[1]];
+  for (cycle++; !stopping && trainAgainst.length; cycle++) {
+    for (const opponent of trainAgainst) await trainBlock(opponent, cycle, 'all-opponents');
     stage = 'validation';
     const results = [];
     for (const [index, opponent] of opponentsToBeat.entries()) {
