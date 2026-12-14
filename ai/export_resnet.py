@@ -38,9 +38,12 @@ class DotsResNet(nn.Module):
         self.value = nn.Sequential(nn.Linear(channels, 192), nn.ReLU(), nn.Linear(192, 1), nn.Tanh())
         self.color_embedding = nn.Embedding(2, channels)
         nn.init.zeros_(self.color_embedding.weight)
+        self.size_embedding = nn.Sequential(nn.Linear(2, 32), nn.ReLU(), nn.Linear(32, channels))
 
-    def forward(self, board, color):
-        features = self.trunk[:3](board) + self.color_embedding(color)[:, :, None, None]
+    def forward(self, board, color, board_size):
+        scale = torch.log(board_size / 15.0)
+        context = self.color_embedding(color) + self.size_embedding(scale)
+        features = self.trunk[:3](board) + context[:, :, None, None]
         features = self.trunk[3:](features)
         # Give each cell in a 2×2 block its own logit, including odd board sizes.
         height, width = board.shape[-2:]
@@ -58,6 +61,10 @@ def load_weights(model, path):
     weights = torch.load(path, map_location="cpu", weights_only=True)
     if "color_embedding.weight" not in weights:
         weights["color_embedding.weight"] = torch.zeros_like(model.color_embedding.weight)
+    if "size_embedding.0.weight" not in weights:
+        weights.update({f"size_embedding.{name}": tensor for name, tensor in model.size_embedding.state_dict().items()})
+        weights["size_embedding.2.weight"] = torch.zeros_like(model.size_embedding[2].weight)
+        weights["size_embedding.2.bias"] = torch.zeros_like(model.size_embedding[2].bias)
     model.load_state_dict(weights)
 
 
@@ -66,11 +73,12 @@ def export_model(model, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with torch.inference_mode():
         torch.onnx.export(
-            model, (torch.zeros(1, 5, 15, 15), torch.zeros(1, dtype=torch.int64)), str(output),
-            input_names=["board", "color"], output_names=["policy", "value"],
+            model, (torch.zeros(1, 5, 15, 15), torch.zeros(1, dtype=torch.int64), torch.full((1, 2), 15.0)),
+            str(output), input_names=["board", "color", "board_size"], output_names=["policy", "value"],
             dynamic_axes={
                 "board": {0: "batch", 2: "height", 3: "width"},
                 "color": {0: "batch"},
+                "board_size": {0: "batch"},
                 "policy": {0: "batch", 1: "height", 2: "width"},
                 "value": {0: "batch"},
             },
@@ -82,10 +90,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--fresh-weights", type=Path)
     args = parser.parse_args()
     model = create_model()
     if args.checkpoint:
         load_weights(model, args.checkpoint)
+    if args.fresh_weights:
+        if args.checkpoint:
+            parser.error("--fresh-weights cannot be combined with --checkpoint")
+        args.fresh_weights.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(model.state_dict(), args.fresh_weights)
     export_model(model, args.output)
     params = sum(parameter.numel() for parameter in model.parameters())
     print(f"{params:,} trainable parameters | {args.output}")

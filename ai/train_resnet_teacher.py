@@ -103,12 +103,14 @@ def main():
         load_weights(model, args.init)
     before = learned_hash(model)
     colors_before = model.color_embedding.weight.detach().clone()
+    sizes_before = model.size_embedding[2].weight.detach().clone()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
     for step in range(1, args.steps + 1):
         size = args.first_size if step == 1 and args.first_size else rng.choice(sorted(buckets))
         batch_size = min(args.batch, 2) if size == 50 else args.batch
         boards, colors, targets, values = batch_from(rng.choices(buckets[size], k=batch_size), rng)
-        policy, value = model(boards, colors)
+        board_sizes = boards.new_full((batch_size, 2), size)
+        policy, value = model(boards, colors, board_sizes)
         occupied = boards[:, :4].bool().any(dim=1).flatten(1)
         logits = policy.flatten(1).masked_fill(occupied, float("-inf"))
         count = (targets != -100).sum()
@@ -131,6 +133,7 @@ def main():
     temporary.replace(args.checkpoint)
     color_changes = (model.color_embedding.weight.detach() - colors_before).norm(dim=1).tolist()
     print(json.dumps({"before": before, "after": after, "colorChanges": dict(zip(("red", "blue"), color_changes)),
+                      "sizeChange": (model.size_embedding[2].weight.detach() - sizes_before).norm().item(),
                       "checkpoint": str(args.checkpoint)}), flush=True)
 
 

@@ -25,10 +25,12 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
     graphOptimizationLevel: 'all',
   });
   const usesColor = session.inputNames.includes('color');
+  const usesSize = session.inputNames.includes('board_size');
   return {
     async evaluate(request, { activeWindows = true, onWindows } = {}) {
       const { width, height, planes } = encodePosition(request);
       const color = usesColor ? new Tensor('int64', BigInt64Array.of(request.you === 'red' ? 0n : 1n), [1]) : null;
+      const boardSize = usesSize ? new Tensor('float32', Float32Array.of(width, height), [1, 2]) : null;
       const full = { left: 0, top: 0, right: width, bottom: height };
       const windows = activeWindows ? planActiveWindows(request) : [{ ...full, core: full }];
       const scores = new Float32Array(width * height);
@@ -40,7 +42,10 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
         const cropHeight = window.bottom - window.top;
         const input = new Tensor('float32', cropPlanes(planes, width, height, window),
           [1, planes.length / (width * height), cropHeight, cropWidth]);
-        const { policy } = await session.run(color ? { board: input, color } : { board: input }, ['policy']);
+        const feeds = { board: input };
+        if (color) feeds.color = color;
+        if (boardSize) feeds.board_size = boardSize;
+        const { policy } = await session.run(feeds, ['policy']);
         if (policy.dims.join(',') !== `1,${cropHeight},${cropWidth}`) {
           throw new Error('Размер выхода ONNX не совпадает с окном');
         }
