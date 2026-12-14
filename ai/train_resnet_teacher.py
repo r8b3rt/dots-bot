@@ -36,11 +36,14 @@ def load_replay(path, capacity):
                 assert row.get("ply", ply) == ply
                 assert all(len(set(plane)) == len(plane) and all(0 <= i < cells for i in plane) for plane in planes)
                 red_turn = ply % 2 == 0
+                correction = row.get("correction", False)
                 assert value == (result if red_turn else -result)
                 if game.get("source") == "selfplay":
                     assert isinstance(target, list) and target
                 else:
-                    assert (target is None) == (red_turn == (learner == "red"))
+                    learner_turn = red_turn == (learner == "red")
+                    assert not correction or (learner_turn and target is not None)
+                    assert (target is None) == (learner_turn and not correction)
                 occupied = set().union(*planes[:4])
                 assert len(occupied) == ply and len(planes[4]) == 1 and planes[4][0] in occupied
                 if isinstance(target, list):
@@ -49,8 +52,8 @@ def load_replay(path, capacity):
                                for index, visits in target)
                 else:
                     assert target is None or (0 <= target < cells and target not in occupied)
-                replay.append((size, planes, target, value, int(not red_turn)))
-    if not replay or not any(target is not None for _, _, target, _, _ in replay):
+                replay.append((size, planes, target, value, int(not red_turn), correction))
+    if not replay or not any(row[2] is not None for row in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
     return list(replay), len(starts)
 
@@ -60,7 +63,7 @@ def batch_from(rows, rng):
     targets = []
     values = []
     colors = []
-    for size, features, target, value, color in rows:
+    for size, features, target, value, color, _ in rows:
         planes = torch.zeros(6, size * size)
         for index, active in enumerate(features):
             planes[index, active] = 1
@@ -107,7 +110,9 @@ def main():
     buckets = {}
     for row in replay:
         buckets.setdefault(row[0], []).append(row)
-    policy_count = sum(target is not None for _, _, target, _, _ in replay)
+    policy_count = sum(row[2] is not None for row in replay)
+    corrections = {size: [row for row in rows if row[-1]] for size, rows in buckets.items()}
+    sizes = sorted(buckets)
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
                       "sizes": {size: len(rows) for size, rows in buckets.items()}}), flush=True)
     model = create_model().train()
@@ -118,9 +123,14 @@ def main():
     sizes_before = model.size_embedding[2].weight.detach().clone()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
     for step in range(1, args.steps + 1):
-        size = args.first_size if step == 1 and args.first_size else rng.choice(sorted(buckets))
+        size = args.first_size if step == 1 and args.first_size else rng.choices(
+            sizes, weights=[1 if size == 10 else 2 for size in sizes], k=1
+        )[0]
         batch_size = min(args.batch, 2) if size == 50 else args.batch
-        boards, colors, targets, values = batch_from(rng.choices(buckets[size], k=batch_size), rng)
+        rows = rng.choices(buckets[size], k=batch_size)
+        if corrections[size]:
+            rows[0] = rng.choice(corrections[size])
+        boards, colors, targets, values = batch_from(rows, rng)
         board_sizes = boards.new_full((batch_size, 2), size)
         policy, value = model(boards, colors, board_sizes)
         occupied = boards[:, :4].bool().any(dim=1).flatten(1)
@@ -136,7 +146,7 @@ def main():
         loss.backward()
         optimizer.step()
         print(json.dumps({"step": step, "size": size, "policyLoss": policy_loss.item(), "valueLoss": value_loss.item(),
-                          "policyTargets": count.item()}), flush=True)
+                          "policyTargets": count.item(), "corrections": sum(row[-1] for row in rows)}), flush=True)
     after = learned_hash(model)
     if before == after:
         raise RuntimeError("Training did not update parameters")

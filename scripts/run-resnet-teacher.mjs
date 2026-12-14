@@ -70,7 +70,7 @@ try {
     const pair = Math.floor((round - 1) / 2);
     const roundSeed = seed + pair;
     const size = sizes[(sizes.indexOf(firstSize) + pair) % sizes.length];
-    const color = round % 2 === 1 ? 'red' : 'blue';
+    const color = round % 2 === 1 ? 'blue' : 'red';
     const replay = join(output, `games-${round}.jsonl`);
     const slot = round % 2;
     const weights = join(output, `weights-${slot}.pt`);
@@ -84,9 +84,10 @@ try {
       if (continuous && expired !== process.env.DOTS_TEACHER_PRIOR_REPLAY) await unlink(expired);
     }
     const window = await Promise.all(replayPaths.slice(-16).map(path => readFile(path, 'utf8')));
-    await writeFile(bufferPath, window.join(''));
+    const games = window.join('').trimEnd().split('\n').slice(-16);
+    await writeFile(bufferPath, games.join('\n') + '\n');
     await run(python, ['ai/train_resnet_teacher.py', bufferPath, weights, '--init', current.weights,
-      '--steps', '8', '--batch', '8', '--seed', String(seed + round - 1), '--first-size', String(size)]);
+      '--steps', size === 10 ? '8' : '12', '--batch', '8', '--seed', String(seed + round - 1), '--first-size', String(size)]);
     await run(python, ['ai/export_resnet.py', onnx, '--checkpoint', weights]);
     current = { round, weights, onnx, lastTrainingSeed: roundSeed, lastSize: size, lastColor: color };
     await publish({ ...current, state: 'running' });

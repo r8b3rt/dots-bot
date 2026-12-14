@@ -10,6 +10,7 @@ import { loadOnnxAdvice } from '../ai/onnx-advice.js';
 import { remoteOpponent } from '../ai/remote-opponent.mjs';
 import { searchResnetMove } from '../ai/resnet-search.mjs';
 import { RESNET_FIELD_SIZES } from '../ai/resnet-fields.mjs';
+import { reviewMoves } from '../ai/teacher-review.js';
 
 const [model, path, pairsArg = '2', seedArg = '610001', budgetArg = '60', sizeArg = '15', colorArg = 'both'] = process.argv.slice(2);
 const [pairs, seed, budget] = [pairsArg, seedArg, budgetArg].map(Number);
@@ -17,7 +18,7 @@ const size = Number(sizeArg);
 assert(model && path && [pairs, seed, budget].every(value => Number.isSafeInteger(value) && value > 0) &&
   RESNET_FIELD_SIZES.includes(size) && ['red', 'blue', 'both'].includes(colorArg),
   'node scripts/generate-teacher-replay.mjs MODEL.onnx REPLAY.jsonl [starts] [seed] [move_ms] [10|15|20] [red|blue|both]');
-const learnerColors = colorArg === 'both' ? [RED, BLUE] : [colorArg === 'red' ? RED : BLUE];
+const learnerColors = colorArg === 'both' ? [BLUE, RED] : [colorArg === 'red' ? RED : BLUE];
 assert(Number.isSafeInteger(seed + pairs - 1), 'Диапазон seed выходит за пределы безопасных целых');
 process.env.DOTS_ONNX_MODEL = model;
 const selfPlay = process.env.DOTS_RESNET_SELFPLAY === '1';
@@ -30,6 +31,7 @@ const player = selfPlay ? null : await import('../tests/support/onnx-player.mjs'
 const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
 assert(Number.isSafeInteger(simulations) && simulations > 0);
 const runId = randomUUID();
+const reviewLosses = !evaluateOnly && !selfPlay && !external && size >= 15;
 const cells = size * size;
 const stride = 1;
 await mkdir(dirname(path), { recursive: true });
@@ -41,6 +43,8 @@ try {
       const random = seededRandom(start);
       const game = new DotsGame(size, size);
       const positions = [];
+      const losses = [];
+      let previousDecision;
       for (let ply = 0; ply < 2; ply++) {
         const free = game.freeCells();
         assert(game.play(...free[Math.floor(random() * free.length)]).ok);
@@ -65,8 +69,28 @@ try {
         });
         const index = move?.y * size + move?.x;
         assert.equal(legalMask[index], 1, 'Игрок вернул недопустимый ход');
-        assert(game.play(move.x, move.y).ok);
-        positions.push({ ply, turn, features, policy: search ? search.visits : turn !== learner ? index : null });
+        const row = { ply, turn, features, policy: search ? search.visits : turn !== learner ? index : null };
+        if (reviewLosses && turn === learner) previousDecision = { position: game.clone(), row, move };
+        const result = game.play(move.x, move.y);
+        assert(result.ok);
+        if (reviewLosses && turn !== learner && previousDecision) {
+          const lost = result.killed.filter(point => point.color === learner).length;
+          if (lost >= 3) {
+            losses.push({ ...previousDecision, reply: move, lost });
+            losses.sort((a, b) => b.lost - a.lost);
+            losses.splice(3);
+          }
+          previousDecision = null;
+        }
+        positions.push(row);
+      }
+      for (const { position, row, move, reply } of losses) {
+        const audit = reviewMoves(position, `lesson-${runId}-${row.ply}`, learner, NAME, move, null, 240, reply);
+        const better = audit.probes.slice(1).sort((a, b) => b.margin - a.margin)[0];
+        if (better && better.margin - audit.probes[0].margin >= 2) {
+          row.policy = better.move.y * size + better.move.x;
+          row.correction = true;
+        }
       }
       const margin = game.scoreOf(RED) - game.scoreOf(BLUE);
       const row = {
@@ -78,6 +102,7 @@ try {
       await buffer.appendFile(JSON.stringify(row) + '\n');
       console.log(JSON.stringify({ seed: start, size, learner: NAME[learner], source: row.source, positions: positions.length,
         policyTargets: positions.filter(position => position.policy !== null).length,
+        corrections: positions.filter(position => position.correction).length,
         margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }));
     }
   }
