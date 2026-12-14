@@ -21,7 +21,7 @@ def load_replay(path, capacity):
             size = game["size"]
             cells = size * size
             stride = game.get("stride", 1)
-            assert game["version"] == 1 and size in (10, 15, 50) and stride in (1, 5)
+            assert game["version"] == 1 and size in (10, 15, 20, 50) and stride in (1, 5)
             learner = game["learner"]
             key = (size, game["seed"], learner)
             assert learner in ("red", "blue") and key not in starts
@@ -97,7 +97,7 @@ def main():
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--init", type=Path, help="Initialize from an earlier weights checkpoint")
     parser.add_argument("--seed", type=int, default=5161)
-    parser.add_argument("--first-size", type=int, choices=(10, 15, 50))
+    parser.add_argument("--first-size", type=int, choices=(10, 15, 20, 50))
     args = parser.parse_args()
     if min(args.steps, args.batch, args.capacity, args.threads) < 1:
         parser.error("steps, batch, capacity and threads must be positive")

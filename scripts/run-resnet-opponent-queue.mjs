@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { RESNET_FIELD_SIZES as sizes } from '../ai/resnet-fields.mjs';
 
 const [initialStatus, output, ...opponents] = process.argv.slice(2);
 assert(initialStatus && output && opponents.length, 'Usage: node scripts/run-resnet-opponent-queue.mjs STATUS OUTPUT URL ...');
@@ -11,9 +12,10 @@ const urls = opponents.map(value => new URL(value));
 assert(urls.every(url => url.protocol === 'https:' && !url.username && !url.password), 'Use HTTPS bot URLs without credentials');
 const local = { name: 'local-algorithm' };
 const opponentsToBeat = [local, ...urls.map(url => ({ name: url.hostname, url }))];
-const sizes = [10, 15, 50];
 const gatePairs = Number(process.env.DOTS_RESNET_GATE_PAIRS ?? 2);
+const seedOffset = Number(process.env.DOTS_RESNET_QUEUE_SEED_OFFSET ?? 0);
 assert(Number.isSafeInteger(gatePairs) && gatePairs > 0 && gatePairs <= 20);
+assert(Number.isSafeInteger(seedOffset) && seedOffset >= 0);
 
 await mkdir(output);
 let stage;
@@ -85,7 +87,7 @@ async function gate(candidate, opponent, cycle, index) {
   const result = { opponent: opponent.name, passed: true, games: [] };
   for (const size of sizes) {
     for (let pair = 0; pair < gatePairs; pair++) {
-      const seed = 2_000_000 + cycle * 10_000 + index * 1000 + size * 20 + pair;
+      const seed = seedOffset + 2_000_000 + cycle * 10_000 + index * 1000 + size * 20 + pair;
       for (const color of ['red', 'blue']) {
         if (stopping) return { ...result, passed: false };
         const replay = join(output, `gate-${cycle}-${index}-${size}-${pair}-${color}.jsonl`);
@@ -117,7 +119,7 @@ try {
     const checkpointStatus = join(path, 'latest.json');
     await status('running', { checkpointStatus, opponent: opponent.name, cycle, phase });
     await run('scripts/run-resnet-teacher.mjs',
-      [path, latest.weights, latest.onnx, '60', String(800001 + block * 3)],
+      [path, latest.weights, latest.onnx, '60', String(seedOffset + 800001 + block * 3)],
       { ...opponentEnv(opponent), DOTS_RESNET_GAME_LIMIT: '6' });
     if (stopping) return;
     latest = JSON.parse(await readFile(checkpointStatus, 'utf8'));
@@ -157,7 +159,7 @@ try {
     stage = 'selfplay';
     const path = join(output, 'selfplay');
     await status('running', { checkpointStatus: join(path, 'latest.json') });
-    await run('scripts/run-resnet-teacher.mjs', [path, latest.weights, latest.onnx, '60', '900001'],
+    await run('scripts/run-resnet-teacher.mjs', [path, latest.weights, latest.onnx, '60', String(seedOffset + 900001)],
       { ...env, DOTS_RESNET_SELFPLAY: '1', DOTS_RESNET_CONTINUOUS: '1' });
   }
   await status('stopped');

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { RESNET_FIELD_SIZES as sizes } from '../ai/resnet-fields.mjs';
 
 const [output, initialWeights, initialOnnx, minutesArg = '120', seedArg = '620001'] = process.argv.slice(2);
 const minutes = Number(minutesArg);
@@ -18,7 +19,6 @@ const deadline = continuous || gameLimit ? null : process.env.DOTS_TEACHER_DEADL
   ? Date.parse(process.env.DOTS_TEACHER_DEADLINE) : started + minutes * 60_000;
 assert(continuous || gameLimit || Number.isFinite(deadline) && deadline > started && deadline - started <= 86_400_000,
   'Invalid deadline');
-const sizes = [10, 15, 50];
 const firstSize = Number(process.env.DOTS_TEACHER_FIRST_SIZE ?? 10);
 assert(sizes.includes(firstSize), 'Unsupported starting board size');
 const python = process.env.DOTS_TEACHER_PYTHON ?? 'python3';

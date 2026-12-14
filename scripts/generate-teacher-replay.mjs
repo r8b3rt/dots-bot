@@ -9,13 +9,14 @@ import { seededRandom } from '../tests/support/arena.mjs';
 import { loadOnnxAdvice } from '../ai/onnx-advice.js';
 import { remoteOpponent } from '../ai/remote-opponent.mjs';
 import { searchResnetMove } from '../ai/resnet-search.mjs';
+import { RESNET_FIELD_SIZES } from '../ai/resnet-fields.mjs';
 
 const [model, path, pairsArg = '2', seedArg = '610001', budgetArg = '60', sizeArg = '15', colorArg = 'both'] = process.argv.slice(2);
 const [pairs, seed, budget] = [pairsArg, seedArg, budgetArg].map(Number);
 const size = Number(sizeArg);
 assert(model && path && [pairs, seed, budget].every(value => Number.isSafeInteger(value) && value > 0) &&
-  [10, 15, 50].includes(size) && ['red', 'blue', 'both'].includes(colorArg),
-  'node scripts/generate-teacher-replay.mjs MODEL.onnx REPLAY.jsonl [starts] [seed] [move_ms] [10|15|50] [red|blue|both]');
+  RESNET_FIELD_SIZES.includes(size) && ['red', 'blue', 'both'].includes(colorArg),
+  'node scripts/generate-teacher-replay.mjs MODEL.onnx REPLAY.jsonl [starts] [seed] [move_ms] [10|15|20] [red|blue|both]');
 const learnerColors = colorArg === 'both' ? [RED, BLUE] : [colorArg === 'red' ? RED : BLUE];
 assert(Number.isSafeInteger(seed + pairs - 1), 'Диапазон seed выходит за пределы безопасных целых');
 process.env.DOTS_ONNX_MODEL = model;
@@ -30,7 +31,7 @@ const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
 assert(Number.isSafeInteger(simulations) && simulations > 0);
 const runId = randomUUID();
 const cells = size * size;
-const stride = size === 50 ? 5 : 1;
+const stride = 1;
 await mkdir(dirname(path), { recursive: true });
 const buffer = await open(path, 'wx');
 try {
