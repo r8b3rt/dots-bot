@@ -1,0 +1,122 @@
+"""Fit the Dots ResNet to teacher moves and outcomes from completed games."""
+
+import argparse
+from collections import deque
+from hashlib import sha256
+import json
+from pathlib import Path
+import random
+
+import torch
+from torch.nn import functional as F
+
+from export_resnet import create_model
+
+SIZE = 15
+CELLS = SIZE * SIZE
+
+
+def load_replay(path, capacity):
+    replay = deque(maxlen=capacity)
+    starts = set()
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            game = json.loads(line)
+            assert game["version"] == 1 and game["size"] == SIZE
+            learner = game["learner"]
+            key = (game["seed"], learner)
+            assert learner in ("red", "blue") and key not in starts
+            starts.add(key)
+            positions = game["positions"]
+            assert len(positions) == CELLS - 2
+            margin = game["margin"]
+            result = (margin > 0) - (margin < 0)
+            for ply, row in enumerate(positions):
+                planes, target, value = row["features"], row["policy"], row["value"]
+                assert len(planes) == 5
+                assert all(len(set(plane)) == len(plane) and all(0 <= i < CELLS for i in plane) for plane in planes)
+                red_turn = ply % 2 == 0
+                assert value == (result if red_turn else -result)
+                assert (target is None) == (red_turn == (learner == "red"))
+                occupied = set().union(*planes[:4])
+                assert len(occupied) == ply + 2 and len(planes[4]) == 1 and planes[4][0] in occupied
+                assert target is None or (0 <= target < CELLS and target not in occupied)
+                replay.append((planes, target, value))
+    if not replay or not any(target is not None for _, target, _ in replay):
+        raise ValueError("Replay must contain completed games and teacher moves")
+    return list(replay), len(starts)
+
+
+def batch_from(rows, rng):
+    inputs = []
+    targets = []
+    values = []
+    for features, target, value in rows:
+        planes = torch.zeros(6, CELLS)
+        for index, active in enumerate(features):
+            planes[index, active] = 1
+        if target is not None:
+            planes[5, target] = 1
+        board = torch.rot90(planes.view(6, SIZE, SIZE), rng.randrange(4), dims=(1, 2))
+        if rng.randrange(2):
+            board = board.flip((2,))
+        inputs.append(board[:5])
+        targets.append(int(board[5].flatten().argmax()) if target is not None else -100)
+        values.append(value)
+    return torch.stack(inputs), torch.tensor(targets), torch.tensor(values, dtype=torch.float32)
+
+
+def learned_hash(model):
+    digest = sha256()
+    for parameter in model.parameters():
+        digest.update(parameter.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("replay", type=Path)
+    parser.add_argument("checkpoint", type=Path)
+    parser.add_argument("--steps", type=int, default=8)
+    parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--capacity", type=int, default=200_000)
+    parser.add_argument("--threads", type=int, default=4)
+    args = parser.parse_args()
+    if min(args.steps, args.batch, args.capacity, args.threads) < 1:
+        parser.error("steps, batch, capacity and threads must be positive")
+    torch.set_num_threads(args.threads)
+    rng = random.Random(5161)
+    replay, games = load_replay(args.replay, args.capacity)
+    policy_count = sum(target is not None for _, target, _ in replay)
+    print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count}), flush=True)
+    model = create_model().train()
+    before = learned_hash(model)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+    for step in range(1, args.steps + 1):
+        boards, targets, values = batch_from(rng.choices(replay, k=args.batch), rng)
+        policy, value = model(boards)
+        occupied = boards[:, :4].bool().any(dim=1).flatten(1)
+        logits = policy.flatten(1).masked_fill(occupied, float("-inf"))
+        count = (targets != -100).sum()
+        policy_loss = F.cross_entropy(logits, targets, reduction="sum") / count.clamp_min(1)
+        value_loss = F.mse_loss(value.squeeze(1), values)
+        loss = policy_loss + value_loss
+        if not torch.isfinite(loss):
+            raise RuntimeError("Non-finite training loss")
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        print(json.dumps({"step": step, "policyLoss": policy_loss.item(), "valueLoss": value_loss.item(),
+                          "policyTargets": count.item()}), flush=True)
+    after = learned_hash(model)
+    if before == after:
+        raise RuntimeError("Training did not update parameters")
+    args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    temporary = args.checkpoint.with_suffix(".tmp")
+    torch.save(model.state_dict(), temporary)
+    temporary.replace(args.checkpoint)
+    print(json.dumps({"before": before, "after": after, "checkpoint": str(args.checkpoint)}), flush=True)
+
+
+if __name__ == "__main__":
+    main()

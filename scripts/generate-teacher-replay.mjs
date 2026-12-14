@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { mkdir, open } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { chooseMove as teacher } from '../bot/index.js';
+import { encodePosition, PLANE_NAMES } from '../ai/position.js';
+import { DotsGame, RED, BLUE, NAME, opp } from '../tests/support/arena-reference.mjs';
+import { seededRandom } from '../tests/support/arena.mjs';
+
+const [model, path, pairsArg = '2', seedArg = '610001', budgetArg = '60'] = process.argv.slice(2);
+const [pairs, seed, budget] = [pairsArg, seedArg, budgetArg].map(Number);
+assert(model && path && [pairs, seed, budget].every(value => Number.isSafeInteger(value) && value > 0),
+  'node scripts/generate-teacher-replay.mjs MODEL.onnx REPLAY.jsonl [pairs] [seed] [move_ms]');
+assert(Number.isSafeInteger(seed + pairs - 1), 'Диапазон seed выходит за пределы безопасных целых');
+process.env.DOTS_ONNX_MODEL = model;
+const { chooseOnnxMove } = await import('../tests/support/onnx-player.mjs');
+const size = 15;
+const cells = size * size;
+await mkdir(dirname(path), { recursive: true });
+const buffer = await open(path, 'wx');
+try {
+  for (let pair = 0; pair < pairs; pair++) {
+    for (const learner of [RED, BLUE]) {
+      const start = seed + pair;
+      const random = seededRandom(start);
+      const game = new DotsGame(size, size);
+      const positions = [];
+      for (let ply = 0; ply < 2; ply++) {
+        const free = game.freeCells();
+        assert(game.play(...free[Math.floor(random() * free.length)]).ok);
+      }
+      while (!game.full) {
+        const turn = game.turn;
+        const request = { ...game.snapshot(), you: NAME[turn], gameId: `teacher-${start}-${learner}`,
+          moveNo: game.order.length + 1, moveTimeoutMs: budget };
+        const move = turn === learner ? await chooseOnnxMove(request, undefined, { activeWindows: false })
+          : teacher(request);
+        const { planes, legalMask } = encodePosition(request);
+        const features = PLANE_NAMES.map((_, plane) => {
+          const active = [];
+          for (let index = 0; index < cells; index++) if (planes[plane * cells + index]) active.push(index);
+          return active;
+        });
+        const index = move?.y * size + move?.x;
+        assert.equal(legalMask[index], 1, 'Игрок вернул недопустимый ход');
+        assert(game.play(move.x, move.y).ok);
+        positions.push({ turn, features, policy: turn !== learner ? index : null });
+      }
+      const margin = game.scoreOf(RED) - game.scoreOf(BLUE);
+      const row = {
+        version: 1, size, seed: start, learner: NAME[learner], margin,
+        positions: positions.map(({ turn, ...position }) =>
+          ({ ...position, value: Math.sign(turn === RED ? margin : -margin) })),
+      };
+      await buffer.appendFile(JSON.stringify(row) + '\n');
+      console.log(JSON.stringify({ seed: start, learner: NAME[learner], positions: positions.length,
+        policyTargets: positions.filter(position => position.policy !== null).length,
+        margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }));
+    }
+  }
+} finally {
+  await buffer.close();
+}

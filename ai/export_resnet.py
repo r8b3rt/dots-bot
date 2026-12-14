@@ -1,4 +1,4 @@
-"""Export an untrained, fully convolutional Dots policy/value prototype."""
+"""Export the fully convolutional Dots policy/value model to ONNX."""
 
 import argparse
 from pathlib import Path
@@ -46,17 +46,17 @@ class DotsResNet(nn.Module):
         return policy.squeeze(1), self.value(features.mean(dim=(2, 3)))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    args = parser.parse_args()
+def create_model():
     torch.manual_seed(5161)
-    model = DotsResNet().eval()
-    params = sum(parameter.numel() for parameter in model.parameters())
-    args.output.parent.mkdir(parents=True, exist_ok=True)
+    return DotsResNet()
+
+
+def export_model(model, output):
+    model.eval()
+    output.parent.mkdir(parents=True, exist_ok=True)
     with torch.inference_mode():
         torch.onnx.export(
-            model, (torch.zeros(1, 5, 20, 20),), str(args.output),
+            model, (torch.zeros(1, 5, 15, 15),), str(output),
             input_names=["board"], output_names=["policy", "value"],
             dynamic_axes={
                 "board": {0: "batch", 2: "height", 3: "width"},
@@ -65,6 +65,18 @@ def main():
             },
             opset_version=17, dynamo=False,
         )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--checkpoint", type=Path)
+    args = parser.parse_args()
+    model = create_model()
+    if args.checkpoint:
+        model.load_state_dict(torch.load(args.checkpoint, map_location="cpu", weights_only=True))
+    export_model(model, args.output)
+    params = sum(parameter.numel() for parameter in model.parameters())
     print(f"{params:,} trainable parameters | {args.output}")
 
 

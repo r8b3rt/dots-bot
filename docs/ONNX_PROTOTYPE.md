@@ -45,3 +45,25 @@ node scripts/check-onnx-defense-windows.mjs models/neural-wide/holdout-champion-
 Для проверки защиты скрипт восстанавливает позицию перед самым крупным захватом и позицию на два хода ученика раньше. Он перебирает все легальные ходы и ответы по исходным правилам и считает, сколько лучших по максимальной немедленной потере точек попало в оцениваемую часть окон. Для ранней позиции он также проверяет, попала ли в окно предложенная учителем альтернатива, если она улучшает разницу очков после шести полуходов. Это проверка покрытия, а сила модели оценивается по партиям после обучения.
 
 На Ryzen 5 2600 с четырьмя потоками ONNX и 20 замерами в каждой серии полный ход занял до 676 мс на полном поле и до 586 мс с окнами. На позициях с 40 и 1000 выставленных точек модель получила 3200 и 4800 клеток соответственно. На позициях с 5000 и 8500 точками сработал переход на полное поле.
+
+## Короткое обучение против алгоритма на 15×15
+
+```sh
+node scripts/generate-teacher-replay.mjs models/resnet-prototype.onnx models/teacher-smoke/replay.jsonl 2 610001 60
+python3 ai/train_resnet_teacher.py models/teacher-smoke/replay.jsonl models/teacher-smoke/candidate.pt --steps 8 --batch 8
+python3 ai/export_resnet.py models/teacher-smoke/candidate.onnx --checkpoint models/teacher-smoke/candidate.pt
+python3 -c "import onnx; onnx.checker.check_model('models/teacher-smoke/candidate.onnx')"
+```
+
+Генератор записывает одну строку JSONL на завершённую партию. Чтобы сохранить исходный набор, для следующего запуска укажите новый путь. Для каждого старта ученик играет за оба цвета, соперником выступает обычный алгоритм. Тренер загружает последние позиции в ограниченный по размеру буфер, случайно отражает и поворачивает поля, обучает policy на ходах алгоритма и value на исходах всех позиций. Выходной файл содержит веса PyTorch. Хэши до и после относятся к обучаемым параметрам.
+
+Проверка на новых стартах для Linux:
+
+```sh
+DOTS_ENGINE=./tests/support/arena-reference.mjs \
+DOTS_ONNX_MODEL=models/teacher-smoke/candidate.onnx DOTS_ONNX_THREADS=1 \
+DOTS_PLAYER=tests/support/onnx-player.mjs DOTS_OPPONENTS=current \
+DOTS_SIZES=15 DOTS_SEED=710001 DOTS_PAIRS=2 DOTS_MOVE_TIMEOUT=200 node tests/selfplay.mjs
+```
+
+Для контрольного прогона подставьте исходный ONNX в `DOTS_ONNX_MODEL` с теми же стартами. Короткий CPU-прогон проверяет цепочку от генерации до арены. Срок обучения и сила модели требуют более длинного эксперимента.
