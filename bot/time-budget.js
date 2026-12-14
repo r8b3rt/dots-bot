@@ -16,3 +16,4 @@ export function requestBudget(request, limit = responseLimit()) {
 export function sendReserve(ms) {
   return Math.min(50, Math.ceil(ms * 0.1));
 }
+

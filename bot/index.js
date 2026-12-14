@@ -633,6 +633,16 @@ function threats(board, width, height, redCode) {
   };
 }
 
+export function tacticalWindowSeeds(request) {
+  const { board, width, height } = buildBoard(request);
+  const redCode = request.you === 'red' ? OUR_LIVE : ENEMY_LIVE;
+  const { attacks, dangers, ours, enemy } = threats(board, width, height, redCode);
+  return {
+    tactical: [...dangers, ...attacks].map(({ index }) => index),
+    quiet: findFreeIndex(board, width, height, ours, enemy),
+  };
+}
+
 function holdsAgainstCaptures(board, width, height, redCode, minimum, deadline) {
   if (materialScore(board) < minimum || performance.now() >= deadline) return false;
   const territory = enclosed(board, width, height, OUR_LIVE);
