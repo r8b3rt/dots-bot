@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const [output, initialWeights, initialOnnx, minutesArg = '120', seedArg = '620001'] = process.argv.slice(2);
+const minutes = Number(minutesArg);
+const seed = Number(seedArg);
+assert(output && initialWeights && initialOnnx && Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440 &&
+  Number.isSafeInteger(seed) && seed > 0, 'Usage: node scripts/run-resnet-teacher.mjs OUTPUT INITIAL.pt INITIAL.onnx [minutes] [seed]');
+
+const started = Date.now();
+const deadline = started + minutes * 60_000;
+const python = process.env.DOTS_TEACHER_PYTHON ?? 'python3';
+const statusPath = join(output, 'latest.json');
+const replayPaths = [];
+let current = { round: 0, weights: initialWeights, onnx: initialOnnx };
+let child;
+let reason;
+let created = false;
+function stop(message) {
+  reason ??= message;
+  child?.kill();
+}
+const timer = setTimeout(() => stop('time-limit'), deadline - Date.now());
+process.on('SIGINT', () => stop('interrupted'));
+process.on('SIGTERM', () => stop('interrupted'));
+
+async function run(command, args) {
+  if (reason) throw new Error(reason);
+  await new Promise((resolve, reject) => {
+    child = spawn(command, args, { stdio: 'inherit', windowsHide: true });
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      child = undefined;
+      if (code === 0) resolve();
+      else reject(new Error(`${command} exited with ${code ?? signal}`));
+    });
+  });
+}
+
+async function publish(state) {
+  const temp = `${statusPath}.tmp`;
+  const record = JSON.stringify({ ...state, started: new Date(started), deadline: new Date(deadline), updated: new Date() });
+  await writeFile(temp, record + '\n');
+  await rename(temp, statusPath);
+  await appendFile(join(output, 'progress.jsonl'), record + '\n');
+}
+
+try {
+  await mkdir(output);
+  created = true;
+  await publish({ ...current, state: 'running' });
+  for (let round = 1; !reason; round++) {
+    const roundSeed = seed + (round - 1) * 2;
+    const replay = join(output, `games-${round}.jsonl`);
+    const slot = round % 2;
+    const weights = join(output, `weights-${slot}.pt`);
+    const onnx = join(output, `model-${slot}.onnx`);
+    const bufferPath = join(output, 'replay-window.jsonl');
+    await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '2', String(roundSeed), '60']);
+    replayPaths.push(replay);
+    const window = await Promise.all(replayPaths.slice(-8).map(path => readFile(path, 'utf8')));
+    await writeFile(bufferPath, window.join(''));
+    await run(python, ['ai/train_resnet_teacher.py', bufferPath, weights, '--init', current.weights,
+      '--steps', '16', '--batch', '8', '--seed', String(roundSeed)]);
+    await run(python, ['ai/export_resnet.py', onnx, '--checkpoint', weights]);
+    current = { round, weights, onnx, lastTrainingSeed: roundSeed + 1 };
+    await publish({ ...current, state: 'running' });
+  }
+} catch (error) {
+  if (!reason) {
+    reason = 'error';
+    console.error(error);
+    process.exitCode = 1;
+  }
+} finally {
+  clearTimeout(timer);
+  if (created) await publish({ ...current, state: 'stopped', reason });
+}

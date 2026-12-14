@@ -81,15 +81,19 @@ def main():
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--capacity", type=int, default=200_000)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--init", type=Path, help="Initialize from an earlier weights checkpoint")
+    parser.add_argument("--seed", type=int, default=5161)
     args = parser.parse_args()
     if min(args.steps, args.batch, args.capacity, args.threads) < 1:
         parser.error("steps, batch, capacity and threads must be positive")
     torch.set_num_threads(args.threads)
-    rng = random.Random(5161)
+    rng = random.Random(args.seed)
     replay, games = load_replay(args.replay, args.capacity)
     policy_count = sum(target is not None for _, target, _ in replay)
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count}), flush=True)
     model = create_model().train()
+    if args.init:
+        model.load_state_dict(torch.load(args.init, map_location="cpu", weights_only=True))
     before = learned_hash(model)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
     for step in range(1, args.steps + 1):
