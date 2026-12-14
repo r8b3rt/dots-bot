@@ -68,6 +68,13 @@
       border: 1px solid var(--line); background: var(--panel); border-radius: 7px; min-height: 36px;
     }
     button { cursor: pointer; padding: 4px 9px; }
+    .menu-link {
+      display: none; align-items: center; min-height: 36px; padding: 4px 9px;
+      color: inherit; text-decoration: none; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 7px;
+    }
+    [data-hosted-player] .menu-link { display: inline-flex; }
+    .menu-link:hover { border-color: var(--muted); }
     button.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
     button:disabled { opacity: .48; cursor: default; }
     button[aria-pressed="true"], button:hover:enabled:not(.primary) { background: var(--paper); border-color: var(--muted); }
@@ -108,7 +115,8 @@
 <body>
   <header>
     <div class="brand"><img id="mark" alt=""><h1>Точки</h1></div>
-    <nav aria-label="Настройки отображения">
+    <nav aria-label="Главное меню и настройки отображения">
+      <a class="menu-link" href="/">В главное меню</a>
       <button id="theme" type="button">Тема: авто</button>
       <button id="motion" type="button" aria-pressed="true">Анимация</button>
       <button id="keys" type="button" aria-label="Горячие клавиши">?</button>
@@ -185,7 +193,7 @@
             <p id="projectBotHelp" class="notice" hidden>Локальный бот проекта. Для запуска выполните <code>npm start</code>.</p>
             <label id="addressField" class="field">Адрес бота <input id="address" type="url" value="http://localhost:4003" required disabled spellcheck="false"></label>
             <label id="tokenField" class="field">Токен <input id="token" type="password" autocomplete="off" placeholder="Необязательно"></label>
-            <label id="projectTokenField" class="field" hidden>Токен локального бота <input id="projectToken" type="password" autocomplete="off" placeholder="Необязательно"></label>
+            <label id="projectTokenField" class="field" hidden><span id="projectTokenLabel">Токен локального бота</span> <input id="projectToken" type="password" autocomplete="off" placeholder="Необязательно"></label>
             <div class="pair">
               <label class="field">Лимит ответа
                 <select id="timeout"><option value="500">500 мс</option><option value="1500">1500 мс</option><option value="5000" selected>5000 мс</option></select>
@@ -349,7 +357,10 @@
   const score = ({ owners, live }) => Rules.count(owners, live).score;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const GAME_TIME = 900000;
-  const PROJECT_BOT_ADDRESS = 'http://localhost:4003';
+  const hostedPlayer = document.body?.hasAttribute('data-hosted-player');
+  const PROJECT_BOT_ADDRESS = hostedPlayer
+    ? document.defaultView.location.origin
+    : 'http://localhost:4003';
   const MAX_MISSES = 11;
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let state, pending, review, playback, hover, animation, threatJob;
@@ -1498,6 +1509,10 @@
   }
 
   if (document.documentElement) {
+    if (hostedPlayer) {
+      $('projectBotHelp').textContent = 'Бот проекта на этом сервере.';
+      $('projectTokenLabel').textContent = 'Токен бота';
+    }
     $('mark').src = document.querySelector('link[rel="icon"]').href;
     bindControls();
     syncSettings();

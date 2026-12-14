@@ -660,7 +660,7 @@ function adjacentTo(board, index, width, ...codes) {
 }
 
 // Для каждого первого ответа нужен хотя бы один способ удержать счёт до конца горизонта.
-function holdsAfterBlock(board, width, height, redCode, minimum, deadline) {
+function holdsAfterBlock(board, width, height, redCode, minimum, deadline, replies) {
   const territory = enclosed(board, width, height, OUR_LIVE);
   // An isolated border stone cannot die or complete a wall. It gives us a
   // legal waiting move in replies with no immediate capture on the board.
@@ -673,7 +673,7 @@ function holdsAfterBlock(board, width, height, redCode, minimum, deadline) {
   for (let index = 0; index < board.length; index++) {
     if (board[index] !== EMPTY) continue;
     if (performance.now() >= deadline) return false;
-    const reply = applyMove(board, index, width, height, ENEMY_LIVE, OUR_LIVE, territory, redCode).board;
+    const reply = replies?.[index] ?? applyMove(board, index, width, height, ENEMY_LIVE, OUR_LIVE, territory, redCode).board;
     const ours = enclosed(reply, width, height, OUR_LIVE);
     const dangers = captureMoves(reply, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode);
     if (!dangers.length && materialScore(reply) >= minimum && waiting.some(i => reply[i] === EMPTY)) continue;
@@ -1006,6 +1006,61 @@ function tacticalLeaf(board, width, height, deadline, staticScore, redCode, valu
     best = Math.max(best, floor);
   }
   return performance.now() >= deadline ? null : best;
+}
+
+// Use only empty, exclusive space retained after an actual opposing reply.
+function reserveMargin(board, width, height) {
+  const ours = enclosed(board, width, height, OUR_LIVE);
+  const theirs = enclosed(board, width, height, ENEMY_LIVE);
+  let balance = 0;
+  for (let i = 0; i < board.length; i++) {
+    if (board[i] === EMPTY) balance += ours[i] - theirs[i];
+  }
+  return balance;
+}
+
+function stableReserveMove(board, width, height, redCode, zones, current, deadline) {
+  const { ours, enemy } = zones;
+  const plans = [
+    ...captureMoves(board, width, height, OUR_LIVE, EMPTY, enemy, redCode).slice(0, 3),
+    ...captureMoves(board, width, height, ENEMY_LIVE, EMPTY, ours, redCode).slice(0, 3),
+  ];
+  if (!plans.some(({ index }) => index !== current)) return current;
+
+  function floor(index) {
+    const next = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode);
+    if (!next || next.selfCaptured) return null;
+    const ourZone = enclosed(next.board, width, height, OUR_LIVE);
+    let material = materialScore(next.board);
+    let reserve = reserveMargin(next.board, width, height);
+    const replies = new Array(board.length);
+    for (let reply = 0; reply < board.length; reply++) {
+      if (next.board[reply] !== EMPTY) continue;
+      if (performance.now() >= deadline) return null;
+      const { board: leaf } = applyMove(next.board, reply, width, height, ENEMY_LIVE, OUR_LIVE, ourZone, redCode);
+      replies[reply] = leaf;
+      material = Math.min(material, materialScore(leaf));
+      reserve = Math.min(reserve, reserveMargin(leaf, width, height));
+    }
+    return { material, reserve, board: next.board, replies };
+  }
+
+  const baseline = floor(current);
+  if (!baseline) return current;
+  let best = current;
+  let held = baseline.reserve;
+  for (const index of new Set(plans.map(plan => plan.index))) {
+    if (index === current || ours[index] || enemy[index]) continue;
+    if (performance.now() >= deadline) break;
+    const candidate = floor(index);
+    if (candidate && candidate.material >= baseline.material && candidate.reserve > held
+      && candidate.reserve >= baseline.reserve + 2) {
+      if (!holdsAfterBlock(candidate.board, width, height, redCode, baseline.material, deadline, candidate.replies)) continue;
+      best = index;
+      held = candidate.reserve;
+    }
+  }
+  return best;
 }
 
 function chooseInfiniteMove(request, deadline) {
@@ -1404,11 +1459,14 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
   let deeperIndex = bestIndex;
   let deeperScore = -Infinity;
   let tactical = false;
-  for (const { rootMove, replies, bonus } of shortlist) {
+  searchTactics: for (const { rootMove, replies, bonus } of shortlist) {
     let worst = replies.length ? Infinity : evaluatePosition(rootMove.board, width, height, valueReserves);
     for (const reply of replies) {
       const score = tacticalLeaf(reply.board, width, height, deadline, reply.staticScore, redCode, valueReserves);
-      if (score === null) return moveAt(bestIndex);
+      if (score === null) {
+        tactical = false;
+        break searchTactics;
+      }
       if (score !== reply.staticScore) tactical = true;
       worst = Math.min(worst, score);
     }
@@ -1417,7 +1475,20 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
       deeperIndex = rootMove.index;
     }
   }
-  return moveAt(tactical ? deeperIndex : bestIndex);
+  const selected = tactical ? deeperIndex : bestIndex;
+  if (!forced.length && thinkBudget >= 150 && board.length >= 100 && board.length <= 400
+    && freeCount * 3 <= board.length * 2) {
+    const score = materialScore(board);
+    const reserve = reserveMargin(board, width, height);
+    // Once neutral moves run out, two moves of reserve imbalance correspond
+    // to roughly one forced entry. Focus on positions where that can matter.
+    if (Math.abs(score) >= 3 && Math.abs(2 * score + reserve) <= 16
+      && (valueReserves || Math.abs(reserve) >= 5)) {
+      const reserveDeadline = Math.min(deadline, performance.now() + 28);
+      return moveAt(stableReserveMove(board, width, height, redCode, rootThreats, selected, reserveDeadline));
+    }
+  }
+  return moveAt(selected);
 }
 
 export const BOT_VERSION = '0.5.0';

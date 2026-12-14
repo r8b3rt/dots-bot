@@ -85,6 +85,108 @@ test('вложенный захват ломает синий контур и о
   }
 });
 
+test('sandbox#4, ход 35: красные предупреждают раннюю вилку на пять точек', (t) => {
+  const arena = DotsGame.fromMoves(20, 20, [
+    [10,10], [10,9], [9,9], [10,8], [11,9], [9,8], [8,8], [11,8], [12,8],
+    [10,11], [9,7], [11,7], [10,6], [12,7], [13,7], [12,6], [14,6], [8,7],
+    [7,7], [8,6], [13,5], [11,5], [9,5], [12,5], [12,4], [10,4], [10,5],
+    [11,4], [11,3], [10,3], [8,5], [7,6], [6,6], [7,5],
+  ]);
+  // После сыгранного хода синие могли выбрать подготовку (8,4).
+  const fork = arena.clone();
+  fork.play(7, 4);
+  fork.play(8, 4);
+  for (const [block, closure] of [[[9, 3], [9, 4]], [[9, 4], [9, 3]]]) {
+    const line = fork.clone();
+    line.play(...block);
+    line.play(...closure);
+    assert.ok(line.score.blue >= 5);
+  }
+  t.mock.method(performance, 'now', () => 0);
+  const move = chooseMove({ ...arena.snapshot(), you: 'red', moveTimeoutMs: 5000, timeLeftMs: 900000 });
+  assert.deepEqual(move, { x: 8, y: 4 });
+});
+
+test('sandbox#7: защита малых групп до появления двух замыканий', (t) => {
+  const { width, height, placements } = JSON.parse(readFileSync(new URL('./fixtures/sandbox-7-209.json', import.meta.url)));
+  const moves = placements.map(i => [i % width, Math.floor(i / width)]);
+  t.mock.method(performance, 'now', () => 0);
+  for (const { ply, played, setup, closures, loss } of [
+    { ply: 35, played: [3, 4], setup: [7, 7], closures: [[8, 7], [6, 8], [7, 8], [8, 8]], loss: 2 },
+    { ply: 209, played: [12, 13], setup: [7, 19], closures: [[8, 18], [8, 19]], loss: 4 },
+  ]) {
+    const arena = DotsGame.fromMoves(width, height, moves.slice(0, ply - 1));
+    const margin = game => game.scoreOf(2) - game.scoreOf(1);
+    const initial = margin(arena);
+    const fork = arena.clone();
+    assert.ok(fork.play(...played).ok);
+    assert.ok(fork.play(...setup).ok);
+    for (const answer of fork.freeCells()) {
+      const after = fork.clone();
+      after.play(...answer);
+      assert.ok(closures.some(closure => {
+        const leaf = after.clone();
+        return leaf.play(...closure).ok && margin(leaf) >= initial + loss;
+      }), `Ход ${ply}, ответ ${answer}`);
+    }
+    const move = chooseMove({ ...arena.snapshot(), you: 'red', moveTimeoutMs: 5000, timeLeftMs: 900000 });
+    assert.deepEqual([move.x, move.y], setup);
+  }
+});
+
+test('sandbox#7, ход 113: вилка выигрывает четыре очка при любом ответе', (t) => {
+  const { width, height, placements } = JSON.parse(readFileSync(new URL('./fixtures/sandbox-7-209.json', import.meta.url)));
+  const arena = DotsGame.fromMoves(width, height, placements.slice(0, 112).map(i => [i % width, Math.floor(i / width)]));
+  t.mock.method(performance, 'now', () => 0);
+  const move = chooseMove({ ...arena.snapshot(), you: 'red', moveTimeoutMs: 5000, timeLeftMs: 900000 });
+  assert.deepEqual(move, { x: 0, y: 15 });
+  assert.deepEqual(arena.score, { red: 3, blue: 5 });
+  arena.play(move.x, move.y);
+  for (const answer of arena.freeCells()) {
+    const after = arena.clone();
+    after.play(...answer);
+    assert.ok([[0, 16], [1, 16]].some(closure => {
+      const leaf = after.clone();
+      return leaf.play(...closure).ok && leaf.scoreOf(1) - leaf.scoreOf(2) >= 2;
+    }), `Ответ синих: ${answer}`);
+  }
+});
+
+test('доигрывание sandbox#10: защита длинного контура до потери 17 точек', (t) => {
+  const { width, height, placements } = JSON.parse(readFileSync(new URL('./fixtures/long-wall-continuation.json', import.meta.url)));
+  const xy = i => [i % width, Math.floor(i / width)];
+  const moves = placements.map(xy);
+  const position = ply => DotsGame.fromMoves(width, height, moves.slice(0, ply));
+  assert.equal(position(176).score.blue - position(175).score.blue, 17);
+  const early = position(162);
+  // Пока красные играют вдали от стены, любая из восьми комбинаций
+  // замыкает контур. Проверяем каждую на независимом движке правил.
+  for (const first of [124, 125]) {
+    for (const second of [144, 145]) {
+      for (const far of [193, 194]) {
+        const line = early.clone();
+        for (const i of [placements[162], 164, 0, first, 1, second, 2, far]) assert.ok(line.play(...xy(i)).ok);
+        assert.equal(line.score.blue - early.score.blue, 16);
+      }
+    }
+  }
+  t.mock.method(performance, 'now', () => 0);
+  const defend = arena => chooseMove({ ...arena.snapshot(), you: 'red', moveTimeoutMs: 5000, timeLeftMs: 900000 });
+  assert.deepEqual(defend(early), { x: 4, y: 8 });
+  const swapped = early.snapshot();
+  for (const key of ['points', 'dead', 'score']) {
+    [swapped[key].red, swapped[key].blue] = [swapped[key].blue, swapped[key].red];
+  }
+  assert.deepEqual(chooseMove({ ...swapped, you: 'blue', moveTimeoutMs: 5000, timeLeftMs: 900000 }), { x: 4, y: 8 });
+  early.play(4, 8);
+  early.play(5, 8);
+  assert.deepEqual(defend(early), { x: 5, y: 7 });
+
+  const later = defend(position(166));
+  assert.equal(later.y, 9);
+  assert.ok([13, 14].includes(later.x));
+});
+
 test('sandbox#40, ход 55: красные закрывают угрозу и сохраняют вилку', (t) => {
   const prefix = [
     [10, 10], [10, 9], [9, 9], [9, 10], [10, 8], [11, 9], [9, 11], [8, 10], [11, 7],
