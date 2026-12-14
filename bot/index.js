@@ -58,6 +58,8 @@ const CONFIG = {
 
 const WEIGHTS = {
   orderingCapture: 6_500,
+  orderingReserve: 60,
+  enclosedReserve: 400,
   selfCapturePenalty: 12_000,
   captured: 5_000,
   lost: 5_400,
@@ -406,7 +408,7 @@ function captureMoves(board, width, height, wall, target, enemyTerritory, redCod
   function enter(i) {
     seen[i] = ++clock;
     low[i] = isBorder(i) ? 1 : clock;
-    targets[i] = Number(board[i] === target);
+    targets[i] = Number(board[i] === target && (target !== EMPTY || !enemyTerritory[i]));
   }
 
   for (let start = 0; start < size; start += 1) {
@@ -444,7 +446,7 @@ function captureMoves(board, width, height, wall, target, enemyTerritory, redCod
     if (!captures[index] || board[index] !== EMPTY) continue;
     // Красные проверяются первыми: замыкание внутри синей территории
     // может разрушить её стены и спасти поставленную красную точку.
-    const count = !enemyTerritory[index] ? captures[index] : wall === redCode
+    const count = !enemyTerritory[index] ? captures[index] : target !== EMPTY && wall === redCode
       ? applyMove(board, index, width, height, wall, target, enemyTerritory, redCode).captured
       : 0;
     if (count) moves.push({ index, count });
@@ -453,7 +455,7 @@ function captureMoves(board, width, height, wall, target, enemyTerritory, redCod
 }
 
 function rankMoves(board, width, height, playerCode, enemyCode, limit, deadline,
-  ownTerritory, enemyTerritory, forced, redCode, analysis, advice) {
+  ownTerritory, enemyTerritory, forced, redCode, valueReserves, analysis, advice) {
   // Любая клетка внутри закрытой области нежелательна:
   // - в чужой территории наша точка сразу погибнет и даст сопернику очко;
   // - в своей территории ход не приносит очков и расходует очередь, хотя
@@ -471,8 +473,17 @@ function rankMoves(board, width, height, playerCode, enemyCode, limit, deadline,
   );
   const liveTotal = countLive(board, playerCode) + countLive(board, enemyCode);
   const ranked = [];
+  // Empty cells cut off from the border supply safe moves when neutral space runs out.
+  const reserveMoves = new Map();
+  if (valueReserves) {
+    for (const [wall, opposingZone] of [[playerCode, enemyTerritory], [enemyCode, ownTerritory]]) {
+      for (const { index, count } of captureMoves(board, width, height, wall, EMPTY, opposingZone, redCode)) {
+        if (!forbiddenMask[index]) reserveMoves.set(index, Math.max(count, reserveMoves.get(index) ?? 0));
+      }
+    }
+  }
 
-  for (const index of new Set([...forced, ...rawCandidates])) {
+  for (const index of new Set([...forced, ...reserveMoves.keys(), ...rawCandidates])) {
     if (performance.now() >= deadline) {
       if (!ranked.length || playerCode !== OUR_LIVE) return null;
       break;
@@ -494,7 +505,7 @@ function rankMoves(board, width, height, playerCode, enemyCode, limit, deadline,
       ? projectedPressure(simulation.board, width, height, playerCode, enemyCode)
       : 0;
     const score = simulation.captured * WEIGHTS.orderingCapture + frontierBonus + setup
-      + position + (advice?.(board, index, width, height) ?? 0)
+      + position + WEIGHTS.orderingReserve * (reserveMoves.get(index) ?? 0) + (advice?.(board, index, width, height) ?? 0)
       - (simulation.selfCaptured ? WEIGHTS.selfCapturePenalty : 0);
 
     ranked.push({
@@ -539,7 +550,7 @@ function projectedPressure(board, width, height, wall, victim) {
  * Статическая оценка позиции с точки зрения OUR_LIVE.
  * Это не официальный счёт: он нужен только для сравнения веток поиска.
  */
-function evaluatePosition(board, width, height) {
+function evaluatePosition(board, width, height, valueReserves) {
   const counts = [0, 0, 0, 0, 0];
   for (let i = 0; i < board.length; i += 1) counts[board[i]] += 1;
   const [, ownLive, enemyLive, ownDead, enemyDead] = counts;
@@ -563,10 +574,14 @@ function evaluatePosition(board, width, height) {
     : 0;
   let ownFrontier = 0;
   let enemyFrontier = 0;
+  const ownZone = valueReserves && enclosed(board, width, height, OUR_LIVE);
+  const enemyZone = valueReserves && enclosed(board, width, height, ENEMY_LIVE);
+  let reserveBalance = 0;
   for (let index = 0; index < board.length; index += 1) {
     const x = index % width;
     const y = Math.floor(index / width);
     if (board[index] !== EMPTY) continue;
+    if (valueReserves) reserveBalance += ownZone[index] - enemyZone[index];
     let nearOwn = false;
     let nearEnemy = false;
     for (const [dx, dy] of NEIGHBORS_8) {
@@ -583,7 +598,7 @@ function evaluatePosition(board, width, height) {
   }
 
   return enemyDead * WEIGHTS.captured - ownDead * WEIGHTS.lost
-    + pressure + (ownLive - enemyLive) * WEIGHTS.live
+    + pressure + reserveBalance * WEIGHTS.enclosedReserve + (ownLive - enemyLive) * WEIGHTS.live
     + (groupValue(ownGroups.sizes) - groupValue(enemyGroups.sizes))
       * WEIGHTS.connectivity
     + (ownFrontier - enemyFrontier) * WEIGHTS.frontier;
@@ -618,6 +633,16 @@ function threats(board, width, height, redCode) {
   };
 }
 
+export function tacticalWindowSeeds(request) {
+  const { board, width, height } = buildBoard(request);
+  const redCode = request.you === 'red' ? OUR_LIVE : ENEMY_LIVE;
+  const { attacks, dangers, ours, enemy } = threats(board, width, height, redCode);
+  return {
+    tactical: [...dangers, ...attacks].map(({ index }) => index),
+    quiet: findFreeIndex(board, width, height, ours, enemy),
+  };
+}
+
 function holdsAgainstCaptures(board, width, height, redCode, minimum, deadline) {
   if (materialScore(board) < minimum || performance.now() >= deadline) return false;
   const territory = enclosed(board, width, height, OUR_LIVE);
@@ -628,14 +653,32 @@ function holdsAgainstCaptures(board, width, height, redCode, minimum, deadline) 
   });
 }
 
+function adjacentTo(board, index, width, ...codes) {
+  const x = index % width;
+  return NEIGHBORS_8.some(([dx, dy]) => x + dx >= 0 && x + dx < width
+    && codes.includes(board[index + dy * width + dx]));
+}
+
 // Для каждого первого ответа нужен хотя бы один способ удержать счёт до конца горизонта.
 function holdsAfterBlock(board, width, height, redCode, minimum, deadline) {
   const territory = enclosed(board, width, height, OUR_LIVE);
+  // An isolated border stone cannot die or complete a wall. It gives us a
+  // legal waiting move in replies with no immediate capture on the board.
+  const waiting = [];
+  for (let i = 0; i < board.length && waiting.length < 2; i++) {
+    const x = i % width;
+    if (board[i] !== EMPTY || (i >= width && i < board.length - width && x !== 0 && x !== width - 1)) continue;
+    if (!adjacentTo(board, i, width, OUR_LIVE, OUR_DEAD)) waiting.push(i);
+  }
   for (let index = 0; index < board.length; index++) {
     if (board[index] !== EMPTY) continue;
     if (performance.now() >= deadline) return false;
     const reply = applyMove(board, index, width, height, ENEMY_LIVE, OUR_LIVE, territory, redCode).board;
-    const { ours, enemy, attacks, dangers } = threats(reply, width, height, redCode);
+    const ours = enclosed(reply, width, height, OUR_LIVE);
+    const dangers = captureMoves(reply, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode);
+    if (!dangers.length && materialScore(reply) >= minimum && waiting.some(i => reply[i] === EMPTY)) continue;
+    const enemy = enclosed(reply, width, height, ENEMY_LIVE);
+    const attacks = captureMoves(reply, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode);
     const answers = new Set([...attacks, ...dangers].map(move => move.index));
     const quiet = findFreeIndex(reply, width, height, ours, enemy);
     if (quiet >= 0) answers.add(quiet);
@@ -649,22 +692,250 @@ function holdsAfterBlock(board, width, height, redCode, minimum, deadline) {
   return performance.now() < deadline;
 }
 
-function preventLateFork(board, width, height, redCode, { ours, enemy }, deadline) {
-  const minimumLoss = 6;
+// A single closure can force a block which in turn gives the attacker a fork.
+// Check the direct block and every alternative defense on the actual board.
+function forcesCaptureAfterBlock(prepared, finish, attacker, width, height, redCode, simulate, deadline) {
+  const defender = 3 - attacker;
+  const sign = attacker === OUR_LIVE ? 1 : -1;
+  const initial = materialScore(prepared);
+  const minimumGain = 4;
+  const blocked = simulate(prepared, finish, defender);
+  const bx = finish % width;
+  const by = Math.floor(finish / width);
+  let forkFound = false;
+  for (let y = Math.max(0, by - 2); !forkFound && y <= Math.min(height - 1, by + 2); y++) {
+    for (let x = Math.max(0, bx - 2); x <= Math.min(width - 1, bx + 2); x++) {
+      if (performance.now() >= deadline) return false;
+      const index = coordIndex(x, y, width);
+      if (blocked[index] !== EMPTY || !adjacentTo(blocked, index, width, attacker)) continue;
+      const next = simulate(blocked, index, attacker);
+      const zone = enclosed(next, width, height, defender);
+      const ends = captureMoves(next, width, height, attacker, defender, zone, redCode);
+      if (ends.length < 2) continue;
+      const gain = proveForkGain(next, attacker, ends.slice(0, 4).map(m => m.index), simulate, deadline);
+      if (gain !== null && gain > 0 && sign * (materialScore(next) - initial) + gain >= minimumGain) {
+        forkFound = true;
+        break;
+      }
+    }
+  }
+  if (!forkFound) return false;
+  for (let reply = 0; reply < prepared.length; reply++) {
+    if (reply === finish || prepared[reply] !== EMPTY) continue;
+    if (performance.now() >= deadline) return false;
+    const defended = simulate(prepared, reply, defender);
+    const closed = simulate(defended, finish, attacker);
+    if (sign * (materialScore(closed) - initial) < minimumGain) return false;
+  }
+  return performance.now() < deadline;
+}
+
+function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: immediate }, deadline, early) {
+  const minimumLoss = early && !immediate.length ? 2 : 6;
   const initial = materialScore(board);
   const simulate = (position, index, color) =>
     applyMove(position, index, width, height, color, 3 - color, undefined, redCode).board;
+  const attacks = [];
+  const defenses = [];
+  const forcing = [];
+  const prepared = board.slice();
   for (let index = 0; index < board.length; index++) {
     if (board[index] !== EMPTY || ours[index] || enemy[index]) continue;
     if (performance.now() >= deadline) break;
-    const prepared = applyMove(board, index, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).board;
-    const territory = enclosed(prepared, width, height, OUR_LIVE);
-    const closures = captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, territory, redCode);
-    if ((closures[1]?.count ?? 0) < minimumLoss) continue;
+    // Only simulate preparations this way for a side without a current capture.
+    for (const color of immediate.length ? [ENEMY_LIVE] : [ENEMY_LIVE, OUR_LIVE]) {
+      if (early && !adjacentTo(board, index, width, color)) continue;
+      prepared[index] = color;
+      const defendingZone = color === ENEMY_LIVE ? ours : enemy;
+      const closures = captureMoves(prepared, width, height, color, 3 - color, defendingZone, redCode);
+      if ((closures[1]?.count ?? 0) >= minimumLoss) {
+        const candidates = color === ENEMY_LIVE ? defenses : attacks;
+        candidates.push({ index, closures });
+      } else if (!immediate.length && closures.length === 1 && closures[0].count >= 4) {
+        forcing.push({ index, color, finish: closures[0].index, count: closures[0].count });
+      }
+    }
+    prepared[index] = EMPTY;
+  }
+  const strongestFirst = (a, b) => b.closures[1].count - a.closures[1].count;
+  for (const { index, closures } of attacks.sort(strongestFirst)) {
+    if (performance.now() >= deadline) break;
+    prepared[index] = OUR_LIVE;
+    const gain = proveForkGain(prepared, OUR_LIVE, closures.slice(0, 4).map(move => move.index), simulate, deadline);
+    prepared[index] = EMPTY;
+    if (gain !== null && gain >= minimumLoss) return index;
+  }
+  for (const { index, closures } of defenses.sort(strongestFirst)) {
+    if (performance.now() >= deadline) break;
+    prepared[index] = ENEMY_LIVE;
     const loss = unavoidableForkLoss(prepared, closures.slice(0, 4).map(move => move.index), simulate, deadline);
+    prepared[index] = EMPTY;
     if (loss === null || loss < minimumLoss) continue;
+    // Override a small capture only if this specific fork still wins material
+    // after every available capture, including any revived stones.
+    if (!immediate.every(move => {
+      const taken = simulate(board, move.index, OUR_LIVE);
+      if (taken[index] !== EMPTY || performance.now() >= deadline) return false;
+      const setup = simulate(taken, index, ENEMY_LIVE);
+      const ends = closures.map(m => m.index).filter(i => setup[i] === EMPTY);
+      const damage = unavoidableForkLoss(setup, ends, simulate, deadline);
+      return damage !== null && materialScore(setup) - damage <= initial - 2;
+    })) continue;
     const blocked = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode).board;
-    if (holdsAfterBlock(blocked, width, height, redCode, initial, deadline)) return index;
+    // A single exposed stone is an acceptable price for preventing a large early fork.
+    if (holdsAfterBlock(blocked, width, height, redCode, initial - Number(early && !immediate.length), deadline)) return index;
+  }
+  for (const { index, color, finish } of forcing.sort((a, b) => b.count - a.count)) {
+    if (performance.now() >= deadline) break;
+    const setup = simulate(board, index, color);
+    if (!forcesCaptureAfterBlock(setup, finish, color, width, height, redCode, simulate, deadline)) continue;
+    if (color === OUR_LIVE) return index;
+    for (const defense of [index, finish]) {
+      if (performance.now() >= deadline) break;
+      const blocked = simulate(board, defense, OUR_LIVE);
+      if (holdsAfterBlock(blocked, width, height, redCode, initial - 1, deadline)) return defense;
+    }
+  }
+  return -1;
+}
+
+const LONG_WALL_MIN_LOSS = 8;
+
+// A direct block can add another stone to a ladder. Compare both lines over
+// the same horizon: their setup, our answer and their final closure.
+function limitLadderLoss(board, width, height, redCode, zones, deadline) {
+  const danger = zones.dangers[0];
+  const simulate = (position, index, color) =>
+    applyMove(position, index, width, height, color, 3 - color, undefined, redCode).board;
+  const blocked = simulate(board, danger.index, OUR_LIVE);
+  const ours = enclosed(blocked, width, height, OUR_LIVE);
+  if (captureMoves(blocked, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).length) return -1;
+  const initial = materialScore(board);
+  const bx = danger.index % width;
+  const by = Math.floor(danger.index / width);
+  // A one-stone threat can distract from a different group in the endgame.
+  const radius = danger.count === 1 ? Math.max(width, height) : 2;
+  const minimumFork = danger.count === 1 ? LONG_WALL_MIN_LOSS : danger.count + 2;
+  for (let y = Math.max(0, by - radius); y <= Math.min(height - 1, by + radius); y++) {
+    for (let x = Math.max(0, bx - radius); x <= Math.min(width - 1, bx + radius); x++) {
+      if (performance.now() >= deadline) return -1;
+      const setup = coordIndex(x, y, width);
+      if (blocked[setup] !== EMPTY || ours[setup] || !adjacentTo(blocked, setup, width, ENEMY_LIVE)) continue;
+      const prepared = simulate(blocked, setup, ENEMY_LIVE);
+      const closures = captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode);
+      if ((closures[1]?.count ?? 0) < minimumFork) continue;
+      const ends = closures.slice(0, 4).map(move => move.index);
+      const damage = unavoidableForkLoss(prepared, ends, simulate, deadline);
+      if (damage === null) return -1;
+      const ceiling = materialScore(prepared) - damage;
+      if (ceiling > initial - minimumFork) continue;
+      for (const index of [setup, ...ends]) {
+        if (performance.now() >= deadline) return -1;
+        const defended = simulate(board, index, OUR_LIVE);
+        if (holdsAfterBlock(defended, width, height, redCode, initial - danger.count, deadline)) return index;
+      }
+    }
+  }
+  return -1;
+}
+
+// Check that all four ways of finishing the wall actually kill the same stones.
+function sharedWallLoss(prepared, nearEnds, farEnds, width, height, ours, redCode) {
+  const victims = prepared.map(cell => Number(cell === OUR_LIVE));
+  for (const near of nearEnds) {
+    const extended = applyMove(prepared, near, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).board;
+    for (const far of farEnds) {
+      const leaf = applyMove(extended, far, width, height, ENEMY_LIVE, OUR_LIVE, undefined, redCode).board;
+      for (let i = 0; i < victims.length; i++) {
+        if (leaf[i] !== OUR_DEAD) victims[i] = 0;
+      }
+    }
+  }
+  return countLive(victims, 1);
+}
+
+// A long wall can still have two gaps. At the active end the opponent extends
+// the wall, then either of two local stones makes either distant closure work.
+function* longWallClosures(board, width, height, redCode, { ours, enemy }, lastIndex, deadline) {
+  const distance = (i, j) => Math.max(Math.abs(i % width - j % width),
+    Math.abs(Math.floor(i / width) - Math.floor(j / width)));
+  const prepared = board.slice();
+  for (let start = 0; start < board.length; start++) {
+    if (performance.now() >= deadline) return;
+    if (board[start] || ours[start] || enemy[start] || distance(start, lastIndex) > 2
+      || !adjacentTo(board, start, width, ENEMY_LIVE)) continue;
+    prepared[start] = ENEMY_LIVE;
+    // The caller already ruled out immediate captures. Restrict the second
+    // extension to quiet moves as well, so the original territory mask is valid.
+    if (!captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).length) {
+      const alternatives = [];
+      for (const [dx, dy] of NEIGHBORS_8) {
+        if (performance.now() >= deadline) return;
+        const x = start % width + dx;
+        const near = start + dy * width + dx;
+        if (x < 0 || x >= width || prepared[near] !== EMPTY || ours[near] || enemy[near]) continue;
+        prepared[near] = ENEMY_LIVE;
+        const farEnds = captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode)
+          .filter(m => m.count >= LONG_WALL_MIN_LOSS && distance(start, m.index) > 2).map(m => m.index);
+        prepared[near] = EMPTY;
+        if (farEnds.length < 2) continue;
+        for (const previous of alternatives) {
+          const shared = farEnds.filter(i => previous.farEnds.includes(i));
+          if (shared.length !== 2) continue;
+          const nearEnds = [previous.near, near];
+          if (sharedWallLoss(prepared, nearEnds, shared, width, height, ours, redCode) >= LONG_WALL_MIN_LOSS) {
+            yield { nearEnds, farEnds: shared };
+          }
+        }
+        alternatives.push({ near, farEnds });
+      }
+    }
+    prepared[start] = EMPTY;
+  }
+}
+
+function preventLongWall(board, width, height, redCode, zones, last, deadline) {
+  if (!last || performance.now() >= deadline) return -1;
+  if (!buildGroups(board, width, height, OUR_LIVE).sizes.some(size => size >= LONG_WALL_MIN_LOSS)) return -1;
+  const lastIndex = coordIndex(last[0], last[1], width);
+  let blocks;
+  for (const { farEnds } of longWallClosures(board, width, height, redCode, zones, lastIndex, deadline)) {
+    blocks = blocks ? blocks.filter(i => farEnds.includes(i)) : farEnds;
+    if (!blocks.length) return -1;
+  }
+  if (!blocks) {
+    blocks = [];
+    // Interrupt the extension that would give all three gaps interchangeable
+    // closures. Keep time for checking the block and the ordinary search.
+    const scanDeadline = Math.min(deadline, performance.now() + 40);
+    const next = board.slice();
+    for (let index = 0; index < board.length && performance.now() < scanDeadline; index++) {
+      if (board[index] || zones.ours[index] || zones.enemy[index]
+        || Math.abs(index % width - last[0]) > 4 || Math.abs(Math.floor(index / width) - last[1]) > 4
+        || !adjacentTo(board, index, width, ENEMY_LIVE)) continue;
+      next[index] = ENEMY_LIVE;
+      if (!captureMoves(next, width, height, ENEMY_LIVE, OUR_LIVE, zones.ours, redCode).length) {
+        const pairs = new Set();
+        for (const { nearEnds, farEnds } of longWallClosures(next, width, height, redCode, zones, index, scanDeadline)) {
+          // Each start yields each pair of local ends only once. A repeated
+          // pair of gaps therefore has two interchangeable starts as well.
+          const key = [...nearEnds.sort((a, b) => a - b), ...farEnds.sort((a, b) => a - b)].join(',');
+          if (pairs.has(key)) {
+            blocks.push(index);
+            break;
+          }
+          pairs.add(key);
+        }
+      }
+      next[index] = EMPTY;
+    }
+  }
+  const initial = materialScore(board);
+  for (const index of blocks) {
+    if (performance.now() >= deadline) break;
+    const blocked = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, zones.enemy, redCode).board;
+    if (holdsAgainstCaptures(blocked, width, height, redCode, initial, deadline)
+      && holdsAfterBlock(blocked, width, height, redCode, initial - 1, deadline)) return index;
   }
   return -1;
 }
@@ -712,7 +983,7 @@ function provesBetterDelayedCapture(board, width, height, redCode, floor, deadli
 
 // На третьем полуходе пробуем захваты и прямые блоки, на четвёртом —
 // сильнейший оставшийся захват соперника. Это выборочная, не полная глубина.
-function tacticalLeaf(board, width, height, deadline, staticScore, redCode) {
+function tacticalLeaf(board, width, height, deadline, staticScore, redCode, valueReserves) {
   if (performance.now() >= deadline) return null;
   const { enemy, attacks, dangers } = threats(board, width, height, redCode);
   if (attacks.length === 0 && dangers.length === 0) return staticScore;
@@ -726,11 +997,11 @@ function tacticalLeaf(board, width, height, deadline, staticScore, redCode) {
     const next = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode).board;
     const ownTerritory = enclosed(next, width, height, OUR_LIVE);
     const counters = captureMoves(next, width, height, ENEMY_LIVE, OUR_LIVE, ownTerritory, redCode);
-    let floor = evaluatePosition(next, width, height);
+    let floor = evaluatePosition(next, width, height, valueReserves);
     for (const { index: counter } of counters.slice(0, 3)) {
       if (performance.now() >= deadline) return null;
       const { board: leaf } = applyMove(next, counter, width, height, ENEMY_LIVE, OUR_LIVE, ownTerritory, redCode);
-      floor = Math.min(floor, evaluatePosition(leaf, width, height));
+      floor = Math.min(floor, evaluatePosition(leaf, width, height, valueReserves));
     }
     best = Math.max(best, floor);
   }
@@ -899,6 +1170,12 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
   const { ours, enemy, attacks, dangers } = rootThreats;
   const safe = findFreeIndex(board, width, height, ours, enemy);
   const blocks = dangers.filter(({ index }) => !enemy[index]);
+  if (!attacks.length && dangers.length === 1 && blocks.length && (blocks[0].count >= 2 || freeCount <= 100) && board.length >= 100
+    && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
+    const ladderDeadline = Math.min(deadline, performance.now() + Math.min(140, thinkBudget * 0.3));
+    const defense = limitLadderLoss(board, width, height, redCode, rootThreats, ladderDeadline);
+    if (defense >= 0) return moveAt(defense);
+  }
   // A long wall can capture an entire group at once. Test the actual swing
   // after the opponent's largest closures before spending time on quiet moves.
   if ((dangers[0]?.count ?? 0) >= 3 && blocks.length && performance.now() < deadline) {
@@ -947,6 +1224,12 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     }
   }
   const quickAttack = dangers.length === 0 && attacks.length === 1 ? attacks[0].index : undefined;
+  if (!dangers.length && attacks.length > 0 && attacks.length <= 2 && attacks[0].count === 1
+    && board.length >= 100 && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
+    const forkDeadline = Math.min(deadline, performance.now() + Math.min(180, thinkBudget * 0.4));
+    const block = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, freeCount > 100);
+    if (block >= 0) return moveAt(block);
+  }
   const quickBlock = dangers.length === 1 && attacks.length === 0 ? blocks[0]?.index : undefined;
   const quick = quickAttack ?? quickBlock;
   if (quick !== undefined && performance.now() < deadline) {
@@ -970,11 +1253,15 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
 
   const forced = [...attacks, ...blocks].map(({ index }) => index);
   const ordinaryDeadline = started + thinkBudget * 0.8;
+  const earlyFork = freeCount > 100 && board.length - freeCount >= 10;
   if (attacks.length === 0 && dangers.length === 0 && board.length >= 100 && board.length <= 400
-    && freeCount > 7 && freeCount <= 100 && thinkBudget >= 150) {
-    const forkDeadline = Math.min(ordinaryDeadline, performance.now() + Math.min(90, thinkBudget * 0.2));
-    const block = preventLateFork(board, width, height, redCode, rootThreats, forkDeadline);
-    if (block >= 0) return moveAt(block);
+    && freeCount > 7 && (freeCount <= 100 || earlyFork) && thinkBudget >= 150) {
+    const forkBudget = earlyFork ? Math.min(180, thinkBudget * 0.4) : Math.min(90, thinkBudget * 0.2);
+    const forkDeadline = Math.min(ordinaryDeadline, performance.now() + forkBudget);
+    const forkMove = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, earlyFork);
+    if (forkMove >= 0) return moveAt(forkMove);
+    const wallBlock = preventLongWall(board, width, height, redCode, rootThreats, request.last, forkDeadline);
+    if (wallBlock >= 0) return moveAt(wallBlock);
   }
   let analysis;
   if (TACTICS.frontierAnalysis) {
@@ -989,9 +1276,20 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
       // Обычный поиск остаётся доступен при сбое экспериментального анализа.
     }
   }
+  // Open formations can collect empty territory far from the contested groups.
+  let detached = 0;
+  let enemies = 0;
+  if (board.length >= 100 && board.length <= 400) {
+    for (let i = 0; i < board.length; i++) {
+      if (board[i] !== ENEMY_LIVE) continue;
+      enemies++;
+      if (!adjacentTo(board, i, width, OUR_LIVE)) detached++;
+    }
+  }
+  const valueReserves = detached >= 6 && detached * 4 >= enemies;
   const rootMoves = rankMoves(
     board, width, height, OUR_LIVE, ENEMY_LIVE,
-    CONFIG.rootMoves, ordinaryDeadline, ours, enemy, forced, redCode, analysis, advice,
+    CONFIG.rootMoves, ordinaryDeadline, ours, enemy, forced, redCode, valueReserves, analysis, advice,
   );
   if (!rootMoves?.length) return moveAt(fallback);
   if (directBlock !== undefined) {
@@ -1046,7 +1344,7 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
 
     const replies = rankMoves(
       rootMove.board, width, height, ENEMY_LIVE, OUR_LIVE,
-      CONFIG.replyMoves, ordinaryDeadline, next.enemy, next.ours, required.map(({ index }) => index), redCode,
+      CONFIG.replyMoves, ordinaryDeadline, next.enemy, next.ours, required.map(({ index }) => index), redCode, valueReserves,
     );
     if (!replies) break;
 
@@ -1054,14 +1352,14 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     let fullyEvaluated = true;
 
     if (replies.length === 0) {
-      worstReplyScore = evaluatePosition(rootMove.board, width, height);
+      worstReplyScore = evaluatePosition(rootMove.board, width, height, valueReserves);
     } else {
       for (const reply of replies) {
         if (performance.now() >= ordinaryDeadline) {
           fullyEvaluated = false;
           break;
         }
-        const staticScore = evaluatePosition(reply.board, width, height);
+        const staticScore = evaluatePosition(reply.board, width, height, valueReserves);
         let score = staticScore;
         if (forkTimeRemaining > 0) {
           const start = performance.now();
@@ -1107,9 +1405,9 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
   let deeperScore = -Infinity;
   let tactical = false;
   for (const { rootMove, replies, bonus } of shortlist) {
-    let worst = replies.length ? Infinity : evaluatePosition(rootMove.board, width, height);
+    let worst = replies.length ? Infinity : evaluatePosition(rootMove.board, width, height, valueReserves);
     for (const reply of replies) {
-      const score = tacticalLeaf(reply.board, width, height, deadline, reply.staticScore, redCode);
+      const score = tacticalLeaf(reply.board, width, height, deadline, reply.staticScore, redCode, valueReserves);
       if (score === null) return moveAt(bestIndex);
       if (score !== reply.staticScore) tactical = true;
       worst = Math.min(worst, score);

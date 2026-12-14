@@ -2,7 +2,7 @@ import { chooseMove } from '../bot/index.js';
 
 const sameMove = (a, b) => a.x === b.x && a.y === b.y;
 
-export function reviewMoves(position, id, learnerColor, colorName, played, teacher, budget, captureReply) {
+export function reviewMoves(position, id, learnerColor, colorName, played, teacher, budget, captureReply, replyPlies = 4) {
   const request = (game, moveTimeoutMs) => ({
     ...game.snapshot(), gameId: id, moveNo: game.order.length + 1, you: colorName[game.turn], moveTimeoutMs,
   });
@@ -14,7 +14,7 @@ export function reviewMoves(position, id, learnerColor, colorName, played, teach
     const candidate = game.play(move.x, move.y);
     if (!candidate.ok) throw new Error('Недопустимый ход при разборе позиции');
     const line = [];
-    for (let ply = 0; ply < 4 && !game.full; ply++) {
+    for (let ply = 0; ply < replyPlies && !game.full; ply++) {
       let { x, y } = chooseMove(request(game, Math.max(10, Math.floor(budget / 8))));
       if (ply === 0 && captureReply && game.isFree(captureReply.x, captureReply.y)) {
         const scoreAfter = move => {
