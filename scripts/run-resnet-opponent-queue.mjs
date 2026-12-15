@@ -143,32 +143,23 @@ try {
   }
 
   let cycle = 1;
-  let nextCheck = firstCheck;
-  while (!stopping) {
-    do {
-      await trainBlock(local, cycle, 'local-only', new Date(nextCheck));
-    } while (!stopping && Date.now() < nextCheck);
-    if (stopping) break;
-    stage = 'local-validation';
-    nextCheck = Date.now() + localInterval;
-    const result = await gate(latest, local, cycle, 0);
-    await appendFile(join(output, 'gates.jsonl'),
-      JSON.stringify({ cycle, phase: 'local-only', checkpoint: latest.onnx, results: [result] }) + '\n');
-    if (result.passed || stopping) break;
-    cycle++;
-  }
-
-  let trainAgainst = urls.length ? [opponentsToBeat[1]] : [];
-  for (cycle++; !stopping && trainAgainst.length; cycle++) {
-    for (const opponent of trainAgainst) await trainBlock(opponent, cycle, 'all-opponents');
-    stage = 'validation';
-    const results = [];
-    for (const [index, opponent] of opponentsToBeat.entries()) {
+  for (const [index, opponent] of opponentsToBeat.entries()) {
+    let nextCheck = index === 0 ? firstCheck : Date.now() + localInterval;
+    const phase = index === 0 ? 'local-only' : 'external-opponent';
+    while (!stopping) {
+      do {
+        await trainBlock(opponent, cycle, phase, new Date(nextCheck));
+      } while (!stopping && Date.now() < nextCheck);
       if (stopping) break;
-      results.push(await gate(latest, opponent, cycle, index));
+      stage = index === 0 ? 'local-validation' : 'external-validation';
+      nextCheck = Date.now() + localInterval;
+      const result = await gate(latest, opponent, cycle, index);
+      await appendFile(join(output, 'gates.jsonl'),
+        JSON.stringify({ cycle, phase, checkpoint: latest.onnx, results: [result] }) + '\n');
+      cycle++;
+      if (result.passed) break;
     }
-    await appendFile(join(output, 'gates.jsonl'), JSON.stringify({ cycle, checkpoint: latest.onnx, results }) + '\n');
-    trainAgainst = opponentsToBeat.filter((_, index) => !results[index]?.passed);
+    if (stopping) break;
   }
   if (!stopping) {
     stage = 'selfplay';
