@@ -8,14 +8,17 @@ import { RESNET_FIELD_SIZES as sizes } from '../ai/resnet-fields.mjs';
 import { watchCompletedReplay } from './completed-replay.mjs';
 
 const [initialStatus, output, ...opponents] = process.argv.slice(2);
-assert(initialStatus && output && opponents.length, 'Usage: node scripts/run-resnet-opponent-queue.mjs STATUS OUTPUT URL ...');
+assert(initialStatus && output, 'Usage: node scripts/run-resnet-opponent-queue.mjs STATUS OUTPUT [URL ...]');
 const urls = opponents.map(value => new URL(value));
 assert(urls.every(url => url.protocol === 'https:' && !url.username && !url.password), 'Use HTTPS bot URLs without credentials');
 const local = { name: 'local-algorithm' };
 const opponentsToBeat = [local, ...urls.map(url => ({ name: url.hostname, url }))];
 const gatePairs = Number(process.env.DOTS_RESNET_GATE_PAIRS ?? 2);
 const seedOffset = Number(process.env.DOTS_RESNET_QUEUE_SEED_OFFSET ?? 0);
-const localInterval = 3 * 60 * 60 * 1000;
+const localInterval = 4 * 60 * 60 * 1000;
+const firstCheck = process.env.DOTS_RESNET_FIRST_CHECK ? Date.parse(process.env.DOTS_RESNET_FIRST_CHECK)
+  : Date.now() + localInterval;
+assert(Number.isFinite(firstCheck), 'Invalid first validation time');
 assert(Number.isSafeInteger(gatePairs) && gatePairs > 0 && gatePairs <= 20);
 assert(Number.isSafeInteger(seedOffset) && seedOffset >= 0);
 
@@ -115,6 +118,7 @@ try {
   let latest = await finished(initialStatus);
   let block = 0;
   let priorBlock;
+  let priorReplay = latest.replay;
   async function trainBlock(opponent, cycle, phase, nextCheck) {
     if (stopping) return;
     stage = opponent.name;
@@ -124,7 +128,7 @@ try {
     await run('scripts/run-resnet-teacher.mjs',
       [path, latest.weights, latest.onnx, '60', String(seedOffset + 800001 + block * 3)],
       { ...opponentEnv(opponent), DOTS_RESNET_GAME_LIMIT: '6',
-        ...(priorBlock && { DOTS_TEACHER_PRIOR_REPLAY: join(priorBlock, 'replay-window.jsonl') }) });
+        ...(priorReplay && { DOTS_TEACHER_PRIOR_REPLAY: priorReplay }) });
     if (stopping) return;
     latest = JSON.parse(await readFile(checkpointStatus, 'utf8'));
     assert(latest.reason === 'game-limit' && latest.round === 6, 'Opponent training block did not finish normally');
@@ -135,10 +139,11 @@ try {
       }
     }
     priorBlock = path;
+    priorReplay = join(path, 'replay-window.jsonl');
   }
 
   let cycle = 1;
-  let nextCheck = Date.now();
+  let nextCheck = firstCheck;
   while (!stopping) {
     do {
       await trainBlock(local, cycle, 'local-only', new Date(nextCheck));
@@ -153,7 +158,7 @@ try {
     cycle++;
   }
 
-  let trainAgainst = [opponentsToBeat[1]];
+  let trainAgainst = urls.length ? [opponentsToBeat[1]] : [];
   for (cycle++; !stopping && trainAgainst.length; cycle++) {
     for (const opponent of trainAgainst) await trainBlock(opponent, cycle, 'all-opponents');
     stage = 'validation';
