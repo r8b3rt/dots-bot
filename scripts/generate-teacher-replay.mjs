@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { writeSync } from 'node:fs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { chooseMove as teacher } from '../bot/index.js';
@@ -116,16 +117,17 @@ try {
           ({ ...position, value: Math.sign(turn === RED ? margin : -margin) })),
       };
       await buffer.appendFile(JSON.stringify(row) + '\n');
-      console.log(JSON.stringify({ seed: start, size, learner: NAME[learner], source: row.source, positions: positions.length,
+      writeSync(1, JSON.stringify({ seed: start, size, learner: NAME[learner], source: row.source, positions: positions.length,
         policyTargets: positions.filter(position => position.policy !== null).length,
         corrections: positions.filter(position => position.correction).length,
         teacherLabels: positions.filter(position => position.teacherLabel).length,
-        margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }));
+        margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }) + '\n');
     }
   }
 } finally {
   await buffer.close();
 }
 await writeFile(`${path}.done`, '', { flag: 'wx' });
-await searchModel?.close();
-await player?.closeOnnxPlayer();
+// This one-shot worker owns the native ONNX session. Exit after all output
+// has been persisted so native session teardown cannot delay the queue.
+process.exit(0);
