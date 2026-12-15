@@ -5,6 +5,7 @@ import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/prom
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { RESNET_FIELD_SIZES as sizes } from '../ai/resnet-fields.mjs';
+import { watchCompletedReplay } from './completed-replay.mjs';
 
 const [initialStatus, output, ...opponents] = process.argv.slice(2);
 assert(initialStatus && output && opponents.length, 'Usage: node scripts/run-resnet-opponent-queue.mjs STATUS OUTPUT URL ...');
@@ -63,9 +64,10 @@ async function run(script, args, env) {
       env: { ...env, DOTS_RESNET_STOP_FILE: stopFile },
       stdio: 'inherit', windowsHide: true,
     });
-    child.once('error', reject);
+    const finishReplay = watchCompletedReplay(child, script === 'scripts/generate-teacher-replay.mjs' ? args[1] : null);
+    child.once('error', error => { finishReplay(); reject(error); });
     child.once('close', (code, signal) => {
-      resolve(code ?? signal);
+      resolve(finishReplay() ? 0 : code ?? signal);
     });
   });
   if (result !== 0 && !stopping) throw new Error(`${script} exited with ${result}; see queue stderr`);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { chooseMove as teacher } from '../bot/index.js';
 import { encodePosition, PLANE_NAMES } from '../ai/position.js';
@@ -125,6 +125,7 @@ try {
   }
 } finally {
   await buffer.close();
-  await searchModel?.close();
-  await player?.closeOnnxPlayer();
 }
+await writeFile(`${path}.done`, '', { flag: 'wx' });
+await searchModel?.close();
+await player?.closeOnnxPlayer();

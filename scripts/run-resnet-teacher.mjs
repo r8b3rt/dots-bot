@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RESNET_FIELD_SIZES as sizes } from '../ai/resnet-fields.mjs';
+import { watchCompletedReplay } from './completed-replay.mjs';
 
 const [output, initialWeights, initialOnnx, minutesArg = '120', seedArg = '620001'] = process.argv.slice(2);
 const minutes = Number(minutesArg);
@@ -44,10 +45,12 @@ async function run(command, args) {
   if (reason) throw new Error(reason);
   await new Promise((resolve, reject) => {
     child = spawn(command, args, { stdio: 'inherit', windowsHide: true });
-    child.once('error', reject);
+    const finishReplay = watchCompletedReplay(child, args[0] === 'scripts/generate-teacher-replay.mjs' ? args[2] : null);
+    child.once('error', error => { finishReplay(); reject(error); });
     child.once('close', (code, signal) => {
       child = undefined;
-      if (code === 0) resolve();
+      const reaped = finishReplay();
+      if (code === 0 || reaped) resolve();
       else reject(new Error(`${command} exited with ${code ?? signal}`));
     });
   });
