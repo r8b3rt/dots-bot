@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { RESNET_FIELD_SIZES as sizes } from '../ai/resnet-fields.mjs';
+import { RESNET_FIELD_SIZES as sizes, RESNET_MOVE_MS } from '../ai/resnet-fields.mjs';
 import { watchCompletedReplay } from './completed-replay.mjs';
 
 const [initialStatus, output, ...opponents] = process.argv.slice(2);
@@ -40,7 +40,7 @@ const stopWatcher = setInterval(() => {
 }, 1000);
 
 async function status(state, data = {}) {
-  const record = JSON.stringify({ state, stage, updated: new Date(), ...data }) + '\n';
+  const record = JSON.stringify({ state, stage, moveTimeoutMs: RESNET_MOVE_MS, updated: new Date(), ...data }) + '\n';
   const temp = join(output, 'latest.tmp');
   await writeFile(temp, record);
   await rename(temp, join(output, 'latest.json'));
@@ -99,7 +99,7 @@ async function gate(candidate, opponent, cycle, index) {
         const replay = join(output, `gate-${cycle}-${index}-${size}-${pair}-${color}.jsonl`);
         await status('checking', { cycle, checkpoint: candidate.onnx, opponent: opponent.name, size, seed, color });
         await run('scripts/generate-teacher-replay.mjs',
-          [candidate.onnx, replay, '1', String(seed), '60', String(size), color],
+          [candidate.onnx, replay, '1', String(seed), String(RESNET_MOVE_MS), String(size), color],
           { ...opponentEnv(opponent), DOTS_RESNET_EVALUATION: '1' });
         if (stopping) return { ...result, passed: false };
         const game = JSON.parse(await readFile(replay, 'utf8'));

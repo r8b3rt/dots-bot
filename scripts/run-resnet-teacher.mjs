@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { RESNET_FIELD_SIZES as sizes } from '../ai/resnet-fields.mjs';
+import { RESNET_FIELD_SIZES as sizes, RESNET_MOVE_MS } from '../ai/resnet-fields.mjs';
 import { watchCompletedReplay } from './completed-replay.mjs';
 
 const [output, initialWeights, initialOnnx, minutesArg = '120', seedArg = '620001'] = process.argv.slice(2);
@@ -58,7 +58,7 @@ async function run(command, args) {
 
 async function publish(state) {
   const temp = `${statusPath}.tmp`;
-  const record = JSON.stringify({ ...state, started: new Date(started), deadline: deadline ? new Date(deadline) : null,
+  const record = JSON.stringify({ ...state, moveTimeoutMs: RESNET_MOVE_MS, started: new Date(started), deadline: deadline ? new Date(deadline) : null,
     updated: new Date() });
   await writeFile(temp, record + '\n');
   await rename(temp, statusPath);
@@ -80,7 +80,7 @@ try {
     const onnx = join(output, `model-${slot}.onnx`);
     const bufferPath = join(output, 'replay-window.jsonl');
     await publish({ ...current, state: 'running', activeSize: size, activeColor: color });
-    await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '1', String(roundSeed), '60', String(size), color]);
+    await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '1', String(roundSeed), String(RESNET_MOVE_MS), String(size), color]);
     replayPaths.push(replay);
     if (replayPaths.length > 16) {
       const expired = replayPaths.shift();
