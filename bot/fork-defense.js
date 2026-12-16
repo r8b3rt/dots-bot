@@ -11,14 +11,20 @@ function scoreForOwn(board) {
  * Проверяет две или более угрозы соперника против каждого легального ответа.
  * simulate(board, index, color) возвращает доску после пересчёта захватов.
  * null означает, что доказательство не завершено в пределах бюджета.
- * При заданном пороге результат ограничен этим порогом.
+ * При заданном пороге проверяется достижимость порога. Результат равен
+ * порогу или нулю, если найден ответ, который его опровергает.
  */
 export function proveForkGain(board, attacker, closures, simulate, deadline, threshold = Infinity) {
   if (closures.length < 2) return 0;
   const direction = attacker === 1 ? 1 : -1;
   const before = scoreForOwn(board);
   let damage = Infinity;
-  for (let response = 0; response < board.length; response++) {
+  // Blocking the strongest closure often refutes a large material gain.
+  // Keep the original reply order for callers asking for the exact gain.
+  const first = Number.isFinite(threshold) ? closures[0] : -1;
+  for (let offset = -1; offset < board.length; offset++) {
+    const response = offset < 0 ? first : offset;
+    if (response < 0 || (offset >= 0 && response === first)) continue;
     if (board[response] !== 0) continue;
     if (performance.now() >= deadline) return null;
     const defended = simulate(board, response, 3 - attacker);
@@ -33,7 +39,7 @@ export function proveForkGain(board, attacker, closures, simulate, deadline, thr
         break;
       }
     }
-    if (worst <= 0) return 0;
+    if (worst <= 0 || (first >= 0 && worst < threshold)) return 0;
     damage = Math.min(damage, worst);
   }
   return Number.isFinite(damage) ? damage : 0;
