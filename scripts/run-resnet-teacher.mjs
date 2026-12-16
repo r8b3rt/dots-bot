@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { RESNET_FIELD_SIZES as sizes, RESNET_MOVE_MS } from '../ai/resnet-fields.mjs';
+import { RESNET_FIELD_SIZES as sizes, RESNET_MOVE_MS, resnetOpeningSeed } from '../ai/resnet-fields.mjs';
 import { watchCompletedReplay } from './completed-replay.mjs';
 
 const [output, initialWeights, initialOnnx, minutesArg = '120', seedArg = '620001'] = process.argv.slice(2);
@@ -72,7 +72,7 @@ try {
       break;
     }
     const pair = Math.floor((round - 1) / 2);
-    const roundSeed = seed + pair;
+    const roundSeed = resnetOpeningSeed(seed + pair);
     const size = sizes[(sizes.indexOf(firstSize) + pair) % sizes.length];
     const color = round % 2 === 1 ? 'blue' : 'red';
     const replay = join(output, `games-${round}.jsonl`);

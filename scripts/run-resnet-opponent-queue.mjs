@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { RESNET_FIELD_SIZES as sizes, RESNET_MOVE_MS } from '../ai/resnet-fields.mjs';
+import { RESNET_FIELD_SIZES as sizes, RESNET_MOVE_MS, resnetOpeningSeed } from '../ai/resnet-fields.mjs';
 import { watchCompletedReplay } from './completed-replay.mjs';
 
 const [initialStatus, output, ...opponents] = process.argv.slice(2);
@@ -94,7 +94,7 @@ async function gate(candidate, opponent, cycle, index) {
   const result = { opponent: opponent.name, passed: true, games: [] };
   for (const size of sizes) {
     for (let pair = 0; pair < gatePairs; pair++) {
-      const seed = seedOffset + 2_000_000 + cycle * 10_000 + index * 1000 + size * 20 + pair;
+      const seed = resnetOpeningSeed(seedOffset + 2_000_000 + cycle * 10_000 + index * 1000 + size * 20 + pair);
       for (const color of ['blue', 'red']) {
         if (stopping) return { ...result, passed: false };
         const replay = join(output, `gate-${cycle}-${index}-${size}-${pair}-${color}.jsonl`);
