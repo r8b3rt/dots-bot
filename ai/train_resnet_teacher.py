@@ -15,6 +15,7 @@ from export_resnet import create_model, load_weights
 def load_replay(path, capacity):
     replay = deque(maxlen=capacity)
     starts = set()
+    latest_count = 0
     with path.open(encoding="utf-8") as source:
         for line in source:
             game = json.loads(line)
@@ -28,6 +29,7 @@ def load_replay(path, capacity):
             starts.add(key)
             positions = game["positions"]
             assert len(positions) == len(range(2, cells, stride))
+            latest_count = len(positions)
             margin = game["margin"]
             result = (margin > 0) - (margin < 0)
             for ply, row in zip(range(2, cells, stride), positions):
@@ -57,7 +59,7 @@ def load_replay(path, capacity):
                 replay.append((size, planes, target, value, int(not red_turn), 2 if correction else int(teacher_label)))
     if not replay or not any(row[2] is not None for row in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
-    return list(replay), len(starts)
+    return list(replay), len(starts), min(latest_count, len(replay))
 
 
 def batch_from(rows, rng):
@@ -108,13 +110,15 @@ def main():
         parser.error("steps, batch, capacity and threads must be positive")
     torch.set_num_threads(args.threads)
     rng = random.Random(args.seed)
-    replay, games = load_replay(args.replay, args.capacity)
+    replay, games, latest_count = load_replay(args.replay, args.capacity)
+    fresh = [row for row in replay[-latest_count:] if row[2] is not None]
+    latest_size = replay[-1][0]
     buckets = {}
     for row in replay:
         buckets.setdefault(row[0], []).append(row)
     policy_count = sum(row[2] is not None for row in replay)
     lessons = {
-        size: [row for row in rows if row[-1] == 2] or [row for row in rows if row[-1] == 1]
+        size: [row for row in rows if row[-1] > 0]
         for size, rows in buckets.items()
     }
     sizes = sorted(buckets)
@@ -133,8 +137,12 @@ def main():
         )[0]
         batch_size = min(args.batch, 2) if size == 50 else args.batch
         rows = rng.choices(buckets[size], k=batch_size)
-        if lessons[size]:
-            rows[0] = rng.choice(lessons[size])
+        fresh_count = min(2, batch_size) if size == latest_size and fresh else 0
+        if fresh_count:
+            rows[:fresh_count] = rng.choices(fresh, k=fresh_count)
+        if lessons[size] and fresh_count < batch_size:
+            pool = lessons[size]
+            rows[fresh_count] = rng.choices(pool, weights=[row[-1] for row in pool], k=1)[0]
         boards, colors, targets, values = batch_from(rows, rng)
         board_sizes = boards.new_full((batch_size, 2), size)
         policy, value = model(boards, colors, board_sizes)
@@ -151,7 +159,8 @@ def main():
         loss.backward()
         optimizer.step()
         print(json.dumps({"step": step, "size": size, "policyLoss": policy_loss.item(), "valueLoss": value_loss.item(),
-                          "policyTargets": count.item(), "lessons": sum(row[-1] > 0 for row in rows)}), flush=True)
+                          "policyTargets": count.item(), "lessons": sum(row[-1] > 0 for row in rows),
+                          "freshPolicyTargets": fresh_count}), flush=True)
     after = learned_hash(model)
     if before == after:
         raise RuntimeError("Training did not update parameters")
