@@ -805,7 +805,9 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
   const by = Math.floor(danger.index / width);
   // A one-stone threat can distract from a different group in the endgame.
   const radius = danger.count === 1 ? Math.max(width, height) : 2;
-  const minimumFork = danger.count === 1 ? LONG_WALL_MIN_LOSS : danger.count + 2;
+  // The tighter ladder check is validated on the standard 20×20 board.
+  const extraLoss = width === 20 && height === 20 ? 1 : 2;
+  const minimumFork = danger.count === 1 ? LONG_WALL_MIN_LOSS : danger.count + extraLoss;
   for (let y = Math.max(0, by - radius); y <= Math.min(height - 1, by + radius); y++) {
     for (let x = Math.max(0, bx - radius); x <= Math.min(width - 1, bx + radius); x++) {
       if (performance.now() >= deadline) return -1;
