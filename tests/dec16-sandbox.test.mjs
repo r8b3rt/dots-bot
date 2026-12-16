@@ -6,6 +6,42 @@ import { DotsGame } from './support/arena-reference.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/dec16-sandbox.json', import.meta.url)));
 
+test('sandbox_2: при коротком бюджете синие перекрывают подготовку захвата 26 точек', t => {
+  const history = JSON.parse(readFileSync(new URL('./fixtures/dec16-sandbox-2-187.json', import.meta.url)));
+  const arena = new DotsGame(20, 20);
+  const play = (game, cell) => {
+    const index = Math.abs(cell) - 1;
+    assert.ok(game.play(index % 20, Math.floor(index / 20), cell > 0 ? 1 : 2).ok);
+  };
+  for (const cell of history.slice(0, 181)) play(arena, cell);
+  assert.deepEqual(arena.score, { red: 6, blue: 11 });
+
+  const fork = arena.clone();
+  for (const cell of history.slice(181, 185)) play(fork, cell);
+  assert.ok(fork.freeCells().every(reply => {
+    const after = fork.clone();
+    after.play(...reply);
+    return [[12, 11], [13, 11], [13, 12], [13, 13]].some(closure => {
+      const leaf = after.clone();
+      return leaf.play(...closure).ok && leaf.score.red >= 32;
+    });
+  }));
+  for (const cell of history.slice(185)) play(fork, cell);
+  assert.deepEqual(fork.score, { red: 32, blue: 11 });
+
+  t.mock.method(performance, 'now', () => 0);
+  const request = { ...arena.snapshot(), you: 'blue', timeLeftMs: 900000 };
+  for (const moveTimeoutMs of [240, 2000]) {
+    assert.deepEqual(chooseMove({ ...request, moveTimeoutMs }), { x: 14, y: 15 });
+  }
+  arena.play(14, 15);
+  for (const reply of arena.freeCells()) {
+    const after = arena.clone();
+    after.play(...reply);
+    assert.ok(after.score.blue - after.score.red >= 5);
+  }
+});
+
 function setup(game, ply) {
   const { history } = fixtures.find(fixture => fixture.game === game && fixture.ply === ply);
   const arena = DotsGame.fromMoves(20, 20, history.map(index => [index % 20, Math.floor(index / 20)]));
@@ -13,6 +49,40 @@ function setup(game, ply) {
     timeLeftMs: 900000, moveTimeoutMs: 2000 });
   return { arena, move };
 }
+
+test('sandbox_5: синие закрывают один из двух разрывов до серии вынужденных блоков', t => {
+  const history = JSON.parse(readFileSync(new URL('./fixtures/dec16-sandbox-5-282.json', import.meta.url)));
+  const arena = new DotsGame(20, 20);
+  t.mock.method(performance, 'now', () => 0);
+  for (const [offset, cell] of history.entries()) {
+    const ply = offset + 1;
+    if (ply === 263 || ply === 273) {
+      const gaps = ply === 263 ? [[5, 6], [4, 7]] : [[2, 6], [2, 7]];
+      assert.deepEqual(arena.score, { red: 6, blue: 11 });
+      for (const gap of gaps) {
+        const open = arena.clone();
+        assert.ok(open.play(...gap, 1).ok);
+        assert.deepEqual(open.score, arena.score);
+      }
+      const closed = arena.clone();
+      for (const point of gaps) assert.ok(closed.play(...point, 1).ok);
+      assert.deepEqual(closed.score, { red: ply === 263 ? 79 : 83, blue: 0 });
+
+      const move = chooseMove({ ...arena.snapshot(), you: 'blue', timeLeftMs: 900000, moveTimeoutMs: 2000 });
+      assert.ok(gaps.some(([x, y]) => x === move.x && y === move.y));
+      const defended = arena.clone();
+      assert.ok(defended.play(move.x, move.y, 2).ok);
+      for (const reply of defended.freeCells()) {
+        const after = defended.clone();
+        assert.ok(after.play(...reply, 1).ok);
+        assert.ok(after.score.blue - after.score.red >= 5);
+      }
+    }
+    const index = Math.abs(cell) - 1;
+    assert.ok(arena.play(index % 20, Math.floor(index / 20), cell > 0 ? 1 : 2).ok);
+  }
+  assert.deepEqual(arena.score, { red: 86, blue: 0 });
+});
 
 test('боковой блок сохраняет группу до следующей вилки', t => {
   t.mock.method(performance, 'now', () => 0);
