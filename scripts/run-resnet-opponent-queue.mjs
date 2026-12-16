@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { RESNET_FIELD_SIZES as sizes, RESNET_MOVE_MS } from '../ai/resnet-fields.mjs';
@@ -140,7 +140,7 @@ try {
       }
     }
     priorBlock = path;
-    priorReplay = join(path, 'replay-window.jsonl');
+    priorReplay = latest.replay ?? join(path, 'replay-window.jsonl');
   }
 
   let cycle = 1;
@@ -154,9 +154,11 @@ try {
       if (stopping) break;
       stage = index === 0 ? 'local-validation' : 'external-validation';
       nextCheck = Date.now() + localInterval;
-      const result = await gate(latest, opponent, cycle, index);
+      const validatedModel = join(output, `validation-${cycle}.onnx`);
+      await copyFile(latest.onnx, validatedModel);
+      const result = await gate({ ...latest, onnx: validatedModel }, opponent, cycle, index);
       await appendFile(join(output, 'gates.jsonl'),
-        JSON.stringify({ cycle, phase, checkpoint: latest.onnx, results: [result] }) + '\n');
+        JSON.stringify({ cycle, phase, checkpoint: validatedModel, results: [result] }) + '\n');
       cycle++;
       if (result.passed) break;
     }

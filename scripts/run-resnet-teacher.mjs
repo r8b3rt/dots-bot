@@ -35,9 +35,6 @@ function stop(message) {
 }
 const timer = deadline ? setTimeout(() => stop('time-limit'), deadline - Date.now()) : null;
 const stopFile = process.env.DOTS_RESNET_STOP_FILE;
-const stopWatcher = stopFile ? setInterval(() => {
-  if (existsSync(stopFile)) stop('interrupted');
-}, 1000) : null;
 process.on('SIGINT', () => stop('interrupted'));
 process.on('SIGTERM', () => stop('interrupted'));
 
@@ -70,6 +67,10 @@ try {
   created = true;
   await publish({ ...current, state: 'running' });
   for (let round = 1; !reason; round++) {
+    if (stopFile && existsSync(stopFile)) {
+      reason = 'interrupted';
+      break;
+    }
     const pair = Math.floor((round - 1) / 2);
     const roundSeed = seed + pair;
     const size = sizes[(sizes.indexOf(firstSize) + pair) % sizes.length];
@@ -78,7 +79,7 @@ try {
     const slot = round % 2;
     const weights = join(output, `weights-${slot}.pt`);
     const onnx = join(output, `model-${slot}.onnx`);
-    const bufferPath = join(output, 'replay-window.jsonl');
+    const bufferPath = join(output, `replay-window-${slot}.jsonl`);
     await publish({ ...current, state: 'running', activeSize: size, activeColor: color });
     await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '1', String(roundSeed), String(RESNET_MOVE_MS), String(size), color]);
     replayPaths.push(replay);
@@ -92,7 +93,7 @@ try {
     await run(python, ['ai/train_resnet_teacher.py', bufferPath, weights, '--init', current.weights,
       '--steps', size === 10 ? '8' : '12', '--batch', '8', '--seed', String(seed + round - 1), '--first-size', String(size)]);
     await run(python, ['ai/export_resnet.py', onnx, '--checkpoint', weights]);
-    current = { round, weights, onnx, lastTrainingSeed: roundSeed, lastSize: size, lastColor: color };
+    current = { round, weights, onnx, replay: bufferPath, lastTrainingSeed: roundSeed, lastSize: size, lastColor: color };
     await publish({ ...current, state: 'running' });
     if (round === gameLimit) reason = 'game-limit';
   }
@@ -104,6 +105,5 @@ try {
   }
 } finally {
   clearTimeout(timer);
-  clearInterval(stopWatcher);
   if (created) await publish({ ...current, state: 'stopped', reason });
 }
