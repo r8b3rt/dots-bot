@@ -27,12 +27,13 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
   const usesColor = session.inputNames.includes('color');
   const usesSize = session.inputNames.includes('board_size');
   return {
-    async evaluate(request, { activeWindows = true, onWindows, withValue = false } = {}) {
+    async evaluate(request, { activeWindows, onWindows, withValue = false } = {}) {
       const { width, height, planes } = encodePosition(request);
       const color = usesColor ? new Tensor('int64', BigInt64Array.of(request.you === 'red' ? 0n : 1n), [1]) : null;
       const boardSize = usesSize ? new Tensor('float32', Float32Array.of(width, height), [1, 2]) : null;
       const full = { left: 0, top: 0, right: width, bottom: height };
-      const windows = activeWindows ? planActiveWindows(request) : [{ ...full, core: full }];
+      const useWindows = activeWindows ?? (width > 20 || height > 20);
+      const windows = useWindows ? planActiveWindows(request) : [{ ...full, core: full }];
       const scores = new Float32Array(width * height);
       const scored = new Uint8Array(scores.length);
       let totalValue = 0;

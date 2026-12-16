@@ -121,16 +121,20 @@ def main():
         size: [row for row in rows if row[-1] > 0]
         for size, rows in buckets.items()
     }
+    policy_rows = {size: [row for row in rows if row[2] is not None] for size, rows in buckets.items()}
     sizes = sorted(buckets)
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
                       "sizes": {size: len(rows) for size, rows in buckets.items()}}), flush=True)
     model = create_model().train()
-    if args.init:
-        load_weights(model, args.init)
+    optimizer_state = load_weights(model, args.init) if args.init else None
     before = learned_hash(model)
     colors_before = model.color_embedding.weight.detach().clone()
     sizes_before = model.size_embedding[2].weight.detach().clone()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+    if optimizer_state is not None:
+        optimizer.load_state_dict(optimizer_state)
+        del optimizer_state
+        print(json.dumps({"optimizerResumed": True}), flush=True)
     for step in range(1, args.steps + 1):
         size = args.first_size if step == 1 and args.first_size else rng.choices(
             sizes, weights=[1 if size == 10 else 2 for size in sizes], k=1
@@ -143,6 +147,11 @@ def main():
         if lessons[size] and fresh_count < batch_size:
             pool = lessons[size]
             rows[fresh_count] = rng.choices(pool, weights=[row[-1] for row in pool], k=1)[0]
+        missing_targets = max(0, (batch_size + 1) // 2 - sum(row[2] is not None for row in rows))
+        if missing_targets and policy_rows[size]:
+            unlabeled = [index for index, row in enumerate(rows) if row[2] is None]
+            for index in rng.sample(unlabeled, missing_targets):
+                rows[index] = rng.choice(policy_rows[size])
         boards, colors, targets, values = batch_from(rows, rng)
         board_sizes = boards.new_full((batch_size, 2), size)
         policy, value = model(boards, colors, board_sizes)
@@ -166,7 +175,7 @@ def main():
         raise RuntimeError("Training did not update parameters")
     args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.checkpoint.with_suffix(".tmp")
-    torch.save(model.state_dict(), temporary)
+    torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict()}, temporary)
     temporary.replace(args.checkpoint)
     color_changes = (model.color_embedding.weight.detach() - colors_before).norm(dim=1).tolist()
     print(json.dumps({"before": before, "after": after, "colorChanges": dict(zip(("red", "blue"), color_changes)),

@@ -58,7 +58,8 @@ def create_model():
 
 
 def load_weights(model, path):
-    weights = torch.load(path, map_location="cpu", weights_only=True)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    weights = checkpoint.get("model", checkpoint)
     if "color_embedding.weight" not in weights:
         weights["color_embedding.weight"] = torch.zeros_like(model.color_embedding.weight)
     if "size_embedding.0.weight" not in weights:
@@ -66,6 +67,7 @@ def load_weights(model, path):
         weights["size_embedding.2.weight"] = torch.zeros_like(model.size_embedding[2].weight)
         weights["size_embedding.2.bias"] = torch.zeros_like(model.size_embedding[2].bias)
     model.load_state_dict(weights)
+    return checkpoint.get("optimizer")
 
 
 def export_model(model, output):
