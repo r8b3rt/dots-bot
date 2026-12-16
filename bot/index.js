@@ -789,6 +789,21 @@ function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: im
       if (holdsAfterBlock(blocked, width, height, redCode, initial - 1, deadline)) return defense;
     }
   }
+  // A large group can be trapped behind successive single gaps without an
+  // immediate fork. Close one of the two remaining gaps while both are open.
+  const minimumTwoGapLoss = 16;
+  for (const { index, color, finish, count } of forcing) {
+    if (performance.now() >= deadline) break;
+    if (color !== ENEMY_LIVE || count < minimumTwoGapLoss) continue;
+    const setup = simulate(board, index, ENEMY_LIVE);
+    if (materialScore(simulate(setup, finish, ENEMY_LIVE)) > initial - minimumTwoGapLoss) continue;
+    for (const defense of [index, finish]) {
+      if (performance.now() >= deadline) break;
+      const blocked = simulate(board, defense, OUR_LIVE);
+      if (holdsAgainstCaptures(blocked, width, height, redCode, initial, deadline)
+        && holdsAfterBlock(blocked, width, height, redCode, initial, deadline)) return defense;
+    }
+  }
   return -1;
 }
 
