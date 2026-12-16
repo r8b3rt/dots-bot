@@ -684,11 +684,10 @@ function holdsAfterBlock(board, width, height, redCode, minimum, deadline, repli
 
 // A single closure can force a block which in turn gives the attacker a fork.
 // Check the direct block and every alternative defense on the actual board.
-function forcesCaptureAfterBlock(prepared, finish, attacker, width, height, redCode, simulate, deadline) {
+function forcesCaptureAfterBlock(prepared, finish, attacker, width, height, redCode, simulate, deadline, minimumGain) {
   const defender = 3 - attacker;
   const sign = attacker === OUR_LIVE ? 1 : -1;
   const initial = materialScore(prepared);
-  const minimumGain = 4;
   const blocked = simulate(prepared, finish, defender);
   const bx = finish % width;
   const by = Math.floor(finish / width);
@@ -702,8 +701,9 @@ function forcesCaptureAfterBlock(prepared, finish, attacker, width, height, redC
       const zone = enclosed(next, width, height, defender);
       const ends = captureMoves(next, width, height, attacker, defender, zone, redCode);
       if (ends.length < 2) continue;
-      const gain = proveForkGain(next, attacker, ends.slice(0, 4).map(m => m.index), simulate, deadline);
-      if (gain !== null && gain > 0 && sign * (materialScore(next) - initial) + gain >= minimumGain) {
+      const requiredGain = Math.max(1, minimumGain - sign * (materialScore(next) - initial));
+      const gain = proveForkGain(next, attacker, ends.slice(0, 4).map(m => m.index), simulate, deadline, requiredGain);
+      if (gain !== null && gain >= requiredGain) {
         forkFound = true;
         break;
       }
@@ -720,7 +720,7 @@ function forcesCaptureAfterBlock(prepared, finish, attacker, width, height, redC
   return performance.now() < deadline;
 }
 
-function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: immediate }, deadline, early) {
+function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: immediate }, deadline, early, urgentOnly = false) {
   const minimumLoss = early && !immediate.length ? 2 : 6;
   const initial = materialScore(board);
   const simulate = (position, index, color) =>
@@ -729,16 +729,18 @@ function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: im
   const defenses = [];
   const forcing = [];
   const prepared = board.slice();
+  const colors = urgentOnly || immediate.length ? [ENEMY_LIVE] : [ENEMY_LIVE, OUR_LIVE];
   for (let index = 0; index < board.length; index++) {
     if (board[index] !== EMPTY || ours[index] || enemy[index]) continue;
     if (performance.now() >= deadline) break;
     // Only simulate preparations this way for a side without a current capture.
-    for (const color of immediate.length ? [ENEMY_LIVE] : [ENEMY_LIVE, OUR_LIVE]) {
-      if (early && !adjacentTo(board, index, width, color)) continue;
+    for (const color of colors) {
+      if ((early || urgentOnly) && !adjacentTo(board, index, width, color)) continue;
       prepared[index] = color;
       const defendingZone = color === ENEMY_LIVE ? ours : enemy;
       const closures = captureMoves(prepared, width, height, color, 3 - color, defendingZone, redCode);
-      if ((closures[1]?.count ?? 0) >= minimumLoss) {
+      if (urgentOnly && (closures[0]?.count ?? 0) < LONG_WALL_MIN_LOSS) continue;
+      if ((closures[1]?.count ?? 0) >= (urgentOnly ? LONG_WALL_MIN_LOSS : minimumLoss)) {
         const candidates = color === ENEMY_LIVE ? defenses : attacks;
         candidates.push({ index, closures });
       } else if (!immediate.length && closures.length === 1 && closures[0].count >= 4) {
@@ -778,7 +780,8 @@ function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: im
   for (const { index, color, finish } of forcing.sort((a, b) => b.count - a.count)) {
     if (performance.now() >= deadline) break;
     const setup = simulate(board, index, color);
-    if (!forcesCaptureAfterBlock(setup, finish, color, width, height, redCode, simulate, deadline)) continue;
+    const minimumGain = urgentOnly ? LONG_WALL_MIN_LOSS : 4;
+    if (!forcesCaptureAfterBlock(setup, finish, color, width, height, redCode, simulate, deadline, minimumGain)) continue;
     if (color === OUR_LIVE) return index;
     for (const defense of [index, finish]) {
       if (performance.now() >= deadline) break;
@@ -1317,13 +1320,18 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
   const ordinaryDeadline = started + thinkBudget * 0.8;
   const earlyFork = freeCount > 100 && board.length - freeCount >= 10;
   if (attacks.length === 0 && dangers.length === 0 && board.length >= 100 && board.length <= 400
-    && freeCount > 7 && (freeCount <= 100 || earlyFork) && thinkBudget >= 150) {
-    const forkBudget = earlyFork ? Math.min(180, thinkBudget * 0.4) : Math.min(90, thinkBudget * 0.2);
+    && freeCount > 7 && (freeCount <= 100 || earlyFork) && thinkBudget >= 75) {
+    // Keep a narrow, verified search for major losses even on a short clock.
+    const urgentOnly = thinkBudget < 150;
+    const forkBudget = urgentOnly ? Math.min(90, thinkBudget * 0.75)
+      : earlyFork ? Math.min(180, thinkBudget * 0.4) : Math.min(90, thinkBudget * 0.2);
     const forkDeadline = Math.min(ordinaryDeadline, performance.now() + forkBudget);
-    const forkMove = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, earlyFork);
+    const forkMove = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, earlyFork, urgentOnly);
     if (forkMove >= 0) return moveAt(forkMove);
-    const wallBlock = preventLongWall(board, width, height, redCode, rootThreats, request.last, forkDeadline);
-    if (wallBlock >= 0) return moveAt(wallBlock);
+    if (!urgentOnly) {
+      const wallBlock = preventLongWall(board, width, height, redCode, rootThreats, request.last, forkDeadline);
+      if (wallBlock >= 0) return moveAt(wallBlock);
+    }
   }
   let analysis;
   if (TACTICS.frontierAnalysis) {
