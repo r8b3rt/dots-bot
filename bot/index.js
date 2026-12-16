@@ -874,6 +874,66 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
   return -1;
 }
 
+// Check what a small direct block leaves exposed elsewhere on the board.
+function defendAfterSmallThreat(board, width, height, redCode, zones, deadline) {
+  const { index: direct, count } = zones.dangers[0];
+  const simulate = (position, index, color) =>
+    applyMove(position, index, width, height, color, 3 - color, undefined, redCode).board;
+  const blocked = simulate(board, direct, OUR_LIVE);
+  const ours = enclosed(blocked, width, height, OUR_LIVE);
+  if (captureMoves(blocked, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode).length) return -1;
+
+  const minimumGain = 6;
+  const preparations = [];
+  for (let index = 0; index < board.length; index++) {
+    if (performance.now() >= deadline) return -1;
+    if (blocked[index] !== EMPTY || ours[index] || !adjacentTo(blocked, index, width, ENEMY_LIVE)) continue;
+    blocked[index] = ENEMY_LIVE;
+    const closures = captureMoves(blocked, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode);
+    blocked[index] = EMPTY;
+    if ((closures[0]?.count ?? 0) >= minimumGain && (closures[1]?.count ?? 0) < minimumGain) {
+      preparations.push({ index, finish: closures[0] });
+    }
+  }
+  for (const { index, finish } of preparations.sort((a, b) => b.finish.count - a.finish.count)) {
+    if (performance.now() >= deadline) break;
+    const prepared = simulate(blocked, index, ENEMY_LIVE);
+    if (!forcesCaptureAfterBlock(prepared, finish.index, ENEMY_LIVE, width, height, redCode,
+      simulate, deadline, minimumGain)) continue;
+    const candidates = new Set([index, finish.index]);
+    for (const gap of [index, finish.index]) {
+      for (const [dx, dy] of NEIGHBORS_8) {
+        const x = gap % width + dx;
+        const y = Math.floor(gap / width) + dy;
+        if (x >= 0 && x < width && y >= 0 && y < height) candidates.add(coordIndex(x, y, width));
+      }
+    }
+    // Prefer a move close to all threatened gaps to blocking just one line.
+    const gaps = [...new Set(preparations.flatMap(p => [p.index, p.finish.index]))];
+    const distance = (i, j) => Math.abs(i % width - j % width)
+      + Math.abs(Math.floor(i / width) - Math.floor(j / width));
+    const cost = i => gaps.reduce((sum, gap) => sum + distance(i, gap), 0);
+    const floor = materialScore(board) - count;
+    for (const defense of [...candidates].sort((a, b) => cost(a) - cost(b))) {
+      if (performance.now() >= deadline) break;
+      if (board[defense] !== EMPTY || zones.enemy[defense]) continue;
+      const alternative = simulate(board, defense, OUR_LIVE);
+      if (!holdsAgainstCaptures(alternative, width, height, redCode, floor, deadline)) continue;
+      const repeats = preparations.some(({ index: setup, finish: closure }) => {
+        if (performance.now() >= deadline) return true;
+        if (alternative[setup] !== EMPTY || alternative[closure.index] !== EMPTY) return false;
+        const next = simulate(alternative, setup, ENEMY_LIVE);
+        const closed = simulate(next, closure.index, ENEMY_LIVE);
+        return materialScore(alternative) - materialScore(closed) >= minimumGain
+          && forcesCaptureAfterBlock(next, closure.index, ENEMY_LIVE, width, height, redCode,
+            simulate, deadline, minimumGain);
+      });
+      if (!repeats && holdsAfterBlock(alternative, width, height, redCode, floor, deadline)) return defense;
+    }
+  }
+  return -1;
+}
+
 // Check that all four ways of finishing the wall actually kill the same stones.
 function sharedWallLoss(prepared, nearEnds, farEnds, width, height, ours, redCode) {
   const victims = prepared.map(cell => Number(cell === OUR_LIVE));
@@ -1265,6 +1325,12 @@ export function chooseMove(request, { advice, checkpoint, deadlineMs = Infinity,
     && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
     const ladderDeadline = Math.min(deadline, performance.now() + Math.min(140, thinkBudget * 0.3));
     const defense = limitLadderLoss(board, width, height, redCode, rootThreats, ladderDeadline);
+    if (defense >= 0) return moveAt(defense);
+  }
+  if (!attacks.length && dangers.length === 1 && blocks[0]?.count === 1
+    && board.length >= 100 && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
+    const defenseDeadline = Math.min(deadline, performance.now() + Math.min(200, thinkBudget * 0.42));
+    const defense = defendAfterSmallThreat(board, width, height, redCode, rootThreats, defenseDeadline);
     if (defense >= 0) return moveAt(defense);
   }
   // A long wall can capture an entire group at once. Test the actual swing

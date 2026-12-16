@@ -6,6 +6,63 @@ import { DotsGame } from './support/arena-reference.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/dec16-sandbox.json', import.meta.url)));
 
+function archivedPosition(game, ply) {
+  const history = JSON.parse(readFileSync(new URL(`./fixtures/dec16-sandbox-${game}.json`, import.meta.url)));
+  const arena = new DotsGame(20, 20);
+  for (const cell of history.slice(0, ply - 1)) {
+    const index = Math.abs(cell) - 1;
+    assert.ok(arena.play(index % 20, Math.floor(index / 20), cell > 0 ? 1 : 2).ok);
+  }
+  return arena;
+}
+
+test('sandbox_11: блок одной точки уступает ходу, который разрывает две ветки обхода', t => {
+  const arena = archivedPosition(11, 80);
+  assert.deepEqual(arena.score, { red: 2, blue: 0 });
+  assert.deepEqual(archivedPosition(11, 84).score, { red: 11, blue: 0 });
+  const forced = arena.clone();
+  for (const point of [[13, 9], [7, 7], [8, 6], [7, 5]]) assert.ok(forced.play(...point).ok);
+  for (const reply of forced.freeCells()) {
+    const line = forced.clone();
+    line.play(...reply);
+    assert.ok([[6, 6], [7, 6]].some(end => {
+      const leaf = line.clone();
+      return leaf.play(...end).ok && leaf.score.red >= 11;
+    }));
+  }
+
+  t.mock.method(performance, 'now', () => 0);
+  const move = chooseMove({ ...arena.snapshot(), you: 'blue', timeLeftMs: 900000, moveTimeoutMs: 2000 });
+  assert.deepEqual(move, { x: 7, y: 6 });
+  for (const [prepare, block] of [
+    [[7, 7], [8, 6]], [[7, 5], [6, 6]], [[6, 6], [6, 7]], [[8, 6], [7, 7]],
+  ]) {
+    const held = arena.clone();
+    for (const point of [[move.x, move.y], prepare, block]) assert.ok(held.play(...point).ok);
+    for (const reply of held.freeCells()) {
+      const leaf = held.clone();
+      leaf.play(...reply);
+      assert.ok(leaf.score.red - leaf.score.blue <= 3);
+    }
+  }
+});
+
+test('sandbox_13: сохраняются ранние блоки перед захватами 12 и 7 точек', t => {
+  t.mock.method(performance, 'now', () => 0);
+  for (const [ply, expected] of [[35, [8, 4]], [55, [7, 3]], [87, [13, 3]]]) {
+    const arena = archivedPosition(13, ply);
+    const move = chooseMove({ ...arena.snapshot(), you: 'red', timeLeftMs: 900000, moveTimeoutMs: 2000 });
+    assert.deepEqual([move.x, move.y], expected);
+    const previous = arena.score.blue;
+    assert.ok(arena.play(move.x, move.y).ok);
+    for (const reply of arena.freeCells()) {
+      const leaf = arena.clone();
+      leaf.play(...reply);
+      assert.ok(leaf.score.blue <= previous + 1);
+    }
+  }
+});
+
 test('sandbox_2: при коротком бюджете синие перекрывают подготовку захвата 26 точек', t => {
   const history = JSON.parse(readFileSync(new URL('./fixtures/dec16-sandbox-2-187.json', import.meta.url)));
   const arena = new DotsGame(20, 20);
