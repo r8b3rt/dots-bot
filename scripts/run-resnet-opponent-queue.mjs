@@ -73,6 +73,7 @@ async function run(script, args, env) {
       resolve(finishReplay() ? 0 : code ?? signal);
     });
   });
+  if (existsSync(stopFile)) stop();
   if (result !== 0 && !stopping) throw new Error(`${script} exited with ${result}; see queue stderr`);
 }
 

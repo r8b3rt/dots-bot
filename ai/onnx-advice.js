@@ -28,7 +28,7 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
   const usesSize = session.inputNames.includes('board_size');
   return {
     async evaluate(request, { activeWindows, onWindows, withValue = false } = {}) {
-      const { width, height, planes } = encodePosition(request);
+      const { width, height, planes, legalMask } = encodePosition(request);
       const color = usesColor ? new Tensor('int64', BigInt64Array.of(request.you === 'red' ? 0n : 1n), [1]) : null;
       const boardSize = usesSize ? new Tensor('float32', Float32Array.of(width, height), [1, 2]) : null;
       const full = { left: 0, top: 0, right: width, bottom: height };
@@ -57,12 +57,21 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
         if (policy.dims.join(',') !== `1,${cropHeight},${cropWidth}`) {
           throw new Error('Размер выхода ONNX не совпадает с окном');
         }
+        let best = -Infinity;
+        for (let y = window.core.top; y < window.core.bottom; y++) {
+          for (let x = window.core.left; x < window.core.right; x++) {
+            const score = policy.data[(y - window.top) * cropWidth + x - window.left];
+            if (legalMask[y * width + x] && Number.isFinite(score)) best = Math.max(best, score);
+          }
+        }
         for (let y = window.core.top; y < window.core.bottom; y++) {
           for (let x = window.core.left; x < window.core.right; x++) {
             const index = y * width + x;
-            if (scored[index]) continue;
+            if (scored[index] || !legalMask[index]) continue;
             const score = policy.data[(y - window.top) * cropWidth + x - window.left];
-            scores[index] = Number.isFinite(score) ? Math.tanh(score) : 0;
+            if (!Number.isFinite(score)) continue;
+            // Policy logits are relative. A common shift must not erase the move ranking.
+            scores[index] = 1 + Math.tanh((score - best) / 4);
             scored[index] = 1;
           }
         }
