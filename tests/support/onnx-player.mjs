@@ -12,7 +12,14 @@ export async function chooseOnnxMove(request, onInference, options) {
   const elapsed = performance.now() - started;
   onInference?.(elapsed);
   const budget = requestBudget(request);
-  return algorithm({ ...request, moveTimeoutMs: Math.max(0, budget - sendReserve(budget) - elapsed) }, { advice });
+  if (process.env.DOTS_RESNET_LEGACY_ADVICE === '1') {
+    return algorithm({ ...request, moveTimeoutMs: Math.max(0, budget - sendReserve(budget) - elapsed) }, { advice });
+  }
+  return algorithm(request, {
+    advice,
+    deadlineMs: started + budget - sendReserve(budget),
+    rootAdviceWeight: 18,
+  });
 }
 
 export function chooseMove(request) {

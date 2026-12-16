@@ -33,6 +33,8 @@ const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
 assert(Number.isSafeInteger(simulations) && simulations > 0);
 const runId = randomUUID();
 const reviewLosses = !evaluateOnly && !selfPlay && !external && size >= 15;
+const teacherBudget = Math.min(400, budget);
+const lessonPhases = 9;
 const cells = size * size;
 const stride = 1;
 await mkdir(dirname(path), { recursive: true });
@@ -74,8 +76,8 @@ try {
         const row = { ply, turn, features, policy: search ? search.visits : turn !== learner ? index : null };
         if (reviewLosses && turn === learner) {
           previousDecision = { position: game.clone(), row, move };
-          const phase = Math.floor(ply * 3 / cells);
-          if (!phaseDecisions.has(phase) && ply >= (phase + 0.5) * cells / 3) {
+          const phase = Math.floor(ply * lessonPhases / cells);
+          if (!phaseDecisions.has(phase) && ply >= (phase + 0.5) * cells / lessonPhases) {
             phaseDecisions.set(phase, previousDecision);
           }
         }
@@ -93,7 +95,7 @@ try {
         positions.push(row);
       }
       for (const { position, row, move, reply } of losses) {
-        const audit = reviewMoves(position, `lesson-${runId}-${row.ply}`, learner, NAME, move, null, 240, reply);
+        const audit = reviewMoves(position, `lesson-${runId}-${row.ply}`, learner, NAME, move, null, teacherBudget, reply);
         const better = audit.probes.slice(1).sort((a, b) => b.margin - a.margin)[0];
         if (better && better.margin - audit.probes[0].margin >= 2) {
           row.policy = better.move.y * size + better.move.x;
@@ -103,7 +105,7 @@ try {
       for (const { position, row, move } of phaseDecisions.values()) {
         if (row.policy !== null) continue;
         const answer = teacher({ ...position.snapshot(), you: NAME[learner], gameId: `label-${runId}-${row.ply}`,
-          moveNo: row.ply + 1, moveTimeoutMs: 120 });
+          moveNo: row.ply + 1, moveTimeoutMs: teacherBudget });
         if (position.isFree(answer?.x, answer?.y) && (answer.x !== move.x || answer.y !== move.y)) {
           row.policy = answer.y * size + answer.x;
           row.teacherLabel = true;

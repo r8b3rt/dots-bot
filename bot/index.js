@@ -1173,7 +1173,7 @@ function chooseInfiniteMove(request, deadline) {
   return best;
 }
 
-export function chooseMove(request, { advice, checkpoint } = {}) {
+export function chooseMove(request, { advice, checkpoint, deadlineMs = Infinity, rootAdviceWeight = 0 } = {}) {
   const started = performance.now();
   const limit = responseLimit();
   const requestedTimeout = requestBudget(request, limit);
@@ -1185,6 +1185,7 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
       - (expectedTurns > CONFIG.gameClockDivisor ? 50 : 0))
     : Infinity;
   const thinkBudget = Math.max(0, Math.min(
+    deadlineMs - started,
     limit * CONFIG.maxThinkFraction,
     requestedTimeout * CONFIG.thinkFraction,
     clockBudget,
@@ -1444,8 +1445,11 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     // случайно предпочесть ход, для которого мы успели проверить лишь один ответ.
     if (!fullyEvaluated || performance.now() >= ordinaryDeadline) break;
 
+    const neuralBonus = rootAdviceWeight && lossFree && !forced.length
+      ? rootAdviceWeight * (advice?.(board, rootMove.index, width, height) ?? 0)
+      : 0;
     const bonus = rootMove.captured * WEIGHTS.rootCapture
-      - (rootMove.selfCaptured ? WEIGHTS.rootSelfCapture : 0);
+      - (rootMove.selfCaptured ? WEIGHTS.rootSelfCapture : 0) + neuralBonus;
     completed.push({ rootMove, replies, bonus, finalScore: worstReplyScore + bonus, lossFree });
   }
 
