@@ -136,9 +136,7 @@ def main():
         del optimizer_state
         print(json.dumps({"optimizerResumed": True}), flush=True)
     for step in range(1, args.steps + 1):
-        size = args.first_size if step == 1 and args.first_size else rng.choices(
-            sizes, weights=[1 if size == 10 else 2 for size in sizes], k=1
-        )[0]
+        size = args.first_size if step == 1 and args.first_size else rng.choice(sizes)
         batch_size = min(args.batch, 2) if size == 50 else args.batch
         rows = rng.choices(buckets[size], k=batch_size)
         fresh_count = min(2, batch_size) if size == latest_size and fresh else 0

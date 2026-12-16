@@ -32,7 +32,9 @@ const player = selfPlay ? null : await import('../tests/support/onnx-player.mjs'
 const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
 assert(Number.isSafeInteger(simulations) && simulations > 0);
 const runId = randomUUID();
-const reviewLosses = !evaluateOnly && !selfPlay && !external && size >= 15;
+const reviewLosses = !evaluateOnly && !selfPlay && !external;
+const minimumLoss = size === 10 ? 1 : 3;
+const minimumGain = size === 10 ? 1 : 2;
 const teacherBudget = Math.min(400, budget);
 const lessonPhases = 9;
 const cells = size * size;
@@ -47,6 +49,7 @@ try {
       const game = new DotsGame(size, size);
       const positions = [];
       const losses = [];
+      const captureLosses = [];
       const phaseDecisions = new Map();
       let previousDecision;
       for (let ply = 0; ply < 2; ply++) {
@@ -85,7 +88,8 @@ try {
         assert(result.ok);
         if (reviewLosses && turn !== learner && previousDecision) {
           const lost = result.killed.filter(point => point.color === learner).length;
-          if (lost >= 3) {
+          if (lost > 0) captureLosses.push({ ply, lost });
+          if (lost >= minimumLoss) {
             losses.push({ ...previousDecision, reply: move, lost });
             losses.sort((a, b) => b.lost - a.lost);
             losses.splice(3);
@@ -97,7 +101,7 @@ try {
       for (const { position, row, move, reply } of losses) {
         const audit = reviewMoves(position, `lesson-${runId}-${row.ply}`, learner, NAME, move, null, teacherBudget, reply);
         const better = audit.probes.slice(1).sort((a, b) => b.margin - a.margin)[0];
-        if (better && better.margin - audit.probes[0].margin >= 2) {
+        if (better && better.margin - audit.probes[0].margin >= minimumGain) {
           row.policy = better.move.y * size + better.move.x;
           row.correction = true;
         }
@@ -123,6 +127,7 @@ try {
         policyTargets: positions.filter(position => position.policy !== null).length,
         corrections: positions.filter(position => position.correction).length,
         teacherLabels: positions.filter(position => position.teacherLabel).length,
+        ...(reviewLosses && { captureLosses }),
         margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }) + '\n');
     }
   }
