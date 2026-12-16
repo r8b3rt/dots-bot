@@ -805,7 +805,9 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
   const by = Math.floor(danger.index / width);
   // A one-stone threat can distract from a different group in the endgame.
   const radius = danger.count === 1 ? Math.max(width, height) : 2;
-  const minimumFork = danger.count === 1 ? LONG_WALL_MIN_LOSS : danger.count + 2;
+  // The tighter ladder check is validated on the standard 20×20 board.
+  const extraLoss = width === 20 && height === 20 ? 1 : 2;
+  const minimumFork = danger.count === 1 ? LONG_WALL_MIN_LOSS : danger.count + extraLoss;
   for (let y = Math.max(0, by - radius); y <= Math.min(height - 1, by + radius); y++) {
     for (let x = Math.max(0, bx - radius); x <= Math.min(width - 1, bx + radius); x++) {
       if (performance.now() >= deadline) return -1;
@@ -819,6 +821,21 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
       if (damage === null) return -1;
       const ceiling = materialScore(prepared) - damage;
       if (ceiling > initial - minimumFork) continue;
+      const defenses = new Set([setup, ...ends]);
+      // A neighbouring move can cut the fork's support while preserving the
+      // original block. Give lines with no material loss the first check.
+      for (const [dx, dy] of NEIGHBORS_8) {
+        const x = bx + dx;
+        const y = by + dy;
+        if (x >= 0 && x < width && y >= 0 && y < height) defenses.add(coordIndex(x, y, width));
+      }
+      for (const index of defenses) {
+        if (performance.now() >= deadline) return -1;
+        if (index === danger.index || board[index] !== EMPTY || zones.enemy[index]) continue;
+        const defended = simulate(board, index, OUR_LIVE);
+        if (!holdsAgainstCaptures(defended, width, height, redCode, initial, deadline)) continue;
+        if (holdsAfterBlock(defended, width, height, redCode, initial - 1, deadline)) return index;
+      }
       for (const index of [setup, ...ends]) {
         if (performance.now() >= deadline) return -1;
         const defended = simulate(board, index, OUR_LIVE);
@@ -1009,7 +1026,7 @@ function reserveMargin(board, width, height) {
   return balance;
 }
 
-function stableReserveMove(board, width, height, redCode, zones, current, deadline) {
+function stableReserveMove(board, width, height, redCode, zones, current, deadline, minimumReserveGain = 2) {
   const { ours, enemy } = zones;
   const plans = [
     ...captureMoves(board, width, height, OUR_LIVE, EMPTY, enemy, redCode).slice(0, 3),
@@ -1044,7 +1061,7 @@ function stableReserveMove(board, width, height, redCode, zones, current, deadli
     if (performance.now() >= deadline) break;
     const candidate = floor(index);
     if (candidate && candidate.material >= baseline.material && candidate.reserve > held
-      && candidate.reserve >= baseline.reserve + 2) {
+      && candidate.reserve >= baseline.reserve + minimumReserveGain) {
       if (!holdsAfterBlock(candidate.board, width, height, redCode, baseline.material, deadline, candidate.replies)) continue;
       best = index;
       held = candidate.reserve;
@@ -1467,15 +1484,18 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
   }
   const selected = tactical ? deeperIndex : bestIndex;
   if (!forced.length && thinkBudget >= 150 && board.length >= 100 && board.length <= 400
-    && freeCount * 3 <= board.length * 2) {
+    && freeCount * 4 <= board.length * 3) {
     const score = materialScore(board);
     const reserve = reserveMargin(board, width, height);
     // Once neutral moves run out, two moves of reserve imbalance correspond
     // to roughly one forced entry. Focus on positions where that can matter.
-    if (Math.abs(score) >= 3 && Math.abs(2 * score + reserve) <= 16
+    const establishedReserve = freeCount * 3 <= board.length * 2 && Math.abs(score) >= 3;
+    const earlyReserveDeficit = valueReserves && reserve <= -3 && Math.abs(score) <= 2;
+    if ((establishedReserve || earlyReserveDeficit) && Math.abs(2 * score + reserve) <= 16
       && (valueReserves || Math.abs(reserve) >= 5)) {
       const reserveDeadline = Math.min(deadline, performance.now() + 28);
-      return moveAt(stableReserveMove(board, width, height, redCode, rootThreats, selected, reserveDeadline));
+      return moveAt(stableReserveMove(board, width, height, redCode, rootThreats, selected, reserveDeadline,
+        earlyReserveDeficit ? 1 : 2));
     }
   }
   return moveAt(selected);
