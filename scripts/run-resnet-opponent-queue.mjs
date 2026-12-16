@@ -90,15 +90,15 @@ function opponentEnv(opponent) {
   return { ...env, DOTS_RESNET_OPPONENT_URL: opponent.url.href, DOTS_RESNET_OPPONENT_TOKEN: env[tokenKey] ?? '' };
 }
 
-async function gate(candidate, opponent, cycle, index) {
+async function gate(candidate, opponent, cycle, index, label = 'candidate') {
   const result = { opponent: opponent.name, passed: true, games: [] };
   for (const size of sizes) {
     for (let pair = 0; pair < gatePairs; pair++) {
       const seed = resnetOpeningSeed(seedOffset + 2_000_000 + cycle * 10_000 + index * 1000 + size * 20 + pair);
       for (const color of ['blue', 'red']) {
         if (stopping) return { ...result, passed: false };
-        const replay = join(output, `gate-${cycle}-${index}-${size}-${pair}-${color}.jsonl`);
-        await status('checking', { cycle, checkpoint: candidate.onnx, opponent: opponent.name, size, seed, color });
+        const replay = join(output, `gate-${cycle}-${index}-${label}-${size}-${pair}-${color}.jsonl`);
+        await status('checking', { cycle, checkpoint: candidate.onnx, opponent: opponent.name, size, seed, color, label });
         await run('scripts/generate-teacher-replay.mjs',
           [candidate.onnx, replay, '1', String(seed), String(RESNET_MOVE_MS), String(size), color],
           { ...opponentEnv(opponent), DOTS_RESNET_EVALUATION: '1' });
@@ -111,6 +111,12 @@ async function gate(candidate, opponent, cycle, index) {
     }
   }
   return result;
+}
+
+function compareResults(candidate, champion) {
+  const wins = result => result.games.filter(game => game.margin > 0).length;
+  const margin = result => result.games.reduce((total, game) => total + game.margin, 0);
+  return wins(candidate) - wins(champion) || margin(candidate) - margin(champion);
 }
 
 try {
@@ -145,6 +151,12 @@ try {
 
   let cycle = 1;
   for (const [index, opponent] of opponentsToBeat.entries()) {
+    if (stopping) break;
+    const championWeights = join(output, `champion-${index}.pt`);
+    const initialOnnx = join(output, `champion-${index}-initial.onnx`);
+    await copyFile(latest.weights, championWeights);
+    await copyFile(latest.onnx, initialOnnx);
+    let champion = { ...latest, weights: championWeights, onnx: initialOnnx };
     let nextCheck = index === 0 ? firstCheck : Date.now() + localInterval;
     const phase = index === 0 ? 'local-only' : 'external-opponent';
     while (!stopping) {
@@ -157,8 +169,23 @@ try {
       const validatedModel = join(output, `validation-${cycle}.onnx`);
       await copyFile(latest.onnx, validatedModel);
       const result = await gate({ ...latest, onnx: validatedModel }, opponent, cycle, index);
+      if (stopping) break;
+      const championResult = result.passed ? null : await gate(champion, opponent, cycle, index, 'champion');
+      if (stopping) break;
+      const promote = result.passed || compareResults(result, championResult) > 0;
+      const compared = champion.onnx;
+      if (promote) {
+        const temp = `${championWeights}.tmp`;
+        await copyFile(latest.weights, temp);
+        await rename(temp, championWeights);
+        champion = { ...latest, weights: championWeights, onnx: validatedModel };
+      }
       await appendFile(join(output, 'gates.jsonl'),
-        JSON.stringify({ cycle, phase, checkpoint: validatedModel, results: [result] }) + '\n');
+        JSON.stringify({ cycle, phase, checkpoint: validatedModel, results: [result],
+          championCheckpoint: compared, championResult, decision: promote ? 'promoted' : 'retained' }) + '\n');
+      // The next training block starts from the winner of the paired comparison.
+      // Keep newly collected experience even when rejecting the weight update.
+      latest = champion;
       cycle++;
       if (result.passed) break;
     }
