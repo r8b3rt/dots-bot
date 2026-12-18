@@ -5,6 +5,7 @@ import {
 import { requestBudget } from './time-budget.js';
 import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
+import { findForcingLadder } from './ladder-v6.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 
 const OURS = 1;
@@ -366,6 +367,57 @@ export function chooseMove(request, { checkpoint } = {}) {
     let anchor = legacy;
     let baseline = simulate(board, anchor, OURS, root.masks);
     let baselineRisk = immediateRisk(baseline);
+
+    // In a quiet midgame, a contact front can already contain a forcing
+    // chain. Keep the original move unless a legal-reply proof finds it
+    // loses materially and an early interruption preserves the reserve.
+    const contact = Array.isArray(request.last)
+      && Number.isInteger(request.last[0]) && Number.isInteger(request.last[1])
+      && request.last[0] >= 0 && request.last[0] < width
+      && request.last[1] >= 0 && request.last[1] < height
+      ? request.last[1] * width + request.last[0] : -1;
+    const denseContact = () => {
+      const x = contact % width;
+      const y = Math.floor(contact / width);
+      let friendly = 0;
+      let opposing = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) continue;
+          const cell = board[contact + dx + dy * width];
+          if (cell === OURS) friendly++;
+          else if (cell === THEIRS) opposing++;
+        }
+      }
+      return friendly >= 2 && opposing >= 3;
+    };
+    if (contact >= 0 && budget >= 350 && remaining * 4 > board.length
+      && remaining * 10 < board.length * 9 && denseContact()
+      && !root.captures[OURS].length && !root.captures[THEIRS].length
+      && baselineRisk.material >= materialScore(board) && clockShare >= budget * 0.95) {
+      const probeStart = performance.now();
+      const until = Math.min(deadline, probeStart + Math.min(165, budget * 0.23));
+      const loss = Math.max(5, Math.min(8, Math.floor(Math.sqrt(board.length) / 3)));
+      const alarm = findForcingLadder(baseline, width, height, redCode, contact, loss, until);
+      if (alarm && alarm.length >= 5) {
+        const waiting = reserveMargin(baseline, width, height);
+        for (const index of new Set(alarm)) {
+          if (performance.now() >= until) break;
+          if (board[index] !== EMPTY || index === anchor) continue;
+          const after = simulate(board, index, OURS, root.masks);
+          const risk = immediateRisk(after);
+          if (risk.material < baselineRisk.material || risk.lost > baselineRisk.lost
+            || reserveMargin(after, width, height) < waiting) continue;
+          const other = findForcingLadder(after, width, height, redCode, contact, loss, until);
+          if (other !== null && other.length === 0) {
+            remember(coordinates(index, width));
+            return coordinates(best, width);
+          }
+        }
+      }
+      // Preserve the main search's budget using the existing send margin.
+      deadline = Math.min(deadline + performance.now() - probeStart, started + budget * 0.95);
+    }
 
     // Check clear tactical gains before broad search can use up its budget.
     // Only prefer a capture that survives the immediate opposing capture
