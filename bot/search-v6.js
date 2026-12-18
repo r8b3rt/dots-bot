@@ -7,6 +7,7 @@ import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
+import { contourGuard } from './contour-guard-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -119,6 +120,17 @@ export function chooseMove(request, { checkpoint } = {}) {
       if (defense >= 0) {
         remember(coordinates(defense, width));
         return coordinates(best, width);
+      }
+      if (remaining <= 72 && budget >= 330) {
+        const scan = scanField(board, width, height, redCode);
+        if (!scan.captures[OURS].length && !scan.captures[THEIRS].length) {
+          const contour = contourGuard(board, width, height, redCode, scan,
+            Math.min(deadline, performance.now() + Math.min(93, budget * 0.13)));
+          if (contour >= 0) {
+            remember(coordinates(contour, width));
+            return coordinates(best, width);
+          }
+        }
       }
     } catch (error) {
       if (error !== EXPIRED) throw error;
