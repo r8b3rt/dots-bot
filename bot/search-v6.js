@@ -7,6 +7,7 @@ import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
+import { defendSmallFork } from './small-fork-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -135,6 +136,23 @@ export function chooseMove(request, { checkpoint } = {}) {
   // Established proofs can extend further than the general bounded search.
   if (verified) return coordinates(best, width);
   const legacy = best;
+  if (board.length <= 196 && budget >= 160 && clockShare >= budget * 0.95
+    && remaining * 3 >= board.length && remaining <= board.length - 10) {
+    const before = performance.now();
+    const until = Math.min(started + budget * 0.94, before + Math.min(72, budget * 0.15));
+    if (before < until) {
+      const defense = defendSmallFork(board, width, height, redCode,
+        scanField(board, width, height, redCode), legacy, until);
+      if (defense >= 0) {
+        remember(coordinates(defense, width));
+        return coordinates(best, width);
+      }
+      // A disproved or incomplete alarm must not take away the usual
+      // search budget. Still honor the worker's hard cap and game clock.
+      deadline = Math.min(deadline + performance.now() - before, started + budget * 0.95,
+        started + clockShare);
+    }
+  }
 
   const density = remaining / board.length;
   const baseWidth = Math.max(2, Math.min(7, Math.floor((90 + (1 - density) * 25) / Math.sqrt(board.length))));
