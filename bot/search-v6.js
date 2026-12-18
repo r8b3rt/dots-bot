@@ -7,6 +7,7 @@ import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
+import { makeLeadProbe } from './lead-probe-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -277,7 +278,7 @@ export function chooseMove(request, { checkpoint } = {}) {
   // forces a swing to a loss and a bounded check finds a safe replacement.
   function findLosingFork(position, until) {
     const ourTerritory = enclosed(position, width, height, OURS);
-    const startMasks = [null, ourTerritory];
+    const probe = makeLeadProbe(position, width, height, redCode, ourTerritory);
     const ply = (p, index, color) => simulate(p, index, color);
     const last = request.last;
     const distance = index => last ? Math.max(Math.abs(index % width - last[0]),
@@ -300,16 +301,14 @@ export function chooseMove(request, { checkpoint } = {}) {
           }
         }
       }
-      const next = simulate(position, index, THEIRS, startMasks);
-      const score = materialScore(next);
+      const { after: next, score, unchanged, defender: defenderTerritory } = probe(index);
       // A wholly isolated, unchanged placement cannot form a closed contour
       // with just one further stone. Keep placements that change any group.
-      if (!neighbour && score === before && next.every((cell, i) => i === index || cell === position[i])) continue;
+      if (!neighbour && score === before && (unchanged || next.every((cell, i) => i === index || cell === position[i]))) continue;
       // This guard is for preparations, not immediate captures.
       if (score <= 0) continue;
-      // Only their finishing moves are needed here. Do not spend the
-      // defense deadline rebuilding our unrelated attack list on each probe.
-      const defenderTerritory = enclosed(next, width, height, OURS);
+      // Reuse the unchanged defending mask from the probe. Tactical
+      // captures still go through the full rules engine.
       const endings = captureMoves(next, width, height, THEIRS, OURS, defenderTerritory, redCode);
       if (endings.length < 2) continue;
       const finalMasks = [null, defenderTerritory];
