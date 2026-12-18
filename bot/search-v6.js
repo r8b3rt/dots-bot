@@ -235,9 +235,35 @@ export function chooseMove(request, { checkpoint } = {}) {
       return coordinates(best, width);
     }
     const root = scanField(board, width, height, redCode);
+    let anchor = legacy;
+    let baseline = simulate(board, anchor, OURS, root.masks);
+    let baselineRisk = immediateRisk(baseline);
+
+    // Check clear tactical gains before broad search can use up its budget.
+    // Only prefer a capture that survives the immediate opposing capture
+    // scan, improves the floor, and does not spend our waiting reserve.
+    if (root.captures[OURS][0]?.count >= 3) {
+      const currentMaterial = materialScore(board);
+      const waiting = reserveMargin(baseline, width, height);
+      const tacticalDeadline = Math.min(deadline, performance.now() + Math.min(20, budget * 0.02));
+      for (const { index, count } of root.captures[OURS].slice(0, 4)) {
+        if (count < 3 || performance.now() >= tacticalDeadline) break;
+        if (index === anchor) continue;
+        const after = simulate(board, index, OURS, root.masks);
+        const material = materialScore(after);
+        if (material < currentMaterial + 3 || reserveMargin(after, width, height) < waiting) continue;
+        const risk = immediateRisk(after);
+        if (performance.now() >= tacticalDeadline) break;
+        if (risk.lost > baselineRisk.lost || risk.material < material
+          || risk.material < baselineRisk.material + 3) continue;
+        anchor = index;
+        baseline = after;
+        baselineRisk = risk;
+        remember(coordinates(anchor, width));
+      }
+    }
+
     const roots = candidates(board, root, OURS, 0);
-    const baseline = simulate(board, legacy, OURS, root.masks);
-    const baselineRisk = immediateRisk(baseline);
     const quietRoot = !root.captures[OURS].length && !root.captures[THEIRS].length;
     const baselineReserve = quietRoot ? reserveMargin(baseline, width, height) : 0;
     const hasReserve = quietRoot && root.free.some(index => root.masks[OURS][index] !== root.masks[THEIRS][index]);
@@ -257,12 +283,19 @@ export function chooseMove(request, { checkpoint } = {}) {
           chosen = index;
         }
       }
-      if (chosen !== legacy) {
+      if (chosen !== anchor) {
         const proposed = simulate(board, chosen, OURS, root.masks);
         const risk = immediateRisk(proposed);
         // A sacrifice is acceptable when the actual material search shows
         // compensation. A positional bonus alone cannot justify equal trades.
-        let needsCompensation = risk.lost > baselineRisk.lost && risk.material <= baselineRisk.material;
+        const captureFloorDrop = root.captures[OURS][0]?.count >= 3
+          && risk.material < baselineRisk.material
+          && (anchor !== legacy || materialScore(baseline) > materialScore(board));
+        // The short positional pass cannot give up a sound material gain.
+        // Leave that decision to the longer, capture-extended comparison.
+        if (captureFloorDrop && extra === 0) continue;
+        let needsCompensation = captureFloorDrop
+          || (risk.lost > baselineRisk.lost && risk.material <= baselineRisk.material);
         if (quietRoot && risk.material <= baselineRisk.material
           && (hasReserve || baselineReserve !== 0 || reserveMargin(proposed, width, height) !== 0)) {
           baselineReserveFloor ??= reserveFloor(baseline);
@@ -271,7 +304,7 @@ export function chooseMove(request, { checkpoint } = {}) {
         if (needsCompensation) {
           const previous = minimax(baseline, THEIRS, 2, extra, -Infinity, Infinity, 1, true);
           const current = minimax(proposed, THEIRS, 2, extra, -Infinity, Infinity, 1, true);
-          if (current <= previous) chosen = legacy;
+          if (current <= previous) chosen = anchor;
         }
       }
       remember(coordinates(chosen, width));
