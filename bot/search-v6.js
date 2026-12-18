@@ -1,0 +1,283 @@
+import {
+  chooseHeuristicMove as legacyMove, buildBoard, applyMove, captureMoves,
+  rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin,
+} from './index.js';
+import { requestBudget } from './time-budget.js';
+import { solveEndgame } from './endgame.js';
+import { proveForkGain } from './fork-defense.js';
+import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
+
+const OURS = 1;
+const THEIRS = 2;
+const EMPTY = 0;
+const EXPIRED = Symbol('search deadline');
+
+function coordinates(index, width) {
+  return index < 0 ? null : { x: index % width, y: Math.floor(index / width) };
+}
+
+function moveIndex(move, board, width, height) {
+  if (!move || !Number.isInteger(move.x) || !Number.isInteger(move.y)
+    || move.x < 0 || move.y < 0 || move.x >= width || move.y >= height) return -1;
+  const index = move.y * width + move.x;
+  return board[index] === EMPTY ? index : -1;
+}
+
+// Consider preparations on every part of the frontier, alternating the two
+// ends of the candidate list to avoid giving one edge all the probe budget.
+function preparationCandidates(board, width, height, redCode, scan, deadline) {
+  const frontier = [null, [], []];
+  for (const index of scan.free) {
+    if (scan.masks[OURS][index] || scan.masks[THEIRS][index]) continue;
+    const x = index % width;
+    const y = Math.floor(index / width);
+    const adjacent = [0, 0, 0];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dy) || x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) continue;
+        const cell = board[index + dx + dy * width];
+        if (cell === OURS || cell === THEIRS) adjacent[cell]++;
+      }
+    }
+    for (const color of [OURS, THEIRS]) {
+      if (adjacent[color] >= 2) frontier[color].push(index);
+    }
+  }
+  const found = [];
+  const probes = Math.min(Math.max(frontier[OURS].length, frontier[THEIRS].length),
+    Math.max(4, Math.floor(24000 / board.length)));
+  for (let offset = 0; offset < probes; offset++) {
+    for (const color of [OURS, THEIRS]) {
+      if (performance.now() >= deadline) return found;
+      const list = frontier[color];
+      if (offset >= list.length) continue;
+      const index = list[offset % 2 ? list.length - 1 - Math.floor(offset / 2) : Math.floor(offset / 2)];
+      if (index === undefined) continue;
+      const next = applyMove(board, index, width, height, color, 3 - color, scan.masks[3 - color], redCode).board;
+      const reply = scanField(next, width, height, redCode);
+      if (reply.captures[color].length) {
+        found.push({ index, color, count: reply.captures[color][0].count, closures: reply.captures[color] });
+      }
+    }
+  }
+  for (const candidate of found.sort((a, b) => b.count - a.count)) {
+    if (performance.now() >= deadline) break;
+    if (candidate.closures.length < 2) continue;
+    const color = candidate.color;
+    const next = applyMove(board, candidate.index, width, height, color, 3 - color,
+      scan.masks[3 - color], redCode).board;
+    const gain = proveForkGain(next, color, candidate.closures.slice(0, 4).map(move => move.index),
+      (position, index, turn) => applyMove(position, index, width, height, turn, 3 - turn, undefined, redCode).board,
+      deadline, 1);
+    // Two closure cells only count as independent when at least one retains
+    // a material gain after every legal opposing move.
+    candidate.proven = gain === 1;
+  }
+  return found;
+}
+
+export function chooseMove(request, { checkpoint } = {}) {
+  if (request.field.infinite) return legacyMove(request, { checkpoint });
+
+  const started = performance.now();
+  const budget = requestBudget(request);
+  const remaining = request.field.width * request.field.height - request.points.red.length - request.points.blue.length;
+  const clockShare = Number.isFinite(request.timeLeftMs)
+    ? request.timeLeftMs / Math.max(1, Math.ceil(remaining / 2))
+    : Infinity;
+  const deadline = started + Math.max(0, Math.min(budget * 0.82, clockShare));
+  const { board, width, height } = buildBoard(request);
+  const redCode = request.you === 'red' ? OURS : THEIRS;
+  let best = findFreeIndex(board, width, height);
+  if (best < 0) return null;
+  const remember = move => {
+    const index = moveIndex(move, board, width, height);
+    if (index >= 0) {
+      best = index;
+      checkpoint?.(coordinates(best, width));
+    }
+  };
+  remember(coordinates(best, width));
+  if (remaining === board.length || remaining === 1) return coordinates(best, width);
+
+  const check = () => {
+    if (performance.now() >= deadline) throw EXPIRED;
+  };
+  const simulate = (position, index, color, masks) =>
+    applyMove(position, index, width, height, color, 3 - color, masks?.[3 - color], redCode).board;
+  // The legacy policy is always a root candidate and the fallback if the
+  // experimental search fails to finish a complete iteration.
+  let verified = false;
+  remember(legacyMove({ ...request, moveTimeoutMs: Math.max(0, Math.min(budget, deadline - performance.now())) },
+    { checkpoint: remember, verified: () => { verified = true; } }));
+  // Established proofs can extend further than the general bounded search.
+  if (verified) return coordinates(best, width);
+  const legacy = best;
+
+  const density = remaining / board.length;
+  const baseWidth = Math.max(2, Math.min(7, Math.floor((90 + (1 - density) * 25) / Math.sqrt(board.length))));
+
+  function candidates(position, scan, color, ply, forcingOnly = false) {
+    check();
+    if (scan.free.length <= 9 && !forcingOnly) return scan.free;
+    const enemy = 3 - color;
+    const moves = new Set();
+    if (ply === 0) moves.add(legacy);
+    for (const lists of [scan.captures[color], scan.captures[enemy]]) {
+      for (const move of lists) moves.add(move.index);
+    }
+    const quiet = findFreeIndex(position, width, height, scan.masks[color], scan.masks[enemy]);
+    if (quiet >= 0) moves.add(quiet);
+    if (forcingOnly) return [...moves];
+
+    const cap = ply === 0 ? baseWidth : Math.max(2, baseWidth - ply);
+    // Both sides' territory closures are candidates, even when distant from
+    // the current contact area. Internal waiting moves remain legal.
+    for (const side of [color, enemy]) {
+      const closures = captureMoves(position, width, height, side, EMPTY, scan.masks[3 - side], redCode);
+      for (const move of closures.slice(0, Math.max(1, Math.floor(cap / 2)))) moves.add(move.index);
+    }
+    const waiting = scan.free.find(index => scan.masks[color][index] && !scan.masks[enemy][index]);
+    if (waiting !== undefined) moves.add(waiting);
+    if (ply === 0 || (ply === 1 && !scan.captures[OURS].length && !scan.captures[THEIRS].length)) {
+      const probeDeadline = Math.min(deadline, performance.now() + (ply === 0
+        ? Math.min(35, budget * 0.035) : Math.min(8, budget * 0.008)));
+      const preparations = preparationCandidates(position, width, height, redCode, scan, probeDeadline);
+      preparations.sort((a, b) => Number(Boolean(b.proven)) - Number(Boolean(a.proven)) || b.count - a.count);
+      for (const move of preparations.slice(0, cap)) moves.add(move.index);
+      for (const move of preparations.filter(item => item.proven && item.color !== color)) {
+        for (const { index } of move.closures.slice(0, 4)) moves.add(index);
+      }
+    }
+    const ranked = rankMoves(position, width, height, color, enemy, cap,
+      Math.min(deadline, performance.now() + Math.min(20, budget * 0.02)),
+      scan.masks[color], scan.masks[enemy], [], redCode, true);
+    for (const move of ranked ?? []) moves.add(move.index);
+    check();
+    return [...moves];
+  }
+
+  function evaluate(position, scan, turn) {
+    const material = materialScore(position);
+    if (!scan.free.length) return material * 5000;
+    check();
+    // Keep the existing positional terms, with a symmetric material weight.
+    const ownDead = position.reduce((count, cell) => count + Number(cell === 3), 0);
+    const ordinary = evaluatePosition(position, width, height, false) + ownDead * 400;
+    const profile = analyzeReserve(position, width, height, redCode, scan, check);
+    const ours = profile.sides[OURS];
+    const theirs = profile.sides[THEIRS];
+    const reserveBalance = ours.retained - theirs.retained;
+    const phase = 1 - scan.free.length / board.length;
+    // Reserve matters more as open space disappears. Never account for a
+    // point as both captured material and a future waiting move.
+    const estimate = waitingBalance(profile, turn);
+    return ordinary + reserveBalance * (1 - phase) * 460 + estimate * phase * phase * 5000;
+  }
+
+  function minimax(position, turn, depth, extra, alpha, beta, ply, materialOnly = false) {
+    check();
+    const scan = scanField(position, width, height, redCode);
+    if (!scan.free.length) return materialScore(position) * 5000;
+    const tacticalLeaf = depth <= 0;
+    if (tacticalLeaf && (extra <= 0
+      || (!scan.captures[OURS].length && !scan.captures[THEIRS].length))) {
+      return materialOnly ? materialScore(position) * 5000 : evaluate(position, scan, turn);
+    }
+    let value = turn === OURS ? -Infinity : Infinity;
+    for (const index of candidates(position, scan, turn, ply, tacticalLeaf)) {
+      check();
+      const after = simulate(position, index, turn, scan.masks);
+      const child = minimax(after, 3 - turn, depth - 1, tacticalLeaf ? extra - 1 : extra, alpha, beta, ply + 1, materialOnly);
+      if (turn === OURS) {
+        value = Math.max(value, child);
+        alpha = Math.max(alpha, value);
+      } else {
+        value = Math.min(value, child);
+        beta = Math.min(beta, value);
+      }
+      if (alpha >= beta) break;
+    }
+    return value;
+  }
+
+  function immediateRisk(position) {
+    check();
+    const scan = scanField(position, width, height, redCode);
+    const dead = b => b.reduce((sum, cell) => sum + Number(cell === 3), 0);
+    let lost = dead(position);
+    let material = materialScore(position);
+    for (const { index } of scan.captures[THEIRS]) {
+      check();
+      const after = simulate(position, index, THEIRS, scan.masks);
+      lost = Math.max(lost, dead(after));
+      material = Math.min(material, materialScore(after));
+    }
+    return { lost, material };
+  }
+
+  function reserveFloor(position) {
+    let floor = reserveMargin(position, width, height);
+    const scan = scanField(position, width, height, redCode);
+    for (const index of scan.free) {
+      check();
+      const after = simulate(position, index, THEIRS, scan.masks);
+      floor = Math.min(floor, reserveMargin(after, width, height));
+    }
+    return floor;
+  }
+
+  try {
+    check();
+    if (remaining <= 9) {
+      const solved = solveEndgame(board, (position, index, color) => simulate(position, index, color), deadline, 9);
+      if (solved?.solved || solved?.depth >= 3) remember(coordinates(solved.move, width));
+      return coordinates(best, width);
+    }
+    const root = scanField(board, width, height, redCode);
+    const roots = candidates(board, root, OURS, 0);
+    const baseline = simulate(board, legacy, OURS, root.masks);
+    const baselineRisk = immediateRisk(baseline);
+    const quietRoot = !root.captures[OURS].length && !root.captures[THEIRS].length;
+    const baselineReserve = quietRoot ? reserveMargin(baseline, width, height) : 0;
+    const hasReserve = quietRoot && root.free.some(index => root.masks[OURS][index] !== root.masks[THEIRS][index]);
+    let baselineReserveFloor;
+    // Each completed iteration compares the same root list, including 0.5.0.
+    // After three plies, extend active capture sequences by two more plies.
+    for (const extra of [0, 2]) {
+      let chosen = best;
+      let alpha = -Infinity;
+      const ordered = [best, ...roots.filter(index => index !== best)];
+      for (const index of ordered) {
+        check();
+        const after = simulate(board, index, OURS, root.masks);
+        const value = minimax(after, THEIRS, 2, extra, alpha, Infinity, 1);
+        if (value > alpha) {
+          alpha = value;
+          chosen = index;
+        }
+      }
+      if (chosen !== legacy) {
+        const proposed = simulate(board, chosen, OURS, root.masks);
+        const risk = immediateRisk(proposed);
+        // A sacrifice is acceptable when the actual material search shows
+        // compensation. A positional bonus alone cannot justify equal trades.
+        let needsCompensation = risk.lost > baselineRisk.lost && risk.material <= baselineRisk.material;
+        if (quietRoot && risk.material <= baselineRisk.material
+          && (hasReserve || baselineReserve !== 0 || reserveMargin(proposed, width, height) !== 0)) {
+          baselineReserveFloor ??= reserveFloor(baseline);
+          needsCompensation ||= reserveFloor(proposed) < baselineReserveFloor;
+        }
+        if (needsCompensation) {
+          const previous = minimax(baseline, THEIRS, 2, extra, -Infinity, Infinity, 1, true);
+          const current = minimax(proposed, THEIRS, 2, extra, -Infinity, Infinity, 1, true);
+          if (current <= previous) chosen = legacy;
+        }
+      }
+      remember(coordinates(chosen, width));
+    }
+  } catch (error) {
+    if (error !== EXPIRED) throw error;
+  }
+  return coordinates(best, width);
+}

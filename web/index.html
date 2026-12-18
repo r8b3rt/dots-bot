@@ -8,18 +8,19 @@
   <style>
     :root {
       color-scheme: light dark;
-      --paper: light-dark(#f4f3ed, #181a18);
-      --panel: light-dark(#fdfcf7, #20221f);
-      --ink: light-dark(#23271f, #eff0e7);
-      --muted: light-dark(#555d50, #b1baac);
-      --line: light-dark(#d0d4c9, #41473e);
-      --grid: light-dark(#d0d9cb, #353e34);
+      --paper: light-dark(#eef1f7, #101722);
+      --panel: light-dark(#ffffff, #172232);
+      --ink: light-dark(#182338, #e6edf9);
+      --muted: light-dark(#56647b, #b0bfd4);
+      --line: light-dark(#d4deed, #334258);
+      --grid: light-dark(#d4deed, #2d3b50);
       --red: light-dark(#ac3028, #ff8576);
       --blue: light-dark(#245ba5, #90b9ff);
       --free: light-dark(#236649, #96e5b4);
-      --focus: light-dark(#285dab, #9fc4ff);
-      --shadow: 0 12px 30px #0001;
-      font-family: "Avenir Next", "Trebuchet MS", sans-serif;
+      --focus: light-dark(#2359bd, #97beff);
+      --shadow: 0 15px 40px light-dark(#29416815, #00000040);
+      --motion-ease: cubic-bezier(.22, 1, .36, 1);
+      font-family: Inter, "Segoe UI", "Avenir Next", sans-serif;
       font-variant-numeric: tabular-nums;
       background: var(--paper);
       color: var(--ink);
@@ -104,8 +105,64 @@
     dialog::backdrop { background: #0008; }
     dialog li { margin: 5px 0; }
     .spark { display: block; width: 100%; height: 95px; }
-    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
-    :root[data-motion="off"] * { animation: none !important; }
+    html { scroll-behavior: smooth; scrollbar-color: var(--line) var(--paper); }
+    body {
+      min-height: 100dvh;
+      background-image: radial-gradient(ellipse at 8% 2%, color-mix(in srgb, var(--blue) 9%, transparent), transparent 44%),
+        radial-gradient(ellipse at 98% 20%, color-mix(in srgb, var(--red) 7%, transparent), transparent 36%);
+      background-attachment: fixed;
+    }
+    .section-jumps {
+      display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .3rem;
+      max-width: 100%; width: fit-content; margin-bottom: 14px; border: 1px solid var(--line);
+      border-radius: 12px; background: var(--panel);
+    }
+    .section-jumps a {
+      border-radius: 8px; padding: .42rem .75rem; color: var(--muted); font-size: .85rem;
+      text-decoration: none; font-weight: 600; transition: background-color .18s, color .18s;
+    }
+    .section-jumps a:hover, .section-jumps a:focus-visible { color: var(--focus); background: var(--paper); }
+    .layout > .stack { animation: page-enter .46s var(--motion-ease) both; }
+    .layout > aside { animation-delay: .08s; }
+    .card, .board-card { border-radius: 16px; box-shadow: var(--shadow); scroll-margin-block-start: 1rem; }
+    .board-card .heading { padding-block: 12px; }
+    .scoreboard { background: color-mix(in srgb, var(--panel) 90%, var(--paper)); }
+    .side-score.red { background: linear-gradient(90deg, color-mix(in srgb, var(--red) 8%, transparent), transparent); }
+    .side-score.blue { background: linear-gradient(270deg, color-mix(in srgb, var(--blue) 8%, transparent), transparent); }
+    .side-score { min-height: 72px; }
+    button, select, input, .menu-link {
+      transition: background-color .18s, color .18s, border-color .18s, box-shadow .18s, transform .2s var(--motion-ease);
+    }
+    button:hover:enabled, .menu-link:hover { box-shadow: 0 4px 12px #0001; }
+    button:active:enabled { transform: translateY(1px); }
+    #journal { scroll-behavior: smooth; scrollbar-gutter: stable; overscroll-behavior: contain; }
+    details[open] .spark { animation: page-enter .28s var(--motion-ease) both; }
+    .result:not([hidden]) { animation: result-enter .3s var(--motion-ease) both; }
+    dialog[open] { animation: page-enter .25s var(--motion-ease) both; box-shadow: var(--shadow); }
+    dialog::backdrop { backdrop-filter: blur(5px); }
+    @keyframes page-enter {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes result-enter {
+      from { opacity: 0; transform: translate(-50%, -48%) scale(.97); }
+      to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    }
+    @view-transition { navigation: auto; }
+    ::view-transition-old(root) { animation-duration: .16s; }
+    ::view-transition-new(root) { animation-duration: .24s; }
+    @media (prefers-reduced-motion: reduce) {
+      html, #journal { scroll-behavior: auto; }
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+    }
+    :root[data-motion="off"], :root[data-motion="off"] #journal { scroll-behavior: auto; }
+    :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
+      animation: none !important; transition: none !important;
+    }
+    :root[data-motion="off"]::view-transition-old(root), :root[data-motion="off"]::view-transition-new(root) {
+      animation: none !important;
+    }
     @media (max-width: 830px) {
       .layout { grid-template-columns: minmax(0, 1fr); }
       #board { height: clamp(280px, 51dvh, 620px); }
@@ -123,9 +180,15 @@
     </nav>
   </header>
 
+  <nav class="section-jumps" aria-label="Разделы игры">
+    <a href="#play-board">Поле</a>
+    <a href="#play-settings">Настройки</a>
+    <a href="#play-replay">Разбор</a>
+    <a href="#play-journal">Журнал</a>
+  </nav>
   <main class="layout">
     <div class="stack">
-      <section class="board-card" aria-labelledby="boardTitle">
+      <section class="board-card" id="play-board" aria-labelledby="boardTitle">
         <div class="scoreboard" aria-label="Счёт">
           <div class="side-score red"><strong id="redScore">0</strong><div>Красные<small id="redLive">0 живых</small></div></div>
           <span aria-hidden="true">:</span>
@@ -153,7 +216,7 @@
         </div>
       </section>
 
-      <section class="card" aria-labelledby="replayTitle">
+      <section class="card" id="play-replay" aria-labelledby="replayTitle">
         <div class="heading"><h2 id="replayTitle">Разбор партии</h2><small id="frameLabel"></small></div>
         <input id="history" type="range" min="0" value="0" aria-label="Ход в записи партии">
         <div class="controls">
@@ -167,7 +230,7 @@
     </div>
 
     <aside class="stack">
-      <section class="card" aria-labelledby="settingsTitle">
+      <section class="card" id="play-settings" aria-labelledby="settingsTitle">
         <h2 id="settingsTitle">Партия</h2>
         <form id="settings">
           <label class="field">Режим
@@ -216,7 +279,7 @@
         </form>
       </section>
 
-      <section class="card" aria-labelledby="journalTitle">
+      <section class="card" id="play-journal" aria-labelledby="journalTitle">
         <div class="heading"><h2 id="journalTitle">Журнал ходов</h2><small id="logCount"></small></div>
         <p id="emptyLog" class="notice">Ходы появятся здесь.</p>
         <ol id="journal" reversed></ol>

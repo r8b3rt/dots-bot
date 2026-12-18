@@ -206,7 +206,8 @@ test('панель сохраняет только домен соперника
   assert.equal(entry.title, 'bot.example.org · ' + input.gameId);
   assert.equal(entry.opponentDomain, 'bot.example.org');
   assert.equal(entry.you, 'blue');
-  assert.doesNotMatch(JSON.stringify(restored.get(entry.id)), /private-test|9443/);
+  // Durations and timestamps may contain the same digits as the URL port.
+  assert.doesNotMatch(JSON.stringify(restored.get(entry.id)), /private-test|bot\.example\.org:9443|"port":9443\b/i);
 
   assert.equal((await api('/v1/move', post({ ...opening, gameId: 'header' },
     { 'X-Arena-Opponent-Domain': 'bot2.example.org' }))).status, 200);

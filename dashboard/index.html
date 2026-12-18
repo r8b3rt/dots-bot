@@ -148,8 +148,32 @@
     .skeleton { width: 100%; min-height: 4rem; border: 1px solid var(--line); border-radius: .4rem;
       background: repeating-linear-gradient(0deg, var(--panel) 0 1.4rem, var(--line) 1.4rem 1.45rem); }
     .board-shell .skeleton { width: min(85%, 24rem); }
+    .masthead { background: color-mix(in srgb, var(--paper) 86%, transparent); backdrop-filter: blur(16px); }
+    main { animation: page-enter .4s var(--motion-ease) both; }
+    main :is(section, article, aside)[id], #metrics-title { scroll-margin-block-start: 9rem; }
+    .metrics { gap: .75rem; background: transparent; padding: 0; border: 0; overflow: visible; }
+    .metrics div {
+      border: 1px solid var(--line) !important; border-radius: var(--card-radius);
+      background: var(--panel); box-shadow: var(--shadow); min-width: 0;
+    }
+    .metrics dd { font-size: clamp(1rem, 2vw, 1.4rem); font-weight: 650; }
+    .box-head { background: color-mix(in srgb, var(--panel) 90%, var(--paper)); }
+    button, select, input, .github-link, .menu-link, .arena-menu summary {
+      transition: background-color .18s, color .18s, border-color .18s, box-shadow .18s, transform .2s var(--motion-ease);
+    }
+    button:hover:enabled, .github-link:hover, .menu-link:hover { box-shadow: 0 4px 12px #0001; }
+    button:active:enabled { transform: translateY(1px); }
+    .game-link:hover { transform: translateX(2px); background: var(--paper); }
+    .arena-menu[open] ul { animation: page-enter .2s var(--motion-ease) both; box-shadow: var(--shadow); }
+    dialog[open] { animation: page-enter .24s var(--motion-ease) both; box-shadow: var(--shadow); }
+    dialog::backdrop { background: #10172280; backdrop-filter: blur(5px); }
+    .table-shell, .tabs { scroll-behavior: smooth; scrollbar-gutter: stable; overscroll-behavior: contain; }
+    #records tr:hover, #recent-rows tr:hover { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+    @media (prefers-reduced-motion: reduce) { .table-shell, .tabs { scroll-behavior: auto; } }
     @media (max-width: 50rem) { .masthead .wrap { padding-block: .75rem; gap: .55rem; } }
     @media (max-width: 50rem) {
+      .masthead { position: static; }
+      main :is(section, article, aside)[id], #metrics-title { scroll-margin-block-start: 1rem; }
       .workspace { grid-template-columns: minmax(0, 1fr); }
       .game-picker { grid-row: 1; }
       .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -192,6 +216,12 @@
     </form>
   </dialog>
   <main class="wrap">
+    <nav class="section-jumps" aria-label="Разделы панели">
+      <a href="#metrics-title">Статистика</a>
+      <a href="#recent">Последние ходы</a>
+      <a href="#game-panel">Поле и разбор</a>
+      <a href="#games-panel">Архив</a>
+    </nav>
     <section aria-labelledby="metrics-title">
       <div class="statusline"><h2 id="metrics-title">За время работы</h2><p class="caption">Последний запрос <span id="last-request">—</span></p></div>
       <p id="status-message" class="notice" role="status" hidden></p>
@@ -229,7 +259,7 @@
       </div>
     </section>
     <div class="workspace">
-      <article class="box" aria-labelledby="game-title">
+      <article class="box" id="game-panel" aria-labelledby="game-title">
         <header class="box-head"><h2 id="game-title">Поле партии</h2><div class="tools"><span class="meta" id="game-meta"></span><button id="export" type="button" hidden>Скачать JSON</button><button id="delete-game" type="button" hidden>Удалить выбранные партии</button></div></header>
         <div id="game-analysis" class="box-body game-analysis" hidden>
           <h3 id="game-outcome"></h3>
@@ -266,7 +296,7 @@
           </div>
         </div>
       </article>
-      <aside class="box game-picker" aria-labelledby="games-title">
+      <aside class="box game-picker" id="games-panel" aria-labelledby="games-title">
         <header class="box-head"><h2 id="games-title">Партии</h2><button id="logout" type="button">Выйти</button></header>
         <div class="box-body">
           <label id="follow-label" class="caption follow-session"><input id="follow-latest" type="checkbox" checked> Следить за последней</label>
