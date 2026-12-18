@@ -1,5 +1,5 @@
 import {
-  chooseHeuristicMove as legacyMove, buildBoard, applyMove, captureMoves,
+  chooseHeuristicMove as legacyMove, buildBoard, applyMove, captureMoves, enclosed,
   rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin,
 } from './index.js';
 import { requestBudget } from './time-budget.js';
@@ -275,12 +275,15 @@ export function chooseMove(request, { checkpoint } = {}) {
   // lead, veto the current move only if an actual opponent preparation
   // forces a swing to a loss and a bounded check finds a safe replacement.
   function findLosingFork(position, until) {
-    const start = scanField(position, width, height, redCode);
+    const ourTerritory = enclosed(position, width, height, OURS);
+    const startMasks = [null, ourTerritory];
     const ply = (p, index, color) => simulate(p, index, color);
     const last = request.last;
     const distance = index => last ? Math.max(Math.abs(index % width - last[0]),
       Math.abs(Math.floor(index / width) - last[1])) : 0;
-    const free = [...start.free].sort((a, b) => distance(a) - distance(b));
+    const free = [];
+    for (let i = 0; i < position.length; i++) if (position[i] === EMPTY) free.push(i);
+    free.sort((a, b) => distance(a) - distance(b));
     const before = materialScore(position);
     for (const index of free) {
       if (performance.now() >= until) return null;
@@ -296,19 +299,23 @@ export function chooseMove(request, { checkpoint } = {}) {
           }
         }
       }
-      const next = simulate(position, index, THEIRS, start.masks);
+      const next = simulate(position, index, THEIRS, startMasks);
       const score = materialScore(next);
       // A wholly isolated, unchanged placement cannot form a closed contour
       // with just one further stone. Keep placements that change any group.
       if (!neighbour && score === before && next.every((cell, i) => i === index || cell === position[i])) continue;
       // This guard is for preparations, not immediate captures.
       if (score <= 0) continue;
-      const field = scanField(next, width, height, redCode);
-      if (field.captures[THEIRS].length < 2) continue;
+      // Only their finishing moves are needed here. Do not spend the
+      // defense deadline rebuilding our unrelated attack list on each probe.
+      const defenderTerritory = enclosed(next, width, height, OURS);
+      const endings = captureMoves(next, width, height, THEIRS, OURS, defenderTerritory, redCode);
+      if (endings.length < 2) continue;
+      const finalMasks = [null, defenderTerritory];
       const critical = [];
-      for (const reply of field.captures[THEIRS].slice(0, 6)) {
+      for (const reply of endings.slice(0, 6)) {
         if (performance.now() >= until) return null;
-        if (materialScore(simulate(next, reply.index, THEIRS, field.masks)) < 0) critical.push(reply.index);
+        if (materialScore(simulate(next, reply.index, THEIRS, finalMasks)) < 0) critical.push(reply.index);
       }
       if (critical.length < 2) continue;
       const gain = proveForkGain(next, THEIRS, critical, ply, until, score + 1);
