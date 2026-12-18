@@ -7,6 +7,7 @@ import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
+import { earlyGapBlock } from './early-gap-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -126,6 +127,24 @@ export function chooseMove(request, { checkpoint } = {}) {
     // Reserve room for the original search when the guard has no answer.
     // The worker still has its own hard deadline and last legal checkpoint.
     deadline = Math.min(deadline + performance.now() - guardStart, started + budget * 0.95);
+  }
+  // Prove a safe interruption where falling behind again would be costly.
+  // Limit this check to a live opening/middlegame fight, keep attack and
+  // endgame behavior unchanged, and reserve the original clock on a miss.
+  const occupied = board.length - remaining;
+  const balance = materialScore(board);
+  if (request.last && budget >= 330 && clockShare >= budget * 0.94
+    && occupied >= 24 && occupied * 3 <= board.length && balance <= -2 && balance >= -8) {
+    const start = performance.now();
+    const root = scanField(board, width, height, redCode);
+    const block = earlyGapBlock(board,width,height,redCode,root,request.last,
+      Math.min(deadline,start+Math.min(28,budget*0.05)),
+      Math.min(deadline,start+Math.min(92,budget*0.16)));
+    if (block >= 0) {
+      remember(coordinates(block,width));
+      return coordinates(best,width);
+    }
+    deadline = Math.min(deadline + performance.now() - start, started + budget * 0.95);
   }
   // The legacy policy is always a root candidate and the fallback if the
   // experimental search fails to finish a complete iteration.
