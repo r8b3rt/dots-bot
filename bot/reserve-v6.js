@@ -79,23 +79,23 @@ export function analyzeReserve(board, width, height, redCode, scan, check = () =
     }
     result[color] = { safe, invasions, unstable, retained, cuts };
   }
-  const neutral = free.length - result[OURS].safe.length - result[THEIRS].safe.length;
+  // A cuttable reserve cell is still an unplayed cell. Treat it as
+  // contested rather than erasing it, which can flip the endgame tempo.
+  const neutral = free.length - result[OURS].retained - result[THEIRS].retained;
   return { sides: result, neutral };
 }
 
 // Estimate the forced placements after open space runs out. Each cell is
 // consumed once; odd open-space parity determines who moves next.
 export function waitingBalance(profile, turn) {
-  const left = [0, profile.sides[OURS].retained, profile.sides[THEIRS].retained];
-  let next = profile.neutral % 2 ? 3 - turn : turn;
-  let balance = 0;
-  while (left[OURS] + left[THEIRS]) {
-    if (left[next]) left[next]--;
-    else {
-      left[3 - next]--;
-      balance += next === OURS ? -1 : 1;
-    }
-    next = 3 - next;
-  }
-  return balance;
+  const ours = profile.sides[OURS].retained;
+  const theirs = profile.sides[THEIRS].retained;
+  const next = profile.neutral % 2 ? 3 - turn : turn;
+  const extra = Math.abs(ours - theirs);
+  if (!extra) return 0;
+  // After both sides exhaust the shared number of safe turns, an entry
+  // into the larger reserve alternates with its owner's safe move.
+  const smallerStarts = next === (ours < theirs ? OURS : THEIRS);
+  const forced = Math.floor((extra + Number(smallerStarts)) / 2);
+  return forced === 0 ? 0 : (ours > theirs ? forced : -forced);
 }
