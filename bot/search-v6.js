@@ -4,7 +4,6 @@ import {
 } from './index.js';
 import { requestBudget } from './time-budget.js';
 import { solveEndgame } from './endgame.js';
-import { solveSealedEndgame } from './sealed-endgame-v6.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
@@ -107,18 +106,6 @@ export function chooseMove(request, { checkpoint } = {}) {
   };
   const simulate = (position, index, color, masks) =>
     applyMove(position, index, width, height, color, 3 - color, masks?.[3 - color], redCode).board;
-  // Solve the sealed reserve before spending time on the general policy.
-  // An unproved position keeps the original search and its legal fallback.
-  if (remaining <= 24 && budget >= 25 && clockShare >= 25) {
-    const probeStart = performance.now();
-    const sealed = solveSealedEndgame(board, width, height, simulate,
-      Math.min(deadline, probeStart + Math.min(20, budget * 0.06)));
-    if (sealed?.solved) {
-      remember(coordinates(sealed.move, width));
-      return coordinates(best, width);
-    }
-    deadline = Math.min(deadline + performance.now() - probeStart, started + budget * 0.95, started + clockShare);
-  }
   // Protect an existing winning position before the broader search can
   // consume the clock on a quiet move. A qualified fork is fully checked.
   if (remaining >= 10 && remaining * 3 <= board.length
