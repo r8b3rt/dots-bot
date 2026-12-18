@@ -39,3 +39,15 @@ test('Rottenfish · ход 198: не отдаёт 13 точек ради зах�
   assert.ok(game.play(move.x, move.y).ok);
   assert.equal(lowestAfterRed(game), 2);
 });
+
+for (const mirror of [false, true]) {
+  const prefix = fixture.moves.map(([x, y]) => [mirror ? fixture.width - 1 - x : x, y]);
+  for (const [ply, minimum] of [[96, -8], [204, 8]]) {
+    test(`Rottenfish · ход ${ply} · ${mirror ? 'зеркальное поле' : 'обычное поле'}: не раздаёт выигрыш и запас`, () => {
+      const game = DotsGame.fromMoves(fixture.width, fixture.height, prefix.slice(0, ply - 1));
+      const move = chooseMove(request(game));
+      assert.ok(game.play(move.x, move.y).ok);
+      assert.ok(lowestAfterRed(game) >= minimum);
+    });
+  }
+}

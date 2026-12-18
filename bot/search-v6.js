@@ -85,7 +85,7 @@ export function chooseMove(request, { checkpoint } = {}) {
   const clockShare = Number.isFinite(request.timeLeftMs)
     ? request.timeLeftMs / Math.max(1, Math.ceil(remaining / 2))
     : Infinity;
-  const deadline = started + Math.max(0, Math.min(budget * 0.82, clockShare));
+  let deadline = started + Math.max(0, Math.min(budget * 0.82, clockShare));
   const { board, width, height } = buildBoard(request);
   const redCode = request.you === 'red' ? OURS : THEIRS;
   let best = findFreeIndex(board, width, height);
@@ -105,6 +105,27 @@ export function chooseMove(request, { checkpoint } = {}) {
   };
   const simulate = (position, index, color, masks) =>
     applyMove(position, index, width, height, color, 3 - color, masks?.[3 - color], redCode).board;
+  // Protect an existing winning position before the broader search can
+  // consume the clock on a quiet move. A qualified fork is fully checked.
+  if (remaining >= 10 && remaining * 3 <= board.length
+    && materialScore(board) >= Math.max(8, Math.floor(Math.sqrt(board.length) / 2))
+    && clockShare >= budget * 0.95 && budget >= 120) {
+    const guardStart = performance.now();
+    try {
+      check();
+      const until = Math.min(deadline, guardStart + Math.min(55, budget * 0.13));
+      const defense = protectLead(scanField(board, width, height, redCode), board, until);
+      if (defense >= 0) {
+        remember(coordinates(defense, width));
+        return coordinates(best, width);
+      }
+    } catch (error) {
+      if (error !== EXPIRED) throw error;
+    }
+    // Reserve room for the original search when the guard has no answer.
+    // The worker still has its own hard deadline and last legal checkpoint.
+    deadline = Math.min(deadline + performance.now() - guardStart, started + budget * 0.95);
+  }
   // The legacy policy is always a root candidate and the fallback if the
   // experimental search fails to finish a complete iteration.
   let verified = false;
@@ -216,6 +237,106 @@ export function chooseMove(request, { checkpoint } = {}) {
     return { lost, material };
   }
 
+  // The beam search can miss a preparatory reply. Before exchanging both a
+  // better material floor and a larger reserve for a quiet move, check every
+  // legal first reply, including remote moves outside the normal beam.
+  function provesPromptCompensation(position, floor, proofDeadline) {
+    const start = scanField(position, width, height, redCode);
+    const urgent = start.captures[THEIRS].map(move => move.index);
+    const replies = new Set([...urgent, ...start.free]);
+    for (const index of replies) {
+      if (performance.now() >= proofDeadline) return false;
+      const after = simulate(position, index, THEIRS, start.masks);
+      const next = scanField(after, width, height, redCode);
+      if (!next.free.length) {
+        if (materialScore(after) <= floor) return false;
+        continue;
+      }
+      const quiet = findFreeIndex(after, width, height, next.masks[OURS], next.masks[THEIRS]);
+      const answers = new Set([...next.captures[OURS].map(move => move.index),
+        ...next.captures[THEIRS].map(move => move.index)]);
+      if (quiet >= 0) answers.add(quiet);
+      let compensated = false;
+      for (const answer of answers) {
+        if (performance.now() >= proofDeadline) return false;
+        const leaf = simulate(after, answer, OURS, next.masks);
+        if (materialScore(leaf) <= floor) continue;
+        if (immediateRisk(leaf).material > floor) {
+          compensated = true;
+          break;
+        }
+      }
+      if (!compensated) return false;
+    }
+    return replies.size > 0;
+  }
+
+  // A large chain can take several safe zones with it. When we already
+  // lead, veto the current move only if an actual opponent preparation
+  // forces a swing to a loss and a bounded check finds a safe replacement.
+  function findLosingFork(position, until) {
+    const start = scanField(position, width, height, redCode);
+    const ply = (p, index, color) => simulate(p, index, color);
+    const last = request.last;
+    const distance = index => last ? Math.max(Math.abs(index % width - last[0]),
+      Math.abs(Math.floor(index / width) - last[1])) : 0;
+    const free = [...start.free].sort((a, b) => distance(a) - distance(b));
+    const before = materialScore(position);
+    for (const index of free) {
+      if (performance.now() >= until) return null;
+      const x = index % width;
+      const y = Math.floor(index / width);
+      let neighbour = false;
+      for (let dy = -1; dy <= 1 && !neighbour; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx || dy) && x + dx >= 0 && x + dx < width && y + dy >= 0 && y + dy < height
+            && position[index + dx + dy * width] === THEIRS) {
+            neighbour = true;
+            break;
+          }
+        }
+      }
+      const next = simulate(position, index, THEIRS, start.masks);
+      const score = materialScore(next);
+      // A wholly isolated, unchanged placement cannot form a closed contour
+      // with just one further stone. Keep placements that change any group.
+      if (!neighbour && score === before && next.every((cell, i) => i === index || cell === position[i])) continue;
+      // This guard is for preparations, not immediate captures.
+      if (score <= 0) continue;
+      const field = scanField(next, width, height, redCode);
+      if (field.captures[THEIRS].length < 2) continue;
+      const critical = [];
+      for (const reply of field.captures[THEIRS].slice(0, 6)) {
+        if (performance.now() >= until) return null;
+        if (materialScore(simulate(next, reply.index, THEIRS, field.masks)) < 0) critical.push(reply.index);
+      }
+      if (critical.length < 2) continue;
+      const gain = proveForkGain(next, THEIRS, critical, ply, until, score + 1);
+      if (gain === null) return null;
+      if (gain >= score + 1) return [index, ...critical];
+    }
+    return [];
+  }
+
+  function protectLead(root, baseline, until) {
+    const initial = materialScore(board);
+    if (initial <= 0) return -1;
+    const floor = immediateRisk(baseline).material;
+    if (floor <= 0 || performance.now() >= until) return -1;
+    const alarm = findLosingFork(baseline, until);
+    if (!alarm?.length) return -1;
+    const reserve = reserveMargin(baseline, width, height);
+    for (const index of alarm) {
+      if (performance.now() >= until) break;
+      if (board[index] !== EMPTY) continue;
+      const defensive = simulate(board, index, OURS, root.masks);
+      if (immediateRisk(defensive).material < floor || reserveMargin(defensive, width, height) < reserve) continue;
+      const other = findLosingFork(defensive, until);
+      if (other !== null && other.length === 0) return index;
+    }
+    return -1;
+  }
+
   function reserveFloor(position) {
     let floor = reserveMargin(position, width, height);
     const scan = scanField(position, width, height, redCode);
@@ -294,6 +415,12 @@ export function chooseMove(request, { checkpoint } = {}) {
         // The short positional pass cannot give up a sound material gain.
         // Leave that decision to the longer, capture-extended comparison.
         if (captureFloorDrop && extra === 0) continue;
+        const givesUpBoth = risk.material < baselineRisk.material
+          && materialScore(baseline) > materialScore(board)
+          && materialScore(proposed) < materialScore(baseline)
+          && reserveMargin(proposed, width, height) < reserveMargin(baseline, width, height);
+        if (givesUpBoth && (extra === 0 || !provesPromptCompensation(proposed, baselineRisk.material,
+          Math.min(deadline, performance.now() + Math.min(20, budget * 0.02))))) continue;
         let needsCompensation = captureFloorDrop
           || (risk.lost > baselineRisk.lost && risk.material <= baselineRisk.material);
         if (quietRoot && risk.material <= baselineRisk.material
