@@ -7,7 +7,9 @@
   <title>Точки · Главное меню</title>
   <link rel="stylesheet" href="/theme.css">
   <style>
-    nav { display: grid; gap: .6rem; }
+    nav { display: grid; gap: .7rem; }
+    nav[aria-label="Выбор режима"] a { font-size: 1.05rem; padding: .9rem 1rem; }
+    nav[aria-label="Выбор режима"] a::after { content: "→"; float: right; opacity: .7; }
     .resources { margin-top: 1rem; }
     a { color: inherit; }
     ul {
@@ -15,7 +17,8 @@
       border: 1px solid var(--line); border-radius: 5px; background: var(--panel);
     }
     li a { display: block; padding: .35rem .5rem; }
-    li a:hover { color: var(--accent); }
+    li a:hover { color: var(--accent); background: var(--paper); border-radius: 6px; }
+    details[open] ul { animation: page-enter .2s var(--motion-ease); }
   </style>
 </head>
 <body class="entry-page">

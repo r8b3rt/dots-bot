@@ -8,9 +8,12 @@
   <link rel="stylesheet" href="/theme.css">
   <style>
     nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+    nav button { flex: 1 1 9rem; }
     label { display: block; font-size: .91rem; }
     input, form button { width: 100%; }
-    input { margin: .35rem 0 .8rem; }
+    input { margin: .35rem 0 .8rem; min-height: 46px; }
+    input:focus { border-color: var(--accent); }
+    form:not([hidden]) { animation: page-enter .25s var(--motion-ease) both; }
     p { margin: .9rem 0 0; }
     a { color: inherit; }
     #message { color: var(--red); }

@@ -1258,7 +1258,7 @@ function chooseInfiniteMove(request, deadline) {
   return best;
 }
 
-export function chooseMove(request, { advice, checkpoint } = {}) {
+export function chooseHeuristicMove(request, { advice, checkpoint, verified } = {}) {
   const started = performance.now();
   const limit = responseLimit();
   const requestedTimeout = requestBudget(request, limit);
@@ -1282,6 +1282,11 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
   const profile = fieldProfile(request.field, freeCount, TACTICS.profile);
   const redCode = request.you === 'red' ? OUR_LIVE : ENEMY_LIVE;
   const moveAt = (index) => index < 0 ? null : { x: index % width, y: Math.floor(index / width) };
+  const verifiedMove = index => {
+    const move = moveAt(index);
+    verified?.(move);
+    return move;
+  };
   const legal = findFreeIndex(board, width, height);
   if (legal < 0 || request.points.red.length + request.points.blue.length === 0
       || (freeCount <= 1 && board.indexOf(EMPTY) === board.lastIndexOf(EMPTY))) {
@@ -1300,7 +1305,7 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
       const endgame = solveEndgame(board, (position, index, color) =>
         applyMove(position, index, width, height, color, 3 - color, undefined, redCode).board,
       endgameDeadline);
-      if (endgame?.solved) return moveAt(endgame.move);
+      if (endgame?.solved) return verifiedMove(endgame.move);
     } catch {
       // При недоказанном результате остаётся обычный поиск.
     }
@@ -1314,13 +1319,13 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
     const ladderDeadline = Math.min(deadline, performance.now() + Math.min(140, thinkBudget * 0.3));
     const defense = limitLadderLoss(board, width, height, redCode, rootThreats, ladderDeadline);
-    if (defense >= 0) return moveAt(defense);
+    if (defense >= 0) return verifiedMove(defense);
   }
   if (!attacks.length && dangers.length === 1 && blocks[0]?.count === 1
     && board.length >= 100 && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
     const defenseDeadline = Math.min(deadline, performance.now() + Math.min(200, thinkBudget * 0.42));
     const defense = defendAfterSmallThreat(board, width, height, redCode, rootThreats, defenseDeadline);
-    if (defense >= 0) return moveAt(defense);
+    if (defense >= 0) return verifiedMove(defense);
   }
   // A long wall can capture an entire group at once. Test the actual swing
   // after the opponent's largest closures before spending time on quiet moves.
@@ -1362,11 +1367,11 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
         if (keepsTradeAtFloor(bestCounter, width, height, redCode, bestFloor, proofDeadline)) {
           for (const { index, next } of safeBlocks) {
             if (performance.now() >= proofDeadline) break;
-            if (provesBetterDelayedCapture(next, width, height, redCode, bestFloor, proofDeadline)) return moveAt(index);
+            if (provesBetterDelayedCapture(next, width, height, redCode, bestFloor, proofDeadline)) return verifiedMove(index);
           }
         }
       }
-      return moveAt(best);
+      return verifiedMove(best);
     }
   }
   const quickAttack = dangers.length === 0 && attacks.length === 1 ? attacks[0].index : undefined;
@@ -1374,7 +1379,7 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     && board.length >= 100 && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
     const forkDeadline = Math.min(deadline, performance.now() + Math.min(180, thinkBudget * 0.4));
     const block = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, freeCount > 100);
-    if (block >= 0) return moveAt(block);
+    if (block >= 0) return verifiedMove(block);
   }
   const quickBlock = dangers.length === 1 && attacks.length === 0 ? blocks[0]?.index : undefined;
   const quick = quickAttack ?? quickBlock;
@@ -1385,7 +1390,7 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     if (!next.selfCaptured
       && (quickBlock !== undefined || next.captured > 0)
       && captureMoves(next.board, width, height, ENEMY_LIVE, OUR_LIVE, nextOurs, redCode).length === 0) {
-      return moveAt(quick);
+      return quickAttack !== undefined ? verifiedMove(quick) : moveAt(quick);
     }
   }
   // При встречных угрозах запасной ход блокирует одиночное замыкание,
@@ -1408,10 +1413,10 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
       : earlyFork ? Math.min(180, thinkBudget * 0.4) : Math.min(90, thinkBudget * 0.2);
     const forkDeadline = Math.min(ordinaryDeadline, performance.now() + forkBudget);
     const forkMove = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, earlyFork, urgentOnly);
-    if (forkMove >= 0) return moveAt(forkMove);
+    if (forkMove >= 0) return verifiedMove(forkMove);
     if (!urgentOnly) {
       const wallBlock = preventLongWall(board, width, height, redCode, rootThreats, request.last, forkDeadline);
-      if (wallBlock >= 0) return moveAt(wallBlock);
+      if (wallBlock >= 0) return verifiedMove(wallBlock);
     }
   }
   let analysis;
@@ -1473,7 +1478,7 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
           bestAttack = candidate.index;
         }
       }
-      if (bestAttack !== null) return moveAt(bestAttack);
+      if (bestAttack !== null) return verifiedMove(bestAttack);
     } catch {
       // Обычный поиск остаётся доступен при сбое доказательного поиска.
     }
@@ -1583,11 +1588,17 @@ export function chooseMove(request, { advice, checkpoint } = {}) {
     if ((establishedReserve || earlyReserveDeficit) && Math.abs(2 * score + reserve) <= 16
       && (valueReserves || Math.abs(reserve) >= 5)) {
       const reserveDeadline = Math.min(deadline, performance.now() + 28);
-      return moveAt(stableReserveMove(board, width, height, redCode, rootThreats, selected, reserveDeadline,
-        earlyReserveDeficit ? 1 : 2));
+      const improved = stableReserveMove(board, width, height, redCode, rootThreats, selected, reserveDeadline,
+        earlyReserveDeficit ? 1 : 2);
+      return improved === selected ? moveAt(selected) : verifiedMove(improved);
     }
   }
   return moveAt(selected);
 }
 
-export const BOT_VERSION = '0.5.0';
+export const BOT_VERSION = '0.6.0';
+
+export { chooseMove } from './search-v6.js';
+
+// Shared primitives for the experimental search. The 0.5.0 policy is unchanged.
+export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin };

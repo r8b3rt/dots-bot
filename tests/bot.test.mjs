@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseMove } from '../bot/index.js';
+import { DotsGame } from './support/arena-reference.mjs';
 
 function game({ width = 5, height = 5, you = 'red', red = [], blue = [], dead = { red: [], blue: [] } }) {
   return {
@@ -29,7 +30,16 @@ test('бот выбирает немедленный захват вражеск
     [1, 3], [2, 3], [3, 3],
   ];
   const move = chooseMove(game({ red, blue: [[2, 2]] }));
-  assert.deepEqual(move, { x: 2, y: 1 });
+  const arena = new DotsGame(5, 5);
+  for (const point of red) arena.play(...point, 1);
+  arena.play(2, 2, 2);
+  assert.ok(arena.play(move.x, move.y, 1).ok);
+  assert.equal(arena.score.red, 1);
+  for (const reply of arena.freeCells()) {
+    const after = arena.clone();
+    after.play(...reply, 2);
+    assert.ok(after.score.red - after.score.blue >= 1);
+  }
 });
 
 test('бот блокирует немедленный захват своей точки', () => {
@@ -78,7 +88,16 @@ test('бот с цветом blue также находит немедленны
     [1, 3], [2, 3], [3, 3],
   ];
   const move = chooseMove(game({ you: 'blue', red: [[2, 2]], blue }));
-  assert.deepEqual(move, { x: 2, y: 1 });
+  const arena = new DotsGame(5, 5);
+  for (const point of blue) arena.play(...point, 2);
+  arena.play(2, 2, 1);
+  assert.ok(arena.play(move.x, move.y, 2).ok);
+  assert.equal(arena.score.blue, 1);
+  for (const reply of arena.freeCells()) {
+    const after = arena.clone();
+    after.play(...reply, 1);
+    assert.ok(after.score.blue - after.score.red >= 1);
+  }
 });
 
 test('бот выбирает только свободную клетку на большом поле 100x100', () => {

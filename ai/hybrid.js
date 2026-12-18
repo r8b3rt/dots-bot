@@ -1,4 +1,5 @@
-// Direct entry point for the paired match runner. HTTP workers use the same advisers.
+// The adviser loader is retained for earlier training and offline experiments.
+// Version 0.6.0 uses the autonomous search.
 import { readFileSync } from 'node:fs';
 import { chooseMove as search } from '../bot/index.js';
 import { adviser } from './local-advisers.js';
@@ -11,8 +12,6 @@ export function loadAdvice(mode) {
     return undefined;
   }
 }
-let matchAdvice;
 export function chooseMove(request) {
-  matchAdvice ??= loadAdvice('hybrid');
-  return search(request, { advice: matchAdvice });
+  return search(request);
 }
