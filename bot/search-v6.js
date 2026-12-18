@@ -6,6 +6,7 @@ import { requestBudget } from './time-budget.js';
 import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
+import { sparseCounterthreat } from './counterthreat-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -393,6 +394,12 @@ export function chooseMove(request, { checkpoint } = {}) {
 
     const roots = candidates(board, root, OURS, 0);
     const quietRoot = !root.captures[OURS].length && !root.captures[THEIRS].length;
+    const threat = quietRoot && budget >= 200
+      ? sparseCounterthreat(board, width, height, redCode, root,
+        Math.min(deadline, performance.now() + Math.min(14, budget * 0.02)))
+      : -1;
+    const newThreat = threat >= 0 && !roots.includes(threat);
+    if (newThreat) roots.push(threat);
     const baselineReserve = quietRoot ? reserveMargin(baseline, width, height) : 0;
     const hasReserve = quietRoot && root.free.some(index => root.masks[OURS][index] !== root.masks[THEIRS][index]);
     let baselineReserveFloor;
@@ -434,6 +441,13 @@ export function chooseMove(request, { checkpoint } = {}) {
           && (hasReserve || baselineReserve !== 0 || reserveMargin(proposed, width, height) !== 0)) {
           baselineReserveFloor ??= reserveFloor(baseline);
           needsCompensation ||= reserveFloor(proposed) < baselineReserveFloor;
+        }
+        // A newly surfaced threat must beat the established move on
+        // material search, not just on a positional score. A single block
+        // against the distant capture is a real reply.
+        if (newThreat && chosen === threat) {
+          if (extra === 0) continue;
+          needsCompensation = true;
         }
         if (needsCompensation) {
           const previous = minimax(baseline, THEIRS, 2, extra, -Infinity, Infinity, 1, true);
