@@ -21,10 +21,9 @@ function exclusive(mask, color, index) {
   return mask[color][index] && !mask[3 - color][index];
 }
 
-// An exclusive empty cell with no capture is deterministic: the owner
-// survives because the opposing wall does not change; an invader cannot
-// remove the surrounding wall and dies. Simulate all tactical entries;
-// exhaustive mode retains the slower rule-engine check for comparisons.
+// An exclusive empty cell that cannot capture an opposing wall on placement
+// has a predictable immediate result. Test representative quiet placements
+// and every tactical entry. A complete audit can simulate every cell.
 export function analyzeReserve(board, width, height, redCode, scan, check = () => {}, exhaustive = false) {
   const { masks, captures, free } = scan;
   const baseline = materialScore(board);
@@ -37,19 +36,24 @@ export function analyzeReserve(board, width, height, redCode, scan, check = () =
     const safe = [];
     const invasions = [];
     const unstable = [];
+    let quietResult;
     for (const index of free) {
       if (!exclusive(masks, color, index)) continue;
       check();
       const quiet = !tactical[color].has(index) && !tactical[enemy].has(index);
-      if (quiet && !exhaustive) {
-        safe.push(index);
-      } else {
+      let outcome = quiet && !exhaustive ? quietResult : undefined;
+      if (!outcome) {
         const ours = applyMove(board, index, width, height, color, enemy, masks[enemy], redCode).board;
         const theirs = applyMove(board, index, width, height, enemy, color, masks[color], redCode).board;
-        if (theirs[index] === enemy || sign * (materialScore(theirs) - baseline) < 1) invasions.push(index);
-        else if (ours[index] === color && sign * (materialScore(ours) - baseline) >= 0) safe.push(index);
-        else unstable.push(index);
+        outcome = {
+          survives: ours[index] === color && sign * (materialScore(ours) - baseline) >= 0,
+          invasion: theirs[index] === enemy || sign * (materialScore(theirs) - baseline) < 1,
+        };
+        if (quiet && !exhaustive) quietResult = outcome;
       }
+      if (outcome.invasion) invasions.push(index);
+      else if (outcome.survives) safe.push(index);
+      else unstable.push(index);
     }
 
     // Measure the joint loss of reserve across all zones under one actual
