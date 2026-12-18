@@ -1488,14 +1488,7 @@ export function chooseHeuristicMove(request, { advice, checkpoint, verified } = 
   let lossFreeIndex = -1;
   const completed = [];
 
-  // In a quiet early position use a fixed frontier width before the
-  // tactical extension. Otherwise the wall clock can choose between
-  // unrelated quiet shapes solely because another root finished.
-  const quietOpening = forced.length === 0 && !dangers.length && !attacks.length
-    && freeCount * 8 >= board.length * 5 && board.length >= 196;
-  const openingWidth = Math.max(10, Math.min(20, Math.floor(320 / Math.sqrt(board.length))));
-  const rootsToJudge = quietOpening ? rootMoves.slice(0, openingWidth) : rootMoves;
-  for (const rootMove of rootsToJudge) {
+  for (const rootMove of rootMoves) {
     if (performance.now() >= ordinaryDeadline) break;
     const next = threats(rootMove.board, width, height, redCode);
     const lossFree = !rootMove.selfCaptured && next.dangers.length === 0;
