@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chooseMove, buildBoard, reserveMargin } from '../bot/index.js';
 import { DotsGame } from './support/arena-reference.mjs';
-import { withDeterministicClock } from './support/deterministic-clock.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/dec18-rottenfish-blue-collapse.json', import.meta.url), 'utf8'));
 const margin = g => g.score.blue - g.score.red;
@@ -35,7 +34,7 @@ for (const { label, width, height, at } of cases) {
     assert.ok(replyFloor > 0);
     const req = { ...game.snapshot(), you: 'blue', timeLeftMs: 900000, moveTimeoutMs: 950 };
     const before = buildBoard(req);
-    const move = withDeterministicClock(() => chooseMove(req));
+    const move = chooseMove(req);
     assert.ok([[4, 3], [5, 2], [5, 4]].map(([a, b]) => at(a, b)).some(([a, b]) => a === move.x && b === move.y), JSON.stringify(move));
     assert.ok(game.play(move.x, move.y).ok);
     const after = buildBoard({ ...game.snapshot(), you: 'blue' });
