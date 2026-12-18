@@ -7,6 +7,7 @@ import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
+import { solveNeutralTempo } from './neutral-tempo-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -100,6 +101,22 @@ export function chooseMove(request, { checkpoint } = {}) {
   };
   remember(coordinates(best, width));
   if (remaining === board.length || remaining === 1) return coordinates(best, width);
+
+  // A certificate for sealed regions plus inert outside squares replaces
+  // a combinatorial search. Keep the existing move ordering among all
+  // materially optimal choices if a quick heuristic nomination is legal.
+  if (remaining > 9 && remaining <= 72 && budget >= 140) {
+    const proofDeadline = Math.min(deadline, performance.now() + Math.min(20, budget * 0.06));
+    const exact = solveNeutralTempo(board,width,height,proofDeadline,redCode);
+    if (exact) {
+      remember(coordinates(exact.move,width));
+      const heuristic = legacyMove({ ...request, moveTimeoutMs: Math.max(0,
+        Math.min(deadline-performance.now(), Math.min(165,budget*0.22))) });
+      const move = moveIndex(heuristic,board,width,height);
+      if (move >= 0 && exact.values[exact.category[move]] === exact.value) remember(heuristic);
+      return coordinates(best,width);
+    }
+  }
 
   const check = () => {
     if (performance.now() >= deadline) throw EXPIRED;
