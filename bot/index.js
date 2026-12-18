@@ -1,3 +1,4 @@
+import { forcesLadderLoss, makeLadderReplies } from './ladder-certificate-v6.js';
 /**
  * Dots Bot v0.5.0 — поиск с приоритетом защиты от немедленного захвата.
  *
@@ -663,10 +664,11 @@ function holdsAfterBlock(board, width, height, redCode, minimum, deadline, repli
   for (let index = 0; index < board.length; index++) {
     if (board[index] !== EMPTY) continue;
     if (performance.now() >= deadline) return false;
-    const reply = replies?.[index] ?? applyMove(board, index, width, height, ENEMY_LIVE, OUR_LIVE, territory, redCode).board;
-    const ours = enclosed(reply, width, height, OUR_LIVE);
+    const verified = typeof replies === 'function' ? replies(index) : null;
+    const reply = verified?.board ?? replies?.[index] ?? applyMove(board, index, width, height, ENEMY_LIVE, OUR_LIVE, territory, redCode).board;
+    const ours = verified?.ours ?? enclosed(reply, width, height, OUR_LIVE);
     const dangers = captureMoves(reply, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode);
-    if (!dangers.length && materialScore(reply) >= minimum && waiting.some(i => reply[i] === EMPTY)) continue;
+    if (!dangers.length && (verified?.score ?? materialScore(reply)) >= minimum && waiting.some(i => reply[i] === EMPTY)) continue;
     const enemy = enclosed(reply, width, height, ENEMY_LIVE);
     const attacks = captureMoves(reply, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode);
     const answers = new Set([...attacks, ...dangers].map(move => move.index));
@@ -811,7 +813,7 @@ const LONG_WALL_MIN_LOSS = 8;
 
 // A direct block can add another stone to a ladder. Compare both lines over
 // the same horizon: their setup, our answer and their final closure.
-function limitLadderLoss(board, width, height, redCode, zones, deadline) {
+function limitLadderLoss(board, width, height, redCode, zones, deadline, fullDeadline = deadline) {
   const danger = zones.dangers[0];
   const simulate = (position, index, color) =>
     applyMove(position, index, width, height, color, 3 - color, undefined, redCode).board;
@@ -835,10 +837,20 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
       const closures = captureMoves(prepared, width, height, ENEMY_LIVE, OUR_LIVE, ours, redCode);
       if ((closures[1]?.count ?? 0) < minimumFork) continue;
       const ends = closures.slice(0, 4).map(move => move.index);
-      const damage = unavoidableForkLoss(prepared, ends, simulate, deadline);
-      if (damage === null) return -1;
-      const ceiling = materialScore(prepared) - damage;
-      if (ceiling > initial - minimumFork) continue;
+      const compact = danger.count >= 2 && danger.count <= 4;
+      const enough = compact
+        ? forcesLadderLoss(prepared, width, height, redCode, ends, initial-minimumFork, deadline)
+        : null;
+      if (enough === false) continue;
+      if (enough === null) {
+        const damage = unavoidableForkLoss(prepared, ends, simulate, deadline);
+        if (damage === null) return -1;
+        const ceiling = materialScore(prepared) - damage;
+        if (ceiling > initial - minimumFork) continue;
+      }
+      // Only a proven trap may spend the extra defense slice. This stays
+      // inside the existing search deadline and does not widen root search.
+      const counterDeadline=enough===true?Math.min(fullDeadline,deadline+55):deadline;
       const defenses = new Set([setup, ...ends]);
       // A neighbouring move can cut the fork's support while preserving the
       // original block. Give lines with no material loss the first check.
@@ -848,16 +860,18 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
         if (x >= 0 && x < width && y >= 0 && y < height) defenses.add(coordIndex(x, y, width));
       }
       for (const index of defenses) {
-        if (performance.now() >= deadline) return -1;
+        if (performance.now() >= counterDeadline) return -1;
         if (index === danger.index || board[index] !== EMPTY || zones.enemy[index]) continue;
         const defended = simulate(board, index, OUR_LIVE);
-        if (!holdsAgainstCaptures(defended, width, height, redCode, initial, deadline)) continue;
-        if (holdsAfterBlock(defended, width, height, redCode, initial - 1, deadline)) return index;
+        if (!holdsAgainstCaptures(defended, width, height, redCode, initial, counterDeadline)) continue;
+        const probes=compact?makeLadderReplies(defended,width,height,redCode):undefined;
+        if (holdsAfterBlock(defended, width, height, redCode, initial - 1, counterDeadline, probes)) return index;
       }
       for (const index of [setup, ...ends]) {
-        if (performance.now() >= deadline) return -1;
+        if (performance.now() >= counterDeadline) return -1;
         const defended = simulate(board, index, OUR_LIVE);
-        if (holdsAfterBlock(defended, width, height, redCode, initial - danger.count, deadline)) return index;
+        const probes=compact?makeLadderReplies(defended,width,height,redCode):undefined;
+        if (holdsAfterBlock(defended, width, height, redCode, initial - danger.count, counterDeadline, probes)) return index;
       }
     }
   }
@@ -1318,7 +1332,7 @@ export function chooseHeuristicMove(request, { advice, checkpoint, verified } = 
   if (!attacks.length && dangers.length === 1 && blocks.length && (blocks[0].count >= 2 || freeCount <= 100) && board.length >= 100
     && board.length <= 400 && freeCount > 7 && thinkBudget >= 150) {
     const ladderDeadline = Math.min(deadline, performance.now() + Math.min(140, thinkBudget * 0.3));
-    const defense = limitLadderLoss(board, width, height, redCode, rootThreats, ladderDeadline);
+    const defense = limitLadderLoss(board, width, height, redCode, rootThreats, ladderDeadline, deadline);
     if (defense >= 0) return verifiedMove(defense);
   }
   if (!attacks.length && dangers.length === 1 && blocks[0]?.count === 1
