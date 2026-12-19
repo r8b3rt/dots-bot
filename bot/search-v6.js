@@ -9,6 +9,7 @@ import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
 import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
+import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -109,6 +110,25 @@ export function chooseMove(request, { checkpoint } = {}) {
   const simulate = (position, index, color, masks) =>
     applyMove(position, index, width, height, color, 3 - color, masks?.[3 - color], redCode).board;
   function protectQuietChoice() {
+    // Use spare time only. Never change the existing legal result without a
+    // concrete forced line and a replacement preserving the position's floor.
+    const redLadder = redCode === OURS && remaining * 2 >= board.length
+      && board.length - remaining >= 20 && materialScore(board) > 0;
+    const blueLate = redCode === THEIRS && remaining * 3 <= board.length
+      && remaining >= 10 && materialScore(board) >= 8;
+    if ((redLadder || blueLate) && board.length <= 1024 && budget >= 330) {
+      const until = Math.min(started + budget * 0.94, started + clockShare,
+        performance.now() + (redLadder ? 165 : 78));
+      if (performance.now() < until) {
+        const root = scanField(board,width,height,redCode);
+        const guard = redLadder ? ladderDefense : shallowForkDefense;
+        const cut = guard(board,width,height,redCode,request.last,best,root,until);
+        if (cut >= 0) {
+          remember(coordinates(cut,width));
+          return coordinates(best,width);
+        }
+      }
+    }
     // Sparse/mid-opening wall protection, using only spare time and keeping
     // the existing checkpoint unless a concrete trap and safe cut are proven.
     if (remaining * 5 >= board.length * 3 && board.length - remaining >= 20
