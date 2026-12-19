@@ -1,4 +1,3 @@
-import { doubleFrontAttack } from './double-front-v6.js';
 /**
  * Dots Bot v0.5.0 — поиск с приоритетом защиты от немедленного захвата.
  *
@@ -394,7 +393,7 @@ export function applyMove(board, index, width, height, playerCode, enemyCode, en
 
 // Точка сочленения в графе клеток, проходимых из-за края поля: если
 // поставить в неё стену, поддерево без обходного пути окажется в окружении.
-function captureTopology(board, width, height, wall, target, enemyTerritory) {
+function captureMoves(board, width, height, wall, target, enemyTerritory, redCode) {
   const size = board.length;
   const seen = new Int32Array(size);
   const low = new Int32Array(size);
@@ -442,20 +441,8 @@ function captureTopology(board, width, height, wall, target, enemyTerritory) {
     }
   }
 
-  return { seen, captures };
-}
-
-function topologyTerritory(board, wall, seen) {
-  const territory = new Uint8Array(board.length);
-  for (let i = 0; i < board.length; i++) {
-    if (!seen[i] && board[i] !== wall) territory[i] = 1;
-  }
-  return territory;
-}
-
-function topologyCaptures(board, width, height, wall, target, enemyTerritory, redCode, captures) {
   const moves = [];
-  for (let index = 0; index < board.length; index += 1) {
+  for (let index = 0; index < size; index += 1) {
     if (!captures[index] || board[index] !== EMPTY) continue;
     // Красные проверяются первыми: замыкание внутри синей территории
     // может разрушить её стены и спасти поставленную красную точку.
@@ -465,25 +452,6 @@ function topologyCaptures(board, width, height, wall, target, enemyTerritory, re
     if (count) moves.push({ index, count });
   }
   return moves.sort((a, b) => b.count - a.count || a.index - b.index);
-}
-
-function captureMoves(board, width, height, wall, target, enemyTerritory, redCode) {
-  const { captures } = captureTopology(board, width, height, wall, target, enemyTerritory);
-  return topologyCaptures(board, width, height, wall, target, enemyTerritory, redCode, captures);
-}
-
-// Both territory and closing squares are properties of the same graph.
-// Reuse each traversal; the red-entry exception still executes actual rules
-// against the opposing mask rather than deducing it from graph shape.
-export function scanTopologies(board, width, height, redCode) {
-  const our = captureTopology(board, width, height, OUR_LIVE, ENEMY_LIVE);
-  const their = captureTopology(board, width, height, ENEMY_LIVE, OUR_LIVE);
-  const masks = [null, topologyTerritory(board, OUR_LIVE, our.seen), topologyTerritory(board, ENEMY_LIVE, their.seen)];
-  const captures = [null,
-    topologyCaptures(board, width, height, OUR_LIVE, ENEMY_LIVE, masks[ENEMY_LIVE], redCode, our.captures),
-    topologyCaptures(board, width, height, ENEMY_LIVE, OUR_LIVE, masks[OUR_LIVE], redCode, their.captures),
-  ];
-  return { masks, captures };
 }
 
 function rankMoves(board, width, height, playerCode, enemyCode, limit, deadline,
@@ -888,14 +856,7 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
       }
       for (const index of [setup, ...ends]) {
         if (performance.now() >= deadline) return -1;
-        if (board[index] !== EMPTY) continue;
         const defended = simulate(board, index, OUR_LIVE);
-        // Keep a large group alive when the only proven advantage is a
-        // marginal improvement one turn later. The opponent gets to take
-        // the immediate sacrifice before having to complete their ladder.
-        const marginal = initial - ceiling < danger.count + Math.ceil(danger.count / 4);
-        if (danger.count >= LONG_WALL_MIN_LOSS && marginal
-          && !holdsAgainstCaptures(defended, width, height, redCode, initial - LONG_WALL_MIN_LOSS + 1, deadline)) continue;
         if (holdsAfterBlock(defended, width, height, redCode, initial - danger.count, deadline)) return index;
       }
     }
@@ -1420,15 +1381,6 @@ export function chooseHeuristicMove(request, { advice, checkpoint, verified } = 
     const block = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, freeCount > 100);
     if (block >= 0) return verifiedMove(block);
   }
-  if (!dangers.length && attacks.length && attacks.length <= 2 && attacks[0].count <= 2 && thinkBudget >= 160) {
-    const now = performance.now();
-    const attack = doubleFrontAttack(board, width, height, redCode, {
-      masks: [null, ours, enemy], captures: [null, attacks, dangers],
-      free: Array.from(board.keys()).filter(index => board[index] === EMPTY),
-    }, Math.min(deadline, now + Math.min(20, thinkBudget * 0.1)),
-       Math.min(deadline, now + Math.min(80, thinkBudget * 0.28)));
-    if (attack >= 0) return verifiedMove(attack);
-  }
   const quickBlock = dangers.length === 1 && attacks.length === 0 ? blocks[0]?.index : undefined;
   const quick = quickAttack ?? quickBlock;
   if (quick !== undefined && performance.now() < deadline) {
@@ -1649,4 +1601,4 @@ export const BOT_VERSION = '0.6.0';
 export { chooseMove } from './search-v6.js';
 
 // Shared primitives for the experimental search. The 0.5.0 policy is unchanged.
-export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin, forcesCaptureAfterBlock, holdsAfterBlock };
+export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin };
