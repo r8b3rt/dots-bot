@@ -151,21 +151,6 @@ export function chooseMove(request, { checkpoint } = {}) {
         }
       }
     }
-    // Keep the original blue guards first. Earlier in the game intervene
-    // only against a larger proved material loss; small cuts stay endgame-only.
-    if (redCode === THEIRS && remaining * 3 > board.length
-      && remaining * 4 <= board.length * 3 && board.length <= 1024
-      && budget >= 330 && materialScore(board) >= 8) {
-      const until = Math.min(started + budget * 0.94, started + clockShare, performance.now() + 85);
-      if (performance.now() < until) {
-        const cut = shallowForkDefense(board,width,height,redCode,request.last,best,
-          scanField(board,width,height,redCode),until,Math.max(5,Math.floor(Math.sqrt(board.length)/4)));
-        if (cut >= 0) {
-          remember(coordinates(cut,width));
-          return coordinates(best,width);
-        }
-      }
-    }
     // When narrowly ahead, suppress only a substantial pressure cluster
     // and only if the existing counterattack and all safe cells survive.
     if (redCode === THEIRS && remaining * 3 > board.length
