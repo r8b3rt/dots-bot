@@ -7,6 +7,8 @@ import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
+import { shoulderDefense } from './shoulder-defense-v6.js';
+import { frontierDefense } from './frontier-defense-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -106,6 +108,26 @@ export function chooseMove(request, { checkpoint } = {}) {
   };
   const simulate = (position, index, color, masks) =>
     applyMove(position, index, width, height, color, 3 - color, masks?.[3 - color], redCode).board;
+  function protectQuietChoice() {
+    // Sparse/mid-opening wall protection, using only spare time and keeping
+    // the existing checkpoint unless a concrete trap and safe cut are proven.
+    if (remaining * 5 >= board.length * 3 && board.length - remaining >= 20
+      && board.length <= 1024 && budget >= 220) {
+      const until = Math.min(started + budget * 0.94, started + clockShare, performance.now() + 105);
+      if (performance.now() < until) {
+        const root = scanField(board, width, height, redCode);
+        if (!root.captures[OURS].length && !root.captures[THEIRS].length) {
+          const replacement = remaining * 4 >= board.length * 3
+            ? shoulderDefense(board,width,height,redCode,request.last,best,until)
+            : -1;
+          const cut = replacement >= 0 ? replacement
+            : frontierDefense(board,width,height,redCode,request.last,best,root,until);
+          if (cut >= 0) remember(coordinates(cut,width));
+        }
+      }
+    }
+    return coordinates(best, width);
+  }
   // Protect an existing winning position before the broader search can
   // consume the clock on a quiet move. A qualified fork is fully checked.
   if (remaining >= 10 && remaining * 3 <= board.length
@@ -133,7 +155,7 @@ export function chooseMove(request, { checkpoint } = {}) {
   remember(legacyMove({ ...request, moveTimeoutMs: Math.max(0, Math.min(budget, deadline - performance.now())) },
     { checkpoint: remember, verified: () => { verified = true; } }));
   // Established proofs can extend further than the general bounded search.
-  if (verified) return coordinates(best, width);
+  if (verified) return protectQuietChoice();
   const legacy = best;
 
   const density = remaining / board.length;
@@ -460,5 +482,5 @@ export function chooseMove(request, { checkpoint } = {}) {
   } catch (error) {
     if (error !== EXPIRED) throw error;
   }
-  return coordinates(best, width);
+  return protectQuietChoice();
 }

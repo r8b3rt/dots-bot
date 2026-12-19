@@ -856,7 +856,14 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
       }
       for (const index of [setup, ...ends]) {
         if (performance.now() >= deadline) return -1;
+        if (board[index] !== EMPTY) continue;
         const defended = simulate(board, index, OUR_LIVE);
+        // Keep a large group alive when the only proven advantage is a
+        // marginal improvement one turn later. The opponent gets to take
+        // the immediate sacrifice before having to complete their ladder.
+        const marginal = initial - ceiling < danger.count + Math.ceil(danger.count / 4);
+        if (danger.count >= LONG_WALL_MIN_LOSS && marginal
+          && !holdsAgainstCaptures(defended, width, height, redCode, initial - LONG_WALL_MIN_LOSS + 1, deadline)) continue;
         if (holdsAfterBlock(defended, width, height, redCode, initial - danger.count, deadline)) return index;
       }
     }
@@ -1601,4 +1608,4 @@ export const BOT_VERSION = '0.6.0';
 export { chooseMove } from './search-v6.js';
 
 // Shared primitives for the experimental search. The 0.5.0 policy is unchanged.
-export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin };
+export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin, forcesCaptureAfterBlock, holdsAfterBlock };
