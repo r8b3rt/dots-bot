@@ -158,6 +158,24 @@ export function chooseMove(request, { checkpoint } = {}) {
   let verified = false;
   remember(legacyMove({ ...request, moveTimeoutMs: Math.max(0, Math.min(budget, deadline - performance.now())) },
     { checkpoint: remember, verified: () => { verified = true; } }));
+  // In the ten-move ending, use any spare time to prove the whole result.
+  // Never pick a partial depth here: it can spend a safe cell too early.
+  if (remaining === 10 && board.length <= 512 && budget >= 420) {
+    const now = performance.now();
+    const until = Math.min(started + budget * 0.94, started + clockShare,
+      now + Math.min(185, budget * 0.15));
+    if (now < until) {
+      const finish = solveEndgame(board, (position,index,color) =>
+        simulate(position,index,color), until, 10);
+      if (finish?.solved) {
+        remember(coordinates(finish.move,width));
+        return coordinates(best,width);
+      }
+      // Preserve the established search allowance if the proof timed out.
+      deadline = Math.min(deadline + performance.now() - now,
+        started + budget * 0.95, started + clockShare);
+    }
+  }
   // Established proofs can extend further than the general bounded search.
   if (verified) return protectQuietChoice();
   const legacy = best;
