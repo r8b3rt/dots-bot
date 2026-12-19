@@ -137,7 +137,10 @@ export function chooseMove(request, { checkpoint } = {}) {
     const guardStart = performance.now();
     try {
       check();
-      const until = Math.min(deadline, guardStart + Math.min(55, budget * 0.13));
+      // Near the end, blue cannot rely on its own first-settlement escape.
+      // Give a large existing lead enough time for the complete reply proof.
+      const forkBudget = redCode === THEIRS ? Math.min(90, budget * 0.16) : Math.min(55, budget * 0.13);
+      const until = Math.min(deadline, guardStart + forkBudget);
       const defense = protectLead(scanField(board, width, height, redCode), board, until);
       if (defense >= 0) {
         remember(coordinates(defense, width));

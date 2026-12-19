@@ -30,7 +30,11 @@ export function frontierDefense(board, width, height, red, last, choice, scan, d
   if (materialScore(after) !== initial || after[choice] !== OURS) return -1;
   const ours = enclosed(after,width,height,OURS);
   if (captureMoves(after,width,height,THEIRS,OURS,ours,red).length) return -1;
-  const minLoss = Math.max(6, Math.floor(Math.sqrt(board.length) / 4));
+  const severe = Math.max(6, Math.floor(Math.sqrt(board.length) / 4));
+  // A quiet move can also turn a narrow blue lead into a forced deficit.
+  // Lower the proof threshold only in that case, not for red or a big lead.
+  const fragileLead = red === THEIRS && initial > 0 && initial <= 2;
+  const minLoss = fragileLead ? initial + 1 : severe;
   for (const pivot of around(origin,width,height,2)) {
     if (performance.now() >= deadline) return -1;
     if (after[pivot] || ours[pivot] || !around(pivot,width,height,1).some(i=>after[i] === THEIRS)) continue;
@@ -49,7 +53,7 @@ export function frontierDefense(board, width, height, red, last, choice, scan, d
       || reserveMargin(save,width,height) < reserveMargin(after,width,height)) continue;
     const friendly=enclosed(save,width,height,OURS);
     if (captureMoves(save,width,height,THEIRS,OURS,friendly,red).length) continue;
-    if (holdsAfterBlock(save,width,height,red,initial-1,deadline)) return pivot;
+    if (holdsAfterBlock(save,width,height,red,fragileLead ? initial : initial-1,deadline)) return pivot;
   }
   return -1;
 }
