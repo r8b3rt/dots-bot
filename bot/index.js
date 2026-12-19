@@ -21,7 +21,6 @@ import { analyzePosition } from './position-analysis.js';
 import { proveForkGain, unavoidableForkLoss } from './fork-defense.js';
 import { solveEndgame } from './endgame.js';
 import { fieldProfile } from './field-profile.js';
-import { serialDefense } from './serial-defense-v6.js';
 
 const EMPTY = 0;
 const OUR_LIVE = 1;
@@ -721,7 +720,7 @@ function forcesCaptureAfterBlock(prepared, finish, attacker, width, height, redC
   return performance.now() < deadline;
 }
 
-function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: immediate }, deadline, early, urgentOnly = false, onForkDefense) {
+function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: immediate }, deadline, early, urgentOnly = false) {
   const minimumLoss = early && !immediate.length ? 2 : 6;
   const initial = materialScore(board);
   const simulate = (position, index, color) =>
@@ -776,9 +775,7 @@ function findQuietFork(board, width, height, redCode, { ours, enemy, attacks: im
     })) continue;
     const blocked = applyMove(board, index, width, height, OUR_LIVE, ENEMY_LIVE, enemy, redCode).board;
     // A single exposed stone is an acceptable price for preventing a large early fork.
-    if (holdsAfterBlock(blocked, width, height, redCode, initial - Number(early && !immediate.length), deadline)) {
-      return onForkDefense?.(index, closures, loss) ?? index;
-    }
+    if (holdsAfterBlock(blocked, width, height, redCode, initial - Number(early && !immediate.length), deadline)) return index;
   }
   for (const { index, color, finish } of forcing.sort((a, b) => b.count - a.count)) {
     if (performance.now() >= deadline) break;
@@ -1415,22 +1412,7 @@ export function chooseHeuristicMove(request, { advice, checkpoint, verified } = 
     const forkBudget = urgentOnly ? Math.min(90, thinkBudget * 0.75)
       : earlyFork ? Math.min(180, thinkBudget * 0.4) : Math.min(90, thinkBudget * 0.2);
     const forkDeadline = Math.min(ordinaryDeadline, performance.now() + forkBudget);
-    const extendDefense = !earlyFork && !urgentOnly && thinkBudget >= 250
-      ? (index, closures, loss) => {
-        if (loss < 8 || closures.length !== 2) return index;
-        const ends = closures.map(m => m.index);
-        const adjacent = Math.abs(ends[0] % width - ends[1] % width)
-          + Math.abs(Math.floor(ends[0] / width) - Math.floor(ends[1] / width)) === 1;
-        if (!adjacent) return index;
-        // The established defense is the last legal checkpoint if this narrow
-        // extension doesn't complete under the hard request deadline.
-        checkpoint?.(moveAt(index));
-        const latest = Math.min(deadline, performance.now() + Math.min(120, thinkBudget * 0.26));
-        const alternative = serialDefense(board, width, height, redCode, index, ends, latest);
-        return alternative < 0 ? index : alternative;
-      } : undefined;
-    const forkMove = findQuietFork(board, width, height, redCode,
-      rootThreats, forkDeadline, earlyFork, urgentOnly, extendDefense);
+    const forkMove = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, earlyFork, urgentOnly);
     if (forkMove >= 0) return verifiedMove(forkMove);
     if (!urgentOnly) {
       const wallBlock = preventLongWall(board, width, height, redCode, rootThreats, request.last, forkDeadline);
