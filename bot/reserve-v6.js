@@ -1,15 +1,15 @@
-import { applyMove, enclosed, captureMoves, materialScore } from './index.js';
+import { applyMove, enclosed, captureMoves, scanTopologies, materialScore } from './index.js';
 
 const EMPTY = 0;
 const OURS = 1;
 const THEIRS = 2;
 
 export function scanField(board, width, height, redCode) {
-  const masks = [null, enclosed(board, width, height, OURS), enclosed(board, width, height, THEIRS)];
-  const captures = [null];
-  for (const color of [OURS, THEIRS]) {
-    captures[color] = captureMoves(board, width, height, color, 3 - color, masks[3 - color], redCode);
-  }
+  // Keep the established red search cost and move ordering at the same
+  // deadline; blue can reuse the equivalent shared topology pass.
+  const { masks, captures } = redCode === OURS
+    ? scanSeparated(board, width, height, redCode)
+    : scanTopologies(board, width, height, redCode);
   const free = [];
   for (let i = 0; i < board.length; i++) {
     if (board[i] === EMPTY) free.push(i);
@@ -19,6 +19,15 @@ export function scanField(board, width, height, redCode) {
 
 function exclusive(mask, color, index) {
   return mask[color][index] && !mask[3 - color][index];
+}
+
+function scanSeparated(board, width, height, redCode) {
+  const masks = [null, enclosed(board, width, height, OURS), enclosed(board, width, height, THEIRS)];
+  const captures = [null];
+  for (const color of [OURS, THEIRS]) {
+    captures[color] = captureMoves(board, width, height, color, 3 - color, masks[3 - color], redCode);
+  }
+  return { masks, captures };
 }
 
 // An exclusive empty cell that cannot capture an opposing wall on placement
