@@ -182,6 +182,23 @@ export function chooseMove(request, { checkpoint } = {}) {
         }
       }
     }
+    // Guard the concession budget only while comfortably ahead. Do not
+    // change openings or trade away our own immediate capture for one point.
+    if (redCode === THEIRS && remaining * 5 <= board.length * 3 && remaining >= 20
+      && board.length <= 1024 && budget >= 330 && materialScore(board) >= 12) {
+      const lost = board.reduce((n,cell)=>n+Number(cell===3),0);
+      if (lost === 4 || lost === 5) {
+        const until = Math.min(started + budget * 0.94, started + clockShare, performance.now() + 85);
+        if (performance.now() < until) {
+          const cut = shallowForkDefense(board,width,height,redCode,request.last,best,
+            scanField(board,width,height,redCode),until,1);
+          if (cut >= 0) {
+            remember(coordinates(cut,width));
+            return coordinates(best,width);
+          }
+        }
+      }
+    }
     // When narrowly ahead, suppress only a substantial pressure cluster
     // and only if the existing counterattack and all safe cells survive.
     if (redCode === THEIRS && remaining * 3 > board.length
@@ -220,6 +237,23 @@ export function chooseMove(request, { checkpoint } = {}) {
     // Reserve room for the original search when the guard has no answer.
     // The worker still has its own hard deadline and last legal checkpoint.
     deadline = Math.min(deadline + performance.now() - guardStart, started + budget * 0.95);
+  }
+  // Prove the red opening cut before broad search can consume the clock.
+  // The fallback is only the quiet probe; we return a replacement only after
+  // a complete proof that it preserves the material floor and waiting cells.
+  if (redCode === OURS && remaining * 4 >= board.length * 3 && board.length - remaining >= 20
+    && board.length <= 1024 && budget >= 200 && materialScore(board) === 0) {
+    const now = performance.now();
+    const until = Math.min(deadline, now + Math.min(140, budget * 0.6));
+    if (now < until) {
+      const cut = frontierDefense(board,width,height,redCode,request.last,best,
+        scanField(board,width,height,redCode),until,true);
+      if (cut >= 0) {
+        remember(coordinates(cut,width));
+        return coordinates(best,width);
+      }
+      deadline = Math.min(deadline + performance.now() - now, started + budget * 0.95);
+    }
   }
   // The legacy policy is always a root candidate and the fallback if the
   // experimental search fails to finish a complete iteration.
