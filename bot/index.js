@@ -393,7 +393,7 @@ export function applyMove(board, index, width, height, playerCode, enemyCode, en
 
 // Точка сочленения в графе клеток, проходимых из-за края поля: если
 // поставить в неё стену, поддерево без обходного пути окажется в окружении.
-function captureMoves(board, width, height, wall, target, enemyTerritory, redCode) {
+function captureTopology(board, width, height, wall, target, enemyTerritory) {
   const size = board.length;
   const seen = new Int32Array(size);
   const low = new Int32Array(size);
@@ -441,8 +441,20 @@ function captureMoves(board, width, height, wall, target, enemyTerritory, redCod
     }
   }
 
+  return { seen, captures };
+}
+
+function topologyTerritory(board, wall, seen) {
+  const territory = new Uint8Array(board.length);
+  for (let i = 0; i < board.length; i++) {
+    if (!seen[i] && board[i] !== wall) territory[i] = 1;
+  }
+  return territory;
+}
+
+function topologyCaptures(board, width, height, wall, target, enemyTerritory, redCode, captures) {
   const moves = [];
-  for (let index = 0; index < size; index += 1) {
+  for (let index = 0; index < board.length; index += 1) {
     if (!captures[index] || board[index] !== EMPTY) continue;
     // Красные проверяются первыми: замыкание внутри синей территории
     // может разрушить её стены и спасти поставленную красную точку.
@@ -452,6 +464,25 @@ function captureMoves(board, width, height, wall, target, enemyTerritory, redCod
     if (count) moves.push({ index, count });
   }
   return moves.sort((a, b) => b.count - a.count || a.index - b.index);
+}
+
+function captureMoves(board, width, height, wall, target, enemyTerritory, redCode) {
+  const { captures } = captureTopology(board, width, height, wall, target, enemyTerritory);
+  return topologyCaptures(board, width, height, wall, target, enemyTerritory, redCode, captures);
+}
+
+// Both territory and closing squares are properties of the same graph.
+// Reuse each traversal; the red-entry exception still executes actual rules
+// against the opposing mask rather than deducing it from graph shape.
+export function scanTopologies(board, width, height, redCode) {
+  const our = captureTopology(board, width, height, OUR_LIVE, ENEMY_LIVE);
+  const their = captureTopology(board, width, height, ENEMY_LIVE, OUR_LIVE);
+  const masks = [null, topologyTerritory(board, OUR_LIVE, our.seen), topologyTerritory(board, ENEMY_LIVE, their.seen)];
+  const captures = [null,
+    topologyCaptures(board, width, height, OUR_LIVE, ENEMY_LIVE, masks[ENEMY_LIVE], redCode, our.captures),
+    topologyCaptures(board, width, height, ENEMY_LIVE, OUR_LIVE, masks[OUR_LIVE], redCode, their.captures),
+  ];
+  return { masks, captures };
 }
 
 function rankMoves(board, width, height, playerCode, enemyCode, limit, deadline,
@@ -856,7 +887,14 @@ function limitLadderLoss(board, width, height, redCode, zones, deadline) {
       }
       for (const index of [setup, ...ends]) {
         if (performance.now() >= deadline) return -1;
+        if (board[index] !== EMPTY) continue;
         const defended = simulate(board, index, OUR_LIVE);
+        // Keep a large group alive when the only proven advantage is a
+        // marginal improvement one turn later. The opponent gets to take
+        // the immediate sacrifice before having to complete their ladder.
+        const marginal = initial - ceiling < danger.count + Math.ceil(danger.count / 4);
+        if (danger.count >= LONG_WALL_MIN_LOSS && marginal
+          && !holdsAgainstCaptures(defended, width, height, redCode, initial - LONG_WALL_MIN_LOSS + 1, deadline)) continue;
         if (holdsAfterBlock(defended, width, height, redCode, initial - danger.count, deadline)) return index;
       }
     }
@@ -1601,4 +1639,4 @@ export const BOT_VERSION = '0.6.0';
 export { chooseMove } from './search-v6.js';
 
 // Shared primitives for the experimental search. The 0.5.0 policy is unchanged.
-export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin };
+export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin, forcesCaptureAfterBlock, holdsAfterBlock };
