@@ -410,6 +410,12 @@ test('управление ботом использует сессию чере
   assert.equal(login.status, 200);
   const session = { Cookie: login.headers.get('set-cookie').split(';')[0] };
   assert.deepEqual(await (await post('/api/bot-state', { enabled: false }, session)).json(), { botEnabled: false });
+  const health = await fetch(url + '/v1/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: 'ok' });
+  const playerHealth = await fetch(url + '/v1/health?player=1');
+  assert.equal(playerHealth.status, 503);
+  assert.equal((await playerHealth.json()).error.code, 'bot_disabled');
   const input = { gameId: 'pause-test', moveNo: 1, you: 'red', field: { width: 20, height: 20 },
     points: { red: [], blue: [] }, last: null };
   const paused = await post('/v1/move', input);
@@ -417,5 +423,8 @@ test('управление ботом использует сессию чере
   assert.equal((await paused.json()).error.code, 'bot_disabled');
   assert.match(await (await api(port, '/developer', { headers: session })).text(), /id="board"/);
   assert.deepEqual(await (await post('/api/bot-state', { enabled: true }, session)).json(), { botEnabled: true });
+  const resumedHealth = await fetch(url + '/v1/health?player=1');
+  assert.equal(resumedHealth.status, 200);
+  assert.deepEqual(await resumedHealth.json(), { status: 'ok' });
   assert.deepEqual(await (await post('/v1/move', input)).json(), { x: 10, y: 10 });
 });

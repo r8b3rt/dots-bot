@@ -488,6 +488,11 @@ export function createBotServer({
     const url = new URL(req.url || '/', 'http://localhost');
 
     if (req.method === 'GET' && url.pathname === '/v1/health') {
+      // Обычная проверка нужна и при паузе: сервер продолжает обслуживать панель.
+      if (url.searchParams.get('player') === '1' && !botEnabled) {
+        sendError(res, 503, 'bot_disabled', 'Бот выключен');
+        return;
+      }
       sendJson(res, 200, { status: 'ok' });
       return;
     }
