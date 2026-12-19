@@ -123,7 +123,27 @@ export function chooseMove(request, { checkpoint } = {}) {
             : -1;
           const cut = replacement >= 0 ? replacement
             : frontierDefense(board,width,height,redCode,request.last,best,root,until);
-          if (cut >= 0) remember(coordinates(cut,width));
+          if (cut >= 0) {
+            remember(coordinates(cut,width));
+            return coordinates(best,width);
+          }
+        }
+      }
+    }
+    // A compact opening fork can be decisive at either color even at 0:0.
+    // Use spare time only. Never replace a capture or reopen safe territory.
+    const early = board.length >= 100 && board.length <= 1024
+      && remaining * 4 >= board.length * 3 && board.length - remaining >= 24
+      && budget >= 300 && materialScore(board) >= -4 && materialScore(board) <= 2;
+    if (early) {
+      const available = Math.min(started + budget * 0.94, started + clockShare) - performance.now();
+      if (available >= 30) {
+        const until = performance.now() + Math.min(115, available);
+        const root = scanField(board, width, height, redCode);
+        const cut = frontierDefense(board,width,height,redCode,request.last,best,root,until,{ early: true });
+        if (cut >= 0) {
+          remember(coordinates(cut,width));
+          return coordinates(best,width);
         }
       }
     }

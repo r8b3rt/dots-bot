@@ -16,7 +16,7 @@ function around(index, width, height, radius) {
 
 // A winning reserve is little help if the opponent closes around our live
 // chain first. Only override a quiet move on a proven forcing sequence.
-export function frontierDefense(board, width, height, red, last, choice, scan, deadline) {
+export function frontierDefense(board, width, height, red, last, choice, scan, deadline, { early = false } = {}) {
   if (!last || !Number.isInteger(choice) || board[choice] !== 0 || performance.now() >= deadline) return -1;
   const [x,y] = last;
   if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= width || y >= height) return -1;
@@ -28,14 +28,18 @@ export function frontierDefense(board, width, height, red, last, choice, scan, d
   const initial = materialScore(board);
   const after = play(board,choice,OURS);
   if (materialScore(after) !== initial || after[choice] !== OURS) return -1;
+  if (early && (initial < -4 || initial > 2
+    || local.filter(i => after[i] === THEIRS).length < 2)) return -1;
   const ours = enclosed(after,width,height,OURS);
   if (captureMoves(after,width,height,THEIRS,OURS,ours,red).length) return -1;
   const severe = Math.max(6, Math.floor(Math.sqrt(board.length) / 4));
   // A quiet move can also turn a narrow blue lead into a forced deficit.
   // Lower the proof threshold only in that case, not for red or a big lead.
   const fragileLead = red === THEIRS && initial > 0 && initial <= 2;
-  const minLoss = fragileLead ? initial + 1 : severe;
-  for (const pivot of around(origin,width,height,2)) {
+  const minLoss = early ? 4 : fragileLead ? initial + 1 : severe;
+  const theirZone = early ? enclosed(after,width,height,THEIRS) : null;
+  if (early && captureMoves(after,width,height,OURS,THEIRS,theirZone,red).length) return -1;
+  for (const pivot of early ? local : around(origin,width,height,2)) {
     if (performance.now() >= deadline) return -1;
     if (after[pivot] || ours[pivot] || !around(pivot,width,height,1).some(i=>after[i] === THEIRS)) continue;
     const prep=play(after,pivot,THEIRS);
@@ -53,7 +57,14 @@ export function frontierDefense(board, width, height, red, last, choice, scan, d
       || reserveMargin(save,width,height) < reserveMargin(after,width,height)) continue;
     const friendly=enclosed(save,width,height,OURS);
     if (captureMoves(save,width,height,THEIRS,OURS,friendly,red).length) continue;
-    if (holdsAfterBlock(save,width,height,red,fragileLead ? initial : initial-1,deadline)) return pivot;
+    if (early) {
+      const theirSaveZone = enclosed(save,width,height,THEIRS);
+      // A quiet fix must keep each existing exclusive reserve cell, not merely
+      // trade away our waiting moves for a smaller enemy pool.
+      if (after.some((v,i) => !v && ours[i] && !theirZone[i]
+        && (save[i] || !friendly[i] || theirSaveZone[i]))) continue;
+    }
+    if (holdsAfterBlock(save,width,height,red,(early || fragileLead) ? initial : initial-1,deadline)) return pivot;
   }
   return -1;
 }
