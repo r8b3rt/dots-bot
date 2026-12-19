@@ -168,6 +168,20 @@ export function chooseMove(request, { checkpoint } = {}) {
         }
       }
     }
+    // Keep the successful blue openings untouched. In a tied red opening,
+    // a proved four-point fork merits a cut if it keeps the full safe reserve.
+    if (redCode === OURS && remaining * 4 >= board.length * 3 && board.length - remaining >= 20
+      && board.length <= 1024 && budget >= 330 && materialScore(board) === 0) {
+      const until = Math.min(started + budget * 0.94, started + clockShare, performance.now() + 85);
+      if (performance.now() < until) {
+        const cut = frontierDefense(board,width,height,redCode,request.last,best,
+          scanField(board,width,height,redCode),until,true);
+        if (cut >= 0) {
+          remember(coordinates(cut,width));
+          return coordinates(best,width);
+        }
+      }
+    }
     // When narrowly ahead, suppress only a substantial pressure cluster
     // and only if the existing counterattack and all safe cells survive.
     if (redCode === THEIRS && remaining * 3 > board.length

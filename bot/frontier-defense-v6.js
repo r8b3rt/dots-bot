@@ -16,7 +16,7 @@ function around(index, width, height, radius) {
 
 // A winning reserve is little help if the opponent closes around our live
 // chain first. Only override a quiet move on a proven forcing sequence.
-export function frontierDefense(board, width, height, red, last, choice, scan, deadline) {
+export function frontierDefense(board, width, height, red, last, choice, scan, deadline, neutralRed = false) {
   if (!last || !Number.isInteger(choice) || board[choice] !== 0 || performance.now() >= deadline) return -1;
   const [x,y] = last;
   if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= width || y >= height) return -1;
@@ -34,7 +34,7 @@ export function frontierDefense(board, width, height, red, last, choice, scan, d
   // A quiet move can also turn a narrow blue lead into a forced deficit.
   // Lower the proof threshold only in that case, not for red or a big lead.
   const fragileLead = red === THEIRS && initial > 0 && initial <= 2;
-  const minLoss = fragileLead ? initial + 1 : severe;
+  const minLoss = neutralRed ? Math.max(4, Math.floor(Math.sqrt(board.length) / 5)) : fragileLead ? initial + 1 : severe;
   for (const pivot of around(origin,width,height,2)) {
     if (performance.now() >= deadline) return -1;
     if (after[pivot] || ours[pivot] || !around(pivot,width,height,1).some(i=>after[i] === THEIRS)) continue;
@@ -52,8 +52,13 @@ export function frontierDefense(board, width, height, red, last, choice, scan, d
     if (save[pivot] !== OURS || materialScore(save) < initial
       || reserveMargin(save,width,height) < reserveMargin(after,width,height)) continue;
     const friendly=enclosed(save,width,height,OURS);
+    if (neutralRed) {
+      const theirBefore=enclosed(after,width,height,THEIRS);
+      const theirAfter=enclosed(save,width,height,THEIRS);
+      if (ours.some((v,i)=>v && !after[i] && !theirBefore[i] && (!friendly[i] || theirAfter[i]))) continue;
+    }
     if (captureMoves(save,width,height,THEIRS,OURS,friendly,red).length) continue;
-    if (holdsAfterBlock(save,width,height,red,fragileLead ? initial : initial-1,deadline)) return pivot;
+    if (holdsAfterBlock(save,width,height,red,(fragileLead || neutralRed) ? initial : initial-1,deadline)) return pivot;
   }
   return -1;
 }
