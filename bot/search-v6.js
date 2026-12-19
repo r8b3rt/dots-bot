@@ -10,6 +10,7 @@ import { sparseCounterthreat } from './counterthreat-v6.js';
 import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
+import { quietRelief } from './quiet-relief-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -159,6 +160,22 @@ export function chooseMove(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const cut = shallowForkDefense(board,width,height,redCode,request.last,best,
           scanField(board,width,height,redCode),until,Math.max(5,Math.floor(Math.sqrt(board.length)/4)));
+        if (cut >= 0) {
+          remember(coordinates(cut,width));
+          return coordinates(best,width);
+        }
+      }
+    }
+    // When narrowly ahead, suppress only a substantial pressure cluster
+    // and only if the existing counterattack and all safe cells survive.
+    if (redCode === THEIRS && remaining * 3 > board.length
+      && remaining * 4 <= board.length * 3 && board.length <= 1024 && budget >= 330
+      && materialScore(board) >= 4 && materialScore(board) <= 7
+      && board.reduce((lost,cell)=>lost+Number(cell===3),0)>=2) {
+      const until = Math.min(started + budget * 0.94, started + clockShare, performance.now() + 95);
+      if (performance.now() < until) {
+        const cut = quietRelief(board,width,height,redCode,request.last,best,
+          scanField(board,width,height,redCode),until);
         if (cut >= 0) remember(coordinates(cut,width));
       }
     }
