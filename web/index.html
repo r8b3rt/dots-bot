@@ -236,7 +236,7 @@
           <label class="field">Режим
             <select id="mode">
               <option value="local">На двоих</option>
-              <option value="project">Против нашего бота</option>
+              <option id="projectBotOption" value="project">Против нашего бота · проверка…</option>
               <option value="http">Против другого HTTP-бота</option>
               <option value="random">Против случайного бота</option>
             </select>
@@ -265,7 +265,7 @@
                 <input id="chance" type="number" min="0" max="100" step="1" value="0">
               </label>
             </div>
-            <button id="health" type="button">Проверить бота</button>
+            <button id="health" type="button" hidden>Проверить бота</button>
             <p id="healthStatus" class="notice" role="status" hidden></p>
           </div>
           <div class="controls">
@@ -1250,11 +1250,38 @@
     const custom = $('size').value === 'custom';
     $('httpFields').hidden = !customBot && !projectBot;
     $('addressField').hidden = $('address').disabled = !customBot;
-    $('tokenField').hidden = !customBot;
+    $('tokenField').hidden = $('health').hidden = !customBot;
     $('chanceField').hidden = $('chance').disabled = !customBot;
     $('projectBotHelp').hidden = $('projectTokenField').hidden = !projectBot;
     $('humanField').hidden = mode === 'local';
     $('customField').hidden = $('customSize').disabled = !custom;
+  }
+
+  function bindProjectBotStatus() {
+    const option = $('projectBotOption');
+    let checking = false;
+    async function refresh() {
+      if (document.hidden || checking) return;
+      checking = true;
+      let status = 'недоступен';
+      try {
+        const response = await fetch(`${PROJECT_BOT_ADDRESS}/v1/health?player=1`, {
+          cache: 'no-store', signal: AbortSignal.timeout(5000),
+        });
+        const data = await response.json();
+        if (response.ok && data?.status === 'ok') status = 'работает';
+        if (response.status === 503 && data?.error?.code === 'bot_disabled') status = 'выключен';
+      } catch {
+        // Отсутствие связи не означает, что бота выключили в панели.
+      } finally {
+        const label = `Против нашего бота · ${status}`;
+        if (option.textContent !== label) option.textContent = label;
+        checking = false;
+      }
+    }
+    void refresh();
+    document.addEventListener('visibilitychange', refresh);
+    setInterval(refresh, 30000);
   }
 
   function botConnection(mode) {
@@ -1382,30 +1409,21 @@
       announce('healthStatus', '');
     }
     on('mode', 'change', () => { syncSettings(); clearHealth(); });
-    for (const id of ['address', 'token', 'projectToken']) on(id, 'input', clearHealth);
+    for (const id of ['address', 'token']) on(id, 'input', clearHealth);
     on('size', 'change', syncSettings);
     click('health', async () => {
+      if ($('mode').value !== 'http') return;
       const button = $('health');
-      const projectBot = $('mode').value === 'project';
       const controller = new AbortController();
       healthRequest = controller;
       const timer = setTimeout(() => controller.abort(), 5000);
       button.disabled = true;
       announce('healthStatus', 'Проверяем…');
       try {
-        const { address, token } = botConnection($('mode').value);
-        const response = await fetch(`${address}/v1/health${projectBot ? '?player=1' : ''}`, {
+        const { address, token } = botConnection('http');
+        const data = await responseJson(await fetch(`${address}/v1/health`, {
           headers: headers(token), signal: controller.signal,
-        });
-        if (projectBot && response.status === 503) {
-          const data = await response.clone().json().catch(() => null);
-          if (healthRequest !== controller) return;
-          if (data?.error?.code === 'bot_disabled') {
-            announce('healthStatus', 'Наш бот сейчас выключен. Попробуйте позже или выберите другой режим.');
-            return;
-          }
-        }
-        const data = await responseJson(response);
+        }));
         if (healthRequest !== controller) return;
         if (data?.status !== 'ok') throw new Error('Неожиданный ответ проверки.');
         announce('healthStatus', 'Бот доступен.');
@@ -1583,11 +1601,12 @@
 
   if (document.documentElement) {
     if (hostedPlayer) {
-      $('projectBotHelp').textContent = `Наш бот: ${PROJECT_BOT_ADDRESS}/. Иногда он бывает выключен. Перед партией можно проверить его доступность.`;
+      $('projectBotHelp').textContent = `Адрес нашего бота: ${PROJECT_BOT_ADDRESS}/`;
       $('projectTokenLabel').textContent = 'Токен бота';
     }
     $('mark').src = document.querySelector('link[rel="icon"]').href;
     bindControls();
+    bindProjectBotStatus();
     syncSettings();
     startGame({ n: 20, mode: 'local' });
     console.table(Rules.checks());
