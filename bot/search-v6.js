@@ -7,6 +7,7 @@ import { solveEndgame } from './endgame.js';
 import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
+import { shoulderDefense } from './shoulder-defense-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -459,6 +460,19 @@ export function chooseMove(request, { checkpoint } = {}) {
     }
   } catch (error) {
     if (error !== EXPIRED) throw error;
+  }
+  if (remaining * 4 >= board.length * 3 && board.length - remaining >= 20
+    && board.length <= 1024 && budget >= 200) {
+    // Use otherwise unused response slack. If the certificate is incomplete
+    // the completed search move remains the worker's last checkpoint.
+    const until = Math.min(started + budget * 0.96, started + clockShare, performance.now() + 100);
+    if (performance.now() < until) {
+      const root = scanField(board, width, height, redCode);
+      if (!root.captures[OURS].length && !root.captures[THEIRS].length) {
+        const replacement = shoulderDefense(board, width, height, redCode, request.last, best, until);
+        if (replacement >= 0) remember(coordinates(replacement, width));
+      }
+    }
   }
   return coordinates(best, width);
 }

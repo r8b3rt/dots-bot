@@ -1601,4 +1601,4 @@ export const BOT_VERSION = '0.6.0';
 export { chooseMove } from './search-v6.js';
 
 // Shared primitives for the experimental search. The 0.5.0 policy is unchanged.
-export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin };
+export { buildBoard, enclosed, captureMoves, rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin, forcesCaptureAfterBlock };
