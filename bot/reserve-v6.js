@@ -1,15 +1,11 @@
-import { applyMove, enclosed, captureMoves, materialScore } from './index.js';
+import { applyMove, enclosed, scanTopologies, materialScore } from './index.js';
 
 const EMPTY = 0;
 const OURS = 1;
 const THEIRS = 2;
 
 export function scanField(board, width, height, redCode) {
-  const masks = [null, enclosed(board, width, height, OURS), enclosed(board, width, height, THEIRS)];
-  const captures = [null];
-  for (const color of [OURS, THEIRS]) {
-    captures[color] = captureMoves(board, width, height, color, 3 - color, masks[3 - color], redCode);
-  }
+  const { masks, captures } = scanTopologies(board, width, height, redCode);
   const free = [];
   for (let i = 0; i < board.length; i++) {
     if (board[i] === EMPTY) free.push(i);
