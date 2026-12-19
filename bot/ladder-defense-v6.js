@@ -12,12 +12,13 @@ function local(index,w,h,r) {
 
 // Opponent alternates a wall extension with one forced block. Prove the
 // terminal fork and verify that no off-line defense invalidates each block.
-export function ladderDefense(board,w,h,red,last,choice,root,deadline) {
+export function ladderDefense(board,w,h,red,last,choice,root,deadline,long=false) {
   if (!last || !Number.isInteger(choice) || board[choice] || performance.now()>=deadline
     || root.captures[OURS].length || root.captures[THEIRS].length) return -1;
   const initial=materialScore(board);
   if(initial<=0) return -1;
-  const minLoss=Math.max(3,Math.floor(Math.sqrt(board.length)/6));
+  const minLoss=long?1:Math.max(3,Math.floor(Math.sqrt(board.length)/6));
+  const terminalLoss=long?Math.max(5,Math.floor(Math.sqrt(board.length)/4)):minLoss;
   const play=(b,i,c)=>applyMove(b,i,w,h,c,3-c,undefined,red).board;
   const caps=b=>captureMoves(b,w,h,THEIRS,OURS,enclosed(b,w,h,OURS),red)
     .filter(c=>c.count>=minLoss).sort((a,b)=>b.count-a.count);
@@ -26,7 +27,10 @@ export function ladderDefense(board,w,h,red,last,choice,root,deadline) {
 
   function forced(b,threat,depth) {
     if(performance.now()>=deadline) return false;
-    if(threat.length>1) return proveForkGain(b,THEIRS,threat.slice(0,5).map(c=>c.index),play,deadline,minLoss)===minLoss;
+    if(threat.length>1) {
+      const ends=threat.filter(c=>c.count>=terminalLoss).slice(0,5).map(c=>c.index);
+      return ends.length>1 && proveForkGain(b,THEIRS,ends,play,deadline,terminalLoss)===terminalLoss;
+    }
     if(!threat.length || !depth) return false;
     const finish=threat[0].index;
     const blocked=play(b,finish,OURS);
@@ -38,7 +42,7 @@ export function ladderDefense(board,w,h,red,last,choice,root,deadline) {
       const next=play(blocked,i,THEIRS);
       if(next[i]!==THEIRS || materialScore(next)!==initial) continue;
       const replies=caps(next);
-      if(replies.length && replies[0].count>=threat[0].count) extensions.push({next,replies});
+      if(replies.length && replies[0].count>=threat[0].count+Number(long)) extensions.push({next,replies});
     }
     extensions.sort((a,b)=>b.replies.length-a.replies.length || b.replies[0].count-a.replies[0].count);
     if(!extensions.some(c=>forced(c.next,c.replies,depth-1))) return false;
@@ -68,7 +72,7 @@ export function ladderDefense(board,w,h,red,last,choice,root,deadline) {
       || reserveMargin(save,w,h)<reserveMargin(selected,w,h)) continue;
     const own=enclosed(save,w,h,OURS),enemy=enclosed(save,w,h,THEIRS);
     if(selectedOwn.some((v,i)=>v && !selectedEnemy[i] && !selected[i] && (!own[i] || enemy[i]))) continue;
-    if(forced(prep,start,3) && holdsAfterBlock(save,w,h,red,initial,deadline)) return pivot;
+    if(forced(prep,start,long?5:3) && holdsAfterBlock(save,w,h,red,initial,deadline)) return pivot;
   }
   return -1;
 }

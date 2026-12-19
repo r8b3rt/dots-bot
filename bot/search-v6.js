@@ -151,6 +151,23 @@ export function chooseMove(request, { checkpoint } = {}) {
         }
       }
     }
+    // With a solid lead, examine the small preparations that can grow into
+    // large closures. Exhausting this budget leaves the established move.
+    if (redCode === THEIRS && remaining * 20 <= board.length * 11
+      && remaining >= 20 && board.length <= 1024 && budget >= 330 && materialScore(board) >= 12) {
+      const now = performance.now();
+      const until = Math.min(started + budget * 0.94, started + clockShare, now + 145);
+      if (now < until) {
+        const root = scanField(board,width,height,redCode);
+        const large = remaining * 3 > board.length ? shallowForkDefense(board,width,height,redCode,
+          request.last,best,root,Math.min(until,now+72),Math.max(6,Math.floor(Math.sqrt(board.length)/4))) : -1;
+        const cut = large >= 0 ? large : ladderDefense(board,width,height,redCode,request.last,best,root,until,true);
+        if (cut >= 0) {
+          remember(coordinates(cut,width));
+          return coordinates(best,width);
+        }
+      }
+    }
     // When narrowly ahead, suppress only a substantial pressure cluster
     // and only if the existing counterattack and all safe cells survive.
     if (redCode === THEIRS && remaining * 3 > board.length
