@@ -75,7 +75,7 @@ export function ladderDefense(board,w,h,red,last,choice,root,deadline) {
 
 // While comfortably ahead, a string of small cuts is still worth blocking
 // if the replacement retains the full reserve and survives every reply.
-export function shallowForkDefense(board,w,h,red,last,choice,root,deadline) {
+export function shallowForkDefense(board,w,h,red,last,choice,root,deadline,minimumLoss=2) {
   if(!last || !Number.isInteger(choice) || board[choice] || performance.now()>=deadline
     || root.captures[OURS].length || root.captures[THEIRS].length) return -1;
   const initial=materialScore(board);
@@ -89,10 +89,10 @@ export function shallowForkDefense(board,w,h,red,last,choice,root,deadline) {
   const fork=(b,i)=>{
     const p=play(b,i,THEIRS);
     if(p[i]!==THEIRS || materialScore(p)!==initial) return false;
-    const ends=threats(p,enclosed(p,w,h,OURS)).filter(c=>c.count>=2)
+    const ends=threats(p,enclosed(p,w,h,OURS)).filter(c=>c.count>=minimumLoss)
       .sort((a,b)=>b.count-a.count).slice(0,5).map(c=>c.index);
     if(ends.length<2) return false;
-    return proveForkGain(p,THEIRS,ends,play,deadline,2)===2;
+    return proveForkGain(p,THEIRS,ends,play,deadline,minimumLoss)===minimumLoss;
   };
   const pivotOrder=new Set([...local(choice,w,h,1),...local(last[0]+last[1]*w,w,h,2)]);
   for(const pivot of pivotOrder) {
