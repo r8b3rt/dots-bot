@@ -8,7 +8,7 @@ import { proveForkGain } from './fork-defense.js';
 import { scanField, analyzeReserve, waitingBalance } from './reserve-v6.js';
 import { sparseCounterthreat } from './counterthreat-v6.js';
 import { shoulderDefense } from './shoulder-defense-v6.js';
-import { frontierDefense } from './frontier-defense-v6.js';
+import { frontierDefense, splitCaptureDefense } from './frontier-defense-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -124,6 +124,10 @@ export function chooseMove(request, { checkpoint } = {}) {
           const cut = replacement >= 0 ? replacement
             : frontierDefense(board,width,height,redCode,request.last,best,root,until);
           if (cut >= 0) remember(coordinates(cut,width));
+          else if (remaining * 5 >= board.length * 4) {
+            const split = splitCaptureDefense(board,width,height,redCode,request.last,best,root,until);
+            if (split >= 0) remember(coordinates(split,width));
+          }
         }
       }
     }
