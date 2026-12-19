@@ -1,4 +1,3 @@
-import { doubleFrontAttack } from './double-front-v6.js';
 /**
  * Dots Bot v0.5.0 — поиск с приоритетом защиты от немедленного захвата.
  *
@@ -1381,15 +1380,6 @@ export function chooseHeuristicMove(request, { advice, checkpoint, verified } = 
     const forkDeadline = Math.min(deadline, performance.now() + Math.min(180, thinkBudget * 0.4));
     const block = findQuietFork(board, width, height, redCode, rootThreats, forkDeadline, freeCount > 100);
     if (block >= 0) return verifiedMove(block);
-  }
-  if (!dangers.length && attacks.length && attacks.length <= 2 && attacks[0].count <= 2 && thinkBudget >= 160) {
-    const now = performance.now();
-    const attack = doubleFrontAttack(board, width, height, redCode, {
-      masks: [null, ours, enemy], captures: [null, attacks, dangers],
-      free: Array.from(board.keys()).filter(index => board[index] === EMPTY),
-    }, Math.min(deadline,now+Math.min(18,thinkBudget*0.09)),
-       Math.min(deadline,now+Math.min(52,thinkBudget*0.24)));
-    if (attack >= 0) return verifiedMove(attack);
   }
   const quickBlock = dangers.length === 1 && attacks.length === 0 ? blocks[0]?.index : undefined;
   const quick = quickAttack ?? quickBlock;
