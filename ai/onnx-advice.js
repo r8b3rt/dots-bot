@@ -35,6 +35,7 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
       const useWindows = activeWindows ?? (width > 20 || height > 20);
       const windows = useWindows ? planActiveWindows(request) : [{ ...full, core: full }];
       const scores = new Float32Array(width * height);
+      const logits = withValue ? new Float32Array(scores.length).fill(-Infinity) : null;
       const scored = new Uint8Array(scores.length);
       let totalValue = 0;
       let totalArea = 0;
@@ -72,11 +73,12 @@ export async function loadOnnxAdvice(modelPath, threads = 1) {
             if (!Number.isFinite(score)) continue;
             // Policy logits are relative. A common shift must not erase the move ranking.
             scores[index] = 1 + Math.tanh((score - best) / 4);
+            if (logits) logits[index] = score - best;
             scored[index] = 1;
           }
         }
       }
-      return withValue ? { scores, value: totalValue / totalArea } : (_board, index) => scores[index];
+      return withValue ? { scores, logits, value: totalValue / totalArea } : (_board, index) => scores[index];
     },
     close: () => session.release(),
   };

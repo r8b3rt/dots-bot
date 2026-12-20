@@ -13,7 +13,12 @@ assert(output && initialWeights && initialOnnx && Number.isSafeInteger(minutes) 
   Number.isSafeInteger(seed) && seed > 0, 'Usage: node scripts/run-resnet-teacher.mjs OUTPUT INITIAL.pt INITIAL.onnx [minutes] [seed]');
 
 const started = Date.now();
-const continuous = process.env.DOTS_RESNET_SELFPLAY === '1' && process.env.DOTS_RESNET_CONTINUOUS === '1';
+const selfPlay = process.env.DOTS_RESNET_SELFPLAY === '1';
+const continuous = selfPlay && process.env.DOTS_RESNET_CONTINUOUS === '1';
+const resumeRound = Number(process.env.DOTS_RESNET_RESUME_ROUND ?? 0);
+const replayGames = Number(process.env.DOTS_RESNET_REPLAY_GAMES ?? (selfPlay ? 64 : 16));
+assert(Number.isSafeInteger(resumeRound) && resumeRound >= 0);
+assert(Number.isSafeInteger(replayGames) && replayGames >= 1 && replayGames <= 512);
 const gameLimit = Number(process.env.DOTS_RESNET_GAME_LIMIT ?? 0);
 assert(Number.isSafeInteger(gameLimit) && gameLimit >= 0);
 const deadline = continuous || gameLimit ? null : process.env.DOTS_TEACHER_DEADLINE
@@ -25,7 +30,8 @@ assert(sizes.includes(firstSize), 'Unsupported starting board size');
 const python = process.env.DOTS_TEACHER_PYTHON ?? 'python3';
 const statusPath = join(output, 'latest.json');
 const replayPaths = process.env.DOTS_TEACHER_PRIOR_REPLAY ? [process.env.DOTS_TEACHER_PRIOR_REPLAY] : [];
-let current = { round: 0, weights: initialWeights, onnx: initialOnnx };
+let current = { round: resumeRound, weights: initialWeights, onnx: initialOnnx,
+  ...(replayPaths[0] && { replay: replayPaths[0] }) };
 let child;
 let reason;
 let created = false;
@@ -34,7 +40,7 @@ function stop(message) {
   child?.kill();
 }
 const timer = deadline ? setTimeout(() => stop('time-limit'), deadline - Date.now()) : null;
-const stopFile = process.env.DOTS_RESNET_STOP_FILE;
+const stopFile = process.env.DOTS_RESNET_STOP_FILE ?? (continuous ? join(output, 'STOP') : null);
 process.on('SIGINT', () => stop('interrupted'));
 process.on('SIGTERM', () => stop('interrupted'));
 
@@ -66,7 +72,7 @@ try {
   await mkdir(output);
   created = true;
   await publish({ ...current, state: 'running' });
-  for (let round = 1; !reason; round++) {
+  for (let round = resumeRound + 1; !reason; round++) {
     if (stopFile && existsSync(stopFile)) {
       reason = 'interrupted';
       break;
@@ -83,19 +89,20 @@ try {
     await publish({ ...current, state: 'running', activeSize: size, activeColor: color });
     await run(process.execPath, ['scripts/generate-teacher-replay.mjs', current.onnx, replay, '1', String(roundSeed), String(RESNET_MOVE_MS), String(size), color]);
     replayPaths.push(replay);
-    if (replayPaths.length > 16) {
+    if (replayPaths.length > replayGames) {
       const expired = replayPaths.shift();
       if (continuous && expired !== process.env.DOTS_TEACHER_PRIOR_REPLAY) await unlink(expired);
     }
-    const window = await Promise.all(replayPaths.slice(-16).map(path => readFile(path, 'utf8')));
-    const games = window.join('').trimEnd().split('\n').slice(-16);
+    const window = await Promise.all(replayPaths.slice(-replayGames).map(path => readFile(path, 'utf8')));
+    const games = window.join('').trimEnd().split('\n').slice(-replayGames);
     await writeFile(bufferPath, games.join('\n') + '\n');
+    const steps = (size === 10 ? 8 : 12) + (selfPlay ? 4 : 0);
     await run(python, ['ai/train_resnet_teacher.py', bufferPath, weights, '--init', current.weights,
-      '--steps', size === 10 ? '8' : '12', '--batch', '8', '--seed', String(seed + round - 1), '--first-size', String(size)]);
+      '--steps', String(steps), '--batch', selfPlay ? '12' : '8', '--seed', String(seed + round - 1), '--first-size', String(size)]);
     await run(python, ['ai/export_resnet.py', onnx, '--checkpoint', weights]);
     current = { round, weights, onnx, replay: bufferPath, lastTrainingSeed: roundSeed, lastSize: size, lastColor: color };
     await publish({ ...current, state: 'running' });
-    if (round === gameLimit) reason = 'game-limit';
+    if (round - resumeRound === gameLimit) reason = 'game-limit';
   }
 } catch (error) {
   if (!reason) {

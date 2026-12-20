@@ -2,54 +2,163 @@ import { tacticalWindowSeeds } from '../bot/index.js';
 import { NAME, opp } from '../tests/support/arena-reference.mjs';
 
 const ROOT_WIDTH = 16;
+const EXACT_CELLS = 5;
+
+function exactScore(game) {
+  if (game.full) return game.scoreOf(game.turn) - game.scoreOf(opp(game.turn));
+  let best = -Infinity;
+  for (const [x, y] of game.freeCells()) {
+    const position = game.clone();
+    position.play(x, y);
+    best = Math.max(best, -exactScore(position));
+  }
+  return best;
+}
+
+function exactMove(game) {
+  let best = -Infinity;
+  let indices = [];
+  for (const [x, y] of game.freeCells()) {
+    const position = game.clone();
+    position.play(x, y);
+    const score = -exactScore(position);
+    if (score > best) {
+      best = score;
+      indices = [];
+    }
+    if (score === best) indices.push(y * game.w + x);
+  }
+  return indices;
+}
 
 async function expand(game, node, model) {
   const request = { ...game.snapshot(), you: NAME[game.turn] };
-  const { scores, value } = await model.evaluate(request, { withValue: true });
+  const { logits, value } = await model.evaluate(request, { withValue: true });
   const { tactical } = tacticalWindowSeeds(request);
   const ranked = game.freeCells().map(([x, y]) => y * game.w + x)
-    .sort((a, b) => scores[b] - scores[a] || a - b);
-  const candidates = [...new Set([...tactical, ...ranked.slice(0, ROOT_WIDTH)])];
-  const weights = candidates.map(index => Math.exp(4 * scores[index]));
+    .sort((a, b) => logits[b] - logits[a] || a - b);
+  const tacticalSet = new Set(tactical.filter(index => !game.owner[index]));
+  const candidates = [...new Set([...tacticalSet, ...ranked.slice(0, ROOT_WIDTH)])];
+  const best = Math.max(...candidates.map(index => logits[index]));
+  const weights = candidates.map(index => Math.exp((logits[index] - best) / 1.25));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(value)) throw new Error('Invalid policy/value output');
+  const tacticalShare = tacticalSet.size ? 0.2 : 0;
   node.edges = candidates.map((index, i) => ({
-    index, prior: weights[i] / total, visits: 0, sum: 0, node: {},
+    index, prior: (1 - tacticalShare) * (0.95 * weights[i] / total + 0.05 / candidates.length) +
+      (tacticalSet.has(index) ? tacticalShare / tacticalSet.size : 0),
+    visits: 0, sum: 0, node: {},
   }));
+  node.visits = 0;
   return value;
 }
 
-export async function searchResnetMove(game, model, moveMs, simulations) {
-  const deadline = performance.now() + moveMs;
-  const root = {};
-  await expand(game, root, model);
-  for (let simulation = 0; simulation < simulations && performance.now() < deadline; simulation++) {
+// Gamma samples normalized across the root give Dirichlet exploration noise.
+function gamma(shape, random) {
+  if (shape < 1) return gamma(shape + 1, random) * Math.max(Number.EPSILON, random()) ** (1 / shape);
+  const d = shape - 1 / 3;
+  const c = 1 / Math.sqrt(9 * d);
+  for (;;) {
+    const x = Math.sqrt(-2 * Math.log(Math.max(Number.EPSILON, random()))) * Math.cos(2 * Math.PI * random());
+    const v = (1 + c * x) ** 3;
+    if (v <= 0) continue;
+    const u = random();
+    if (u < 1 - 0.0331 * x ** 4 || Math.log(u) < x * x / 2 + d * (1 - v + Math.log(v))) return d * v;
+  }
+}
+
+function rootPriors(edges, random) {
+  if (!random) return edges.map(edge => edge.prior);
+  const noise = edges.map(() => gamma(10 / edges.length, random));
+  const total = noise.reduce((sum, value) => sum + value, 0);
+  return edges.map((edge, index) => 0.75 * edge.prior + 0.25 * noise[index] / total);
+}
+
+function chooseByVisits(edges, random, temperature) {
+  const ranked = [...edges].sort((a, b) => b.visits - a.visits || b.prior - a.prior);
+  if (!random || !temperature || !ranked[0].visits) return ranked[0];
+  const weights = ranked.map(edge => edge.visits ** (1 / temperature));
+  let sample = random() * weights.reduce((sum, weight) => sum + weight, 0);
+  for (let i = 0; i < ranked.length; i++) {
+    sample -= weights[i];
+    if (sample < 0) return ranked[i];
+  }
+  return ranked[0];
+}
+
+function settledRoot(root) {
+  const ranked = [...root.edges].sort((a, b) => b.visits - a.visits);
+  return ranked[0].visits >= 0.8 * root.visits && ranked[0].visits >= 3 * ranked[1].visits;
+}
+
+export async function searchResnetMove(game, model, moveMs, simulations, options = {}) {
+  const started = performance.now();
+  const deadline = started + moveMs;
+  if (game.freeCount <= EXACT_CELLS) {
+    const indices = exactMove(game);
+    const index = indices[0];
+    return { move: { x: index % game.w, y: Math.floor(index / game.w) }, visits: indices.map(index => [index, 1]),
+      simulations: 0, reusedVisits: 0, inferences: 0, inferenceMs: options.inferenceMs, exact: true };
+  }
+
+  const root = options.root ?? {};
+  let inferenceMs = options.inferenceMs ?? 0;
+  let inferences = 0;
+  async function evaluate(position, node) {
+    const before = performance.now();
+    const value = await expand(position, node, model);
+    const elapsed = performance.now() - before;
+    inferenceMs = inferenceMs ? 0.7 * inferenceMs + 0.3 * elapsed : elapsed;
+    inferences++;
+    return value;
+  }
+  if (!root.edges) await evaluate(game, root);
+  const reusedVisits = root.visits;
+  const priors = rootPriors(root.edges, options.random);
+  const temperature = options.temperature ?? 0;
+  let completed = 0;
+  for (; completed < simulations && performance.now() + 1.2 * inferenceMs < deadline; completed++) {
     const position = game.clone();
     const path = [];
     let node = root;
     while (node.edges && !position.full && performance.now() < deadline) {
-      const visits = node.edges.reduce((sum, edge) => sum + edge.visits, 1);
-      const exploration = Math.sqrt(visits);
-      const score = edge => (edge.visits ? edge.sum / edge.visits : 0) +
-        1.5 * edge.prior * exploration / (1 + edge.visits);
-      const edge = node.edges.reduce((best, candidate) => score(candidate) > score(best) ? candidate : best);
+      const exploration = 1.5 * Math.sqrt(1 + node.visits);
+      let best = -Infinity;
+      let edge;
+      for (let i = 0; i < node.edges.length; i++) {
+        const candidate = node.edges[i];
+        const q = candidate.visits ? candidate.sum / candidate.visits : 0;
+        const prior = node === root ? priors[i] : candidate.prior;
+        const score = q + prior * exploration / (1 + candidate.visits);
+        if (score > best) {
+          best = score;
+          edge = candidate;
+        }
+      }
       position.play(edge.index % position.w, Math.floor(edge.index / position.w));
-      path.push(edge);
+      path.push({ node, edge });
       node = edge.node;
     }
-    if (!position.full && performance.now() >= deadline) break;
+    if (!position.full && performance.now() + 1.2 * inferenceMs >= deadline) break;
     let value = position.full ? Math.sign(position.scoreOf(position.turn) - position.scoreOf(opp(position.turn)))
-      : await expand(position, node, model);
+      : await evaluate(position, node);
     for (let index = path.length - 1; index >= 0; index--) {
       value = -value;
-      path[index].visits++;
-      path[index].sum += value;
+      const { node, edge } = path[index];
+      node.visits++;
+      edge.visits++;
+      edge.sum += value;
+    }
+    if (!temperature && completed + 1 >= 32 && settledRoot(root)) {
+      completed++;
+      break;
     }
   }
-  const selected = root.edges.reduce((best, edge) =>
-    edge.visits > best.visits || (edge.visits === best.visits && edge.prior > best.prior) ? edge : best);
+  const selected = chooseByVisits(root.edges, options.random, temperature);
   const visits = root.edges.filter(edge => edge.visits > 0).map(edge => [edge.index, edge.visits]);
   return {
     move: { x: selected.index % game.w, y: Math.floor(selected.index / game.w) },
     visits: visits.length ? visits : [[selected.index, 1]],
+    root: selected.node, simulations: completed, reusedVisits, inferences, inferenceMs,
   };
 }

@@ -16,6 +16,7 @@ def load_replay(path, capacity):
     replay = deque(maxlen=capacity)
     starts = set()
     latest_count = 0
+    selfplay_only = True
     with path.open(encoding="utf-8") as source:
         for line in source:
             game = json.loads(line)
@@ -24,6 +25,7 @@ def load_replay(path, capacity):
             stride = game.get("stride", 1)
             assert game["version"] == 1 and size in (10, 15, 20, 50) and stride in (1, 5)
             learner = game["learner"]
+            selfplay_only = selfplay_only and game.get("source") == "selfplay"
             key = (size, game["seed"], learner)
             assert learner in ("red", "blue") and key not in starts
             starts.add(key)
@@ -59,7 +61,23 @@ def load_replay(path, capacity):
                 replay.append((size, planes, target, value, int(not red_turn), 2 if correction else int(teacher_label)))
     if not replay or not any(row[2] is not None for row in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
-    return list(replay), len(starts), min(latest_count, len(replay))
+    return list(replay), len(starts), min(latest_count, len(replay)), selfplay_only
+
+
+def phase_buckets(rows):
+    phases = [[] for _ in range(4)]
+    for row in rows:
+        size, planes = row[:2]
+        ply = len(planes[0]) + len(planes[1])
+        phases[min(3, 4 * ply // (size * size))].append(row)
+    return [phase for phase in phases if phase]
+
+
+def sample_phases(phases, count, rng):
+    offset = rng.randrange(len(phases))
+    rows = [rng.choice(phases[(offset + index) % len(phases)]) for index in range(count)]
+    rng.shuffle(rows)
+    return rows
 
 
 def batch_from(rows, rng):
@@ -110,7 +128,7 @@ def main():
         parser.error("steps, batch, capacity and threads must be positive")
     torch.set_num_threads(args.threads)
     rng = random.Random(args.seed)
-    replay, games, latest_count = load_replay(args.replay, args.capacity)
+    replay, games, latest_count, selfplay = load_replay(args.replay, args.capacity)
     fresh = [row for row in replay[-latest_count:] if row[2] is not None]
     latest_size = replay[-1][0]
     buckets = {}
@@ -123,6 +141,9 @@ def main():
     }
     policy_rows = {size: [row for row in rows if row[2] is not None] for size, rows in buckets.items()}
     sizes = sorted(buckets)
+    phases = {size: phase_buckets(rows) for size, rows in buckets.items()} if selfplay else {}
+    fresh_phases = phase_buckets(fresh) if selfplay else []
+    size_offset = rng.randrange(len(sizes)) if selfplay else 0
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
                       "sizes": {size: len(rows) for size, rows in buckets.items()}}), flush=True)
     model = create_model().train()
@@ -136,12 +157,13 @@ def main():
         del optimizer_state
         print(json.dumps({"optimizerResumed": True}), flush=True)
     for step in range(1, args.steps + 1):
-        size = args.first_size if step == 1 and args.first_size else rng.choice(sizes)
+        size = args.first_size if step == 1 and args.first_size else (
+            sizes[(size_offset + step - 2) % len(sizes)] if selfplay else rng.choice(sizes))
         batch_size = min(args.batch, 2) if size == 50 else args.batch
-        rows = rng.choices(buckets[size], k=batch_size)
-        fresh_count = min(2, batch_size) if size == latest_size and fresh else 0
+        rows = sample_phases(phases[size], batch_size, rng) if selfplay else rng.choices(buckets[size], k=batch_size)
+        fresh_count = min(batch_size // 2 if selfplay else 2, batch_size) if size == latest_size and fresh else 0
         if fresh_count:
-            rows[:fresh_count] = rng.choices(fresh, k=fresh_count)
+            rows[:fresh_count] = sample_phases(fresh_phases, fresh_count, rng) if selfplay else rng.choices(fresh, k=fresh_count)
         if lessons[size] and fresh_count < batch_size:
             pool = lessons[size]
             rows[fresh_count] = rng.choices(pool, weights=[row[-1] for row in pool], k=1)[0]
@@ -164,6 +186,8 @@ def main():
             raise RuntimeError("Non-finite training loss")
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
+        if selfplay:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0, error_if_nonfinite=True)
         optimizer.step()
         print(json.dumps({"step": step, "size": size, "policyLoss": policy_loss.item(), "valueLoss": value_loss.item(),
                           "policyTargets": count.item(), "lessons": sum(row[-1] > 0 for row in rows),

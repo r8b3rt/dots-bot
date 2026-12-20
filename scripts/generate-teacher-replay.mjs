@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { writeSync } from 'node:fs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { availableParallelism } from 'node:os';
 import { chooseMove as teacher } from '../bot/index.js';
 import { encodePosition, PLANE_NAMES } from '../ai/position.js';
 import { DotsGame, RED, BLUE, NAME, opp } from '../tests/support/arena-reference.mjs';
@@ -27,7 +28,7 @@ const evaluateOnly = process.env.DOTS_RESNET_EVALUATION === '1';
 const external = process.env.DOTS_RESNET_OPPONENT_URL;
 assert(!(selfPlay && external), 'Choose one opponent mode');
 const opponent = external ? remoteOpponent(external, process.env.DOTS_RESNET_OPPONENT_TOKEN) : teacher;
-const searchModel = selfPlay ? await loadOnnxAdvice(model, Number(process.env.DOTS_ONNX_THREADS ?? 1)) : null;
+const searchModel = selfPlay ? await loadOnnxAdvice(model, Number(process.env.DOTS_ONNX_THREADS ?? Math.min(6, availableParallelism()))) : null;
 const player = selfPlay ? null : await import('../tests/support/onnx-player.mjs');
 const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
 assert(Number.isSafeInteger(simulations) && simulations > 0);
@@ -46,11 +47,15 @@ try {
     for (const learner of learnerColors) {
       const start = seed + pair;
       const random = seededRandom(start);
+      const exploration = seededRandom((start ^ (learner === RED ? 0x9e3779b9 : 0x85ebca6b)) >>> 0);
       const game = new DotsGame(size, size);
       const positions = [];
       const losses = [];
       const captureLosses = [];
       const phaseDecisions = new Map();
+      let searchRoot;
+      let inferenceMs;
+      const statistics = { moves: 0, simulations: 0, reusedVisits: 0, inferences: 0, exactMoves: 0, milliseconds: 0, maxMoveMs: 0 };
       let previousDecision;
       for (let ply = 0; ply < 2; ply++) {
         const free = game.freeCells();
@@ -61,7 +66,24 @@ try {
         const ply = game.order.length;
         const request = { ...game.snapshot(), you: NAME[turn], gameId: `resnet-${runId}-${start}-${learner}`,
           moveNo: game.order.length + 1, moveTimeoutMs: budget };
-        const search = selfPlay ? await searchResnetMove(game, searchModel, budget, simulations) : null;
+        const searchStarted = performance.now();
+        const search = selfPlay ? await searchResnetMove(game, searchModel, budget, simulations, {
+          root: searchRoot, inferenceMs,
+          random: !evaluateOnly && ply < 0.75 * cells ? exploration : undefined,
+          temperature: !evaluateOnly && ply < Math.min(24, Math.ceil(0.15 * cells)) ? 1 : 0,
+        }) : null;
+        if (search) {
+          searchRoot = search.root;
+          inferenceMs = search.inferenceMs;
+          statistics.moves++;
+          statistics.simulations += search.simulations;
+          statistics.reusedVisits += search.reusedVisits;
+          statistics.inferences += search.inferences;
+          statistics.exactMoves += Number(!!search.exact);
+          const elapsed = performance.now() - searchStarted;
+          statistics.milliseconds += elapsed;
+          statistics.maxMoveMs = Math.max(statistics.maxMoveMs, elapsed);
+        }
         const move = search ? search.move : turn === learner ? await player.chooseOnnxMove(request) : await opponent(request);
         assert(game.isFree(move?.x, move?.y), 'Игрок вернул недопустимый ход');
         if (evaluateOnly || (ply - 2) % stride !== 0) {
@@ -119,6 +141,7 @@ try {
       const row = {
         version: 1, size, stride, seed: start, learner: NAME[learner], margin,
         ...(selfPlay ? { source: 'selfplay' } : external ? { source: new URL(external).hostname } : {}),
+        ...(selfPlay && { search: statistics }),
         positions: positions.map(({ turn, ...position }) =>
           ({ ...position, value: Math.sign(turn === RED ? margin : -margin) })),
       };
@@ -127,6 +150,7 @@ try {
         policyTargets: positions.filter(position => position.policy !== null).length,
         corrections: positions.filter(position => position.correction).length,
         teacherLabels: positions.filter(position => position.teacherLabel).length,
+        ...(selfPlay && { search: statistics }),
         ...(reviewLosses && { captureLosses }),
         margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }) + '\n');
     }
