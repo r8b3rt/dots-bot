@@ -65,3 +65,14 @@ test('a contact first expands the pigment, then pulls it back and settles', () =
   assert.ok(paint(.87)>91);
   assert.equal(paint(1),91);
 });
+
+test('role pages have more pigment, and the pools change shape as they drift', () => {
+  const section=makeDropLayout('section',()=>.5,3);
+  assert.equal(section.length,4);
+  const a=new Uint8ClampedArray(w*h*4), b=a.slice();
+  paintPigment(a,w,h,'section',false,1,section);
+  paintPigment(b,w,h,'section',false,2.1,section);
+  let moved=0;
+  for(let i=3;i<a.length;i+=4) if(Math.abs(a[i]-b[i])>6)moved++;
+  assert.ok(moved>700);
+});

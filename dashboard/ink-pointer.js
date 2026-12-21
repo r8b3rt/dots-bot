@@ -8,28 +8,29 @@ const diagonal = [[0,3],[1,2]];
 const threeSides = [[0,1,4],[2,3,5]];
 
 export function makeDropLayout(kind = 'page',random = Math.random,previous) {
-  if (kind !== 'page') {
+  if (kind !== 'page' && kind !== 'section') {
     const right = random() >= .5;
     return [[(right ? .72 : .28) + (random()-.5)*.045, .58+(random()-.5)*.14,
       .33+random()*.045,.35+random()*.05,.87+random()*.09]];
   }
-  const count = previous===2 ? 3 : previous===3 ? 2 : 2+Number(random()>=.5);
-  const variants = count===2 ? diagonal : threeSides;
+  const section=kind==='section', min=section?3:2;
+  const count = previous===min ? min+1 : previous===min+1 ? min : min+Number(random()>=.5);
+  const variants = count===2 ? diagonal : count===3 ? threeSides : [[0,1,2,3]];
   return variants[Math.floor(random()*variants.length)].map(i=>{
     const [x,y] = anchors[i], edgeCenter = i>=4;
     return [
       x+(random()-.5)*.05, y+(random()-.5)*.05,
-      (edgeCenter?.255:.29)+random()*.04, (edgeCenter?.27:.34)+random()*.042,
+      (edgeCenter?.255:section?.35:.29)+random()*.04, (edgeCenter?.27:section?.38:.34)+random()*.042,
       (edgeCenter?.64:.83)+random()*.10,
     ];
   });
 }
 
-function sceneDropCount() {
+function sceneDropCount(min) {
   const key = 'dots-water-count:' + location.pathname;
   let previous;
   try { previous = Number(sessionStorage.getItem(key)); } catch {}
-  const count = previous===2 ? 3 : previous===3 ? 2 : 2+Number(Math.random()>=.5);
+  const count = previous===min ? min+1 : previous===min+1 ? min : min+Number(Math.random()>=.5);
   try { sessionStorage.setItem(key,String(count)); } catch {}
   return count;
 }
@@ -41,15 +42,16 @@ const palette = {
 
 export function paintPigment(out, w, h, kind = 'page', light = false, t = 0, drops = makeDropLayout(kind)) {
   const tones = palette[kind === 'preview' ? 'preview' : light ? 'light' : 'dark'];
-  const aspect = w / h;
-  const poolsHere = drops.map(([x,y,a,b,level], i) => [
-    x + Math.sin(t * .28 + i * 1.71) * .022,
-    y + Math.cos(t * .25 + i * 1.24) * .027, 1/a, 1/b, level,
-  ]);
+  const aspect=w/h, range=kind==='page'?.043:kind==='section'?.070:.062;
+  const poolsHere=drops.map(([x,y,a,b,level],i)=>{
+    const swell=Math.sin(t*.73+i*2.08)*.11;
+    return [x+Math.sin(t*.62+i*2.12)*range,y+Math.cos(t*.54+i*1.63)*range,
+      1/(a*(1+swell)),1/(b*(1-swell*.63)),level];
+  });
   const u = new Float32Array(w), v = new Float32Array(h);
   for (let x = 0; x < w; x++) u[x] = Math.sin(x / w * (8 + aspect) + t * .37) + .36 * Math.sin(x / w * 26 - t * .29);
   for (let y = 0; y < h; y++) v[y] = Math.sin(y / h * 9.5 - t * .34) + .4 * Math.cos(y / h * 19 + t * .31);
-  const gain = kind === 'board' ? .43 : 1;
+  const gain = kind === 'board' ? .50 : kind === 'section' ? 1.18 : 1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const xx = (x + .5)/w + .036*v[y] + .013*u[x]*v[y];
     const yy = (y + .5)/h + .037*u[x] - .015*u[x]*v[y];
@@ -150,11 +152,13 @@ function startWater() {
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const contrast = matchMedia('(forced-colors: active)');
   const surfaces = [];
-  const pageCount = sceneDropCount();
+  const pageKind=document.body.classList.contains('menu-page')?'page':'section';
+  const min=pageKind==='page'?2:3;
+  const previous=2*min+1-sceneDropCount(min);
   let hover = null, frame = 0, ambient = 0, last = -Infinity;
   const off = () => motion.matches || contrast.matches || root.dataset.motion === 'off';
   const light = () => root.dataset.theme === 'light' || (root.dataset.theme !== 'dark' && !dark.matches);
-  for (const [selector, kind] of [['.ink-backdrop','page'],['.menu-art','preview'],['#viewport','board'],['.board-shell','board']]) {
+  for (const [selector, kind] of [['.ink-backdrop',pageKind],['.menu-art','preview'],['#viewport','board'],['.board-shell','board']]) {
     const host = document.querySelector(selector);
     if (!host) continue;
     const layer = host.querySelector(':scope > .ink-drift');
@@ -162,7 +166,7 @@ function startWater() {
     const context = canvas.getContext('2d', { alpha: true });
     if (!layer || !context) continue;
     layer.append(canvas);
-    const drops = makeDropLayout(kind,Math.random,kind === 'page' ? 5-pageCount : undefined);
+    const drops=makeDropLayout(kind,Math.random,host.classList.contains('ink-backdrop')?previous:undefined);
     layer.dataset.pools = String(drops.length);
     surfaces.push({ host, layer, canvas, context, kind, drops, visible: true, base: null, old: null, wake: null });
   }
@@ -170,7 +174,7 @@ function startWater() {
   const size = (s, force = false) => {
     const { width, height } = s.host.getBoundingClientRect();
     if (width < 2 || height < 2) return;
-    const density = Math.min(.25, (s.kind === 'page' ? 196 : 154) / Math.max(width, height));
+    const density = Math.min(.25, (s.host.classList.contains('ink-backdrop') ? 196 : 154) / Math.max(width, height));
     const w = Math.max(16, Math.round(width*density)), h = Math.max(16, Math.round(height*density));
     if (!force && s.base && s.w === w && s.h === h) return;
     s.w = s.canvas.width = w; s.h = s.canvas.height = h;
@@ -226,7 +230,7 @@ function startWater() {
     if (!off() && !document.hidden) {
       ambient = setInterval(() => {
         for (const s of surfaces) if (s.visible && !s.wake) baseline(s,performance.now());
-      }, 145);
+      }, 64);
     }
   };
   const rects = () => { for (const s of surfaces) s.rect = null; };
@@ -236,7 +240,7 @@ function startWater() {
     let current, rect;
     for (let i=surfaces.length-1;i>=0;i--) {
       const s = surfaces[i];
-      if (!s.base || !s.visible || (s.kind === 'page' && event.target instanceof Element &&
+      if (!s.base || !s.visible || (s.host.classList.contains('ink-backdrop') && event.target instanceof Element &&
           event.target.closest('.entry-card, .masthead, .player-header-tools, .card, .board-card, .box'))) continue;
       const b = s.rect ??= s.host.getBoundingClientRect();
       if (event.clientX>=b.left && event.clientX<b.right && event.clientY>=b.top && event.clientY<b.bottom) {

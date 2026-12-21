@@ -296,11 +296,13 @@ body::after {
 .ambient-games[data-phase="resetting"] .ambient-board { opacity: 0; }
 .ambient-red { color: light-dark(#9e5962, #c57476); }
 .ambient-blue { color: light-dark(#526e9e, #8594bc); }
-.ambient-stones { fill: currentColor; fill-opacity: .69; stroke: currentColor; stroke-width: .8; }
+.ambient-stones { fill: currentColor; fill-opacity: .51; stroke: currentColor; stroke-opacity: .66; stroke-width: 1.05; }
+.ambient-cores { fill: light-dark(#fff9, #ffeed5); fill-opacity: .17; stroke: none; }
 .ambient-links, .ambient-dead, .ambient-pulse {
   fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round;
 }
-.ambient-links { stroke-width: 1.25; opacity: .32; }
+.ambient-links { stroke-width: 1.38; opacity: .40; }
+.ambient-games[data-forming] .ambient-pulse { stroke-width: 2; animation-duration: .84s; }
 .ambient-dead { stroke-width: 1.6; opacity: .68; }
 .ambient-pulse {
   stroke-width: 1.7; transform-box: fill-box; transform-origin: center;
@@ -316,21 +318,3 @@ body::after {
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .ambient-games { display: none; }
 }
-
-
-.ambient-doodle { animation: doodle-out 12.3s linear both; }
-.ambient-doodle-stroke {
-  fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
-  stroke-dasharray: 1; animation: doodle-trace 3.25s ease-in-out both;
-}
-.ambient-doodle:last-child .ambient-doodle-stroke { animation-duration: 3.8s; }
-.ambient-doodle-tip { fill: currentColor; stroke: none; animation: doodle-dot 4s ease both; }
-.ambient-doodle-note {
-  fill: currentColor; font: 600 9px/1 "Consolas", monospace; letter-spacing: .06em;
-  animation: doodle-note 5s ease both;
-}
-.ambient-games[data-paused] .ambient-doodle, .ambient-games[data-paused] .ambient-doodle * { animation-play-state: paused; }
-@keyframes doodle-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes doodle-dot { 0%,100% { opacity: 0; } 12%,85% { opacity: 1; } }
-@keyframes doodle-note { 0%,60% { opacity: 0; } 100% { opacity: .8; } }
-@keyframes doodle-out { 0%,80% { opacity: .91; } 100% { opacity: 0; } }
