@@ -24,13 +24,13 @@ export function makeDropLayout(kind = 'page', random = Math.random, previous) {
   });
 }
 
-function sceneDrops(kind) {
-  const key = 'dots-water-count-' + kind;
+function sceneDropCount() {
+  const key = 'dots-water-count:' + location.pathname;
   let previous;
   try { previous = Number(sessionStorage.getItem(key)); } catch {}
-  const drops = makeDropLayout(kind,Math.random,previous);
-  try { sessionStorage.setItem(key,String(drops.length)); } catch {}
-  return drops;
+  const count = previous === 2 ? 3 : previous === 3 ? 2 : 2 + Number(Math.random() >= .5);
+  try { sessionStorage.setItem(key,String(count)); } catch {}
+  return count;
 }
 const palette = {
   dark: [[221,52,80],[230,82,96],.72],
@@ -117,6 +117,7 @@ function startWater() {
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const contrast = matchMedia('(forced-colors: active)');
   const surfaces = [];
+  const pageCount = sceneDropCount();
   let hover = null, frame = 0, ambient = 0, last = -Infinity;
   const off = () => motion.matches || contrast.matches || root.dataset.motion === 'off';
   const light = () => root.dataset.theme === 'light' || (root.dataset.theme !== 'dark' && !dark.matches);
@@ -128,7 +129,8 @@ function startWater() {
     const context = canvas.getContext('2d', { alpha: true });
     if (!layer || !context) continue;
     layer.append(canvas);
-    const drops = sceneDrops(kind);
+    // Coordinate both surfaces so the combined count also changes: 3, then 5.
+    const drops = makeDropLayout(kind,Math.random,kind === 'page' ? 5-pageCount : 4-pageCount);
     layer.dataset.pools = String(drops.length);
     surfaces.push({ host, layer, canvas, context, kind, drops, visible: true, base: null, old: null, wake: null });
   }

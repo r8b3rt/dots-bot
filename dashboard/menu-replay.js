@@ -149,22 +149,67 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
   };
 }
 
-const art = typeof document === 'undefined' ? null : document.querySelector('.menu-art');
-if (art) startReplay(art);
+let sharedWorker, workerUnavailable = false, channelId = 0;
+const channels = new Map();
 
-// The demo search runs away from the animation's browser thread.
+function connectWorker(receive, failed) {
+  if (workerUnavailable) return null;
+  if (!sharedWorker) {
+    sharedWorker = new Worker(import.meta.url, { type: 'module', name: 'dots-menu-exhibition' });
+    sharedWorker.addEventListener('message', ({ data }) => channels.get(data.channel)?.receive(data));
+    sharedWorker.addEventListener('error', () => {
+      sharedWorker.terminate();
+      sharedWorker = undefined;
+      workerUnavailable = true;
+      for (const listener of channels.values()) listener.failed();
+      channels.clear();
+    });
+  }
+  const channel = ++channelId;
+  channels.set(channel, { receive, failed });
+  return { postMessage: message => sharedWorker.postMessage({ ...message, channel }) };
+}
+
+const slow = { initial: 540, move: 490, capture: 1130, resume: 560, finish: 2300, fade: 280 };
+const quick = { initial: 210, move: 170, capture: 395, resume: 305, finish: 670, fade: 320 };
+
+const art = typeof document === 'undefined' ? null : document.querySelector('.menu-art');
+if (art) {
+  startReplay(art);
+  const background = document.querySelector('.ambient-games');
+  if (background) {
+    for (let i=0;i<2;i++) {
+      const field = document.createElement('div');
+      field.className = 'ambient-round';
+      // Local decorative markup; field geometry, captures and moves use the
+      // very same rules and renderer as the live mini-game.
+      field.innerHTML = '<svg class="art-board" viewBox="0 0 360 360" fill="none" focusable="false">'
+        + '<defs><pattern id="ambient-grid-' + i + '" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40"/></pattern></defs>'
+        + '<rect x="39.5" y="39.5" class="art-border art-board-grid" width="281" height="281" rx="4"/>'
+        + '<rect x="40" y="40" class="art-board-grid" width="280" height="280" fill="url(#ambient-grid-' + i + ')"/>'
+        + '<g class="art-fallback"/><g class="art-demo" display="none"><g class="art-demo-land"/><g class="art-demo-links"/><g class="art-demo-pieces"/><g class="art-demo-pulse"/></g></svg>'
+        + '<span hidden><b class="art-red-score"></b><b class="art-blue-score"></b><span class="art-status"></span></span>';
+      background.append(field);
+      startReplay(field, { ...quick, initial: quick.initial + i*1150 });
+    }
+  }
+}
+
+// One worker serves all demonstrations, with separate board states.
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  let exhibition;
+  const games = new Map();
   self.addEventListener('message', ({ data }) => {
-    if (data.type === 'reset') exhibition = createExhibition({ size: data.size, lastOpening: data.lastOpening });
-    if (data.type === 'step' && exhibition) {
+    const { channel, type } = data;
+    if (type === 'reset') games.set(channel, createExhibition({ size: data.size, lastOpening: data.lastOpening }));
+    const exhibition = games.get(channel);
+    if (type === 'step' && exhibition) {
       const frame = exhibition.step();
-      self.postMessage({ frame, opening: exhibition.opening });
+      self.postMessage({ channel, frame, opening: exhibition.opening });
     }
   });
 }
 
-function startReplay(art) {
+function startReplay(art, timing = slow) {
   const button = art.querySelector('.art-toggle');
   const board = art.querySelector('.art-board');
   const grid = board.querySelectorAll('.art-board-grid');
@@ -183,7 +228,7 @@ function startReplay(art) {
   let game, gameNo = 0, lastOpening, worker, waiting = false;
   let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
-  let delay = 540, due = 0, action = advance;
+  let delay = timing.initial, due = 0, action = advance;
 
   function svg(tag, fields) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -199,19 +244,17 @@ function startReplay(art) {
     const size = exhibitionSize(Math.random, lastOpening);
     if (!worker && asyncAvailable) {
       try {
-        worker = new Worker(import.meta.url, { type: 'module', name: 'dots-menu-exhibition' });
-        worker.addEventListener('message', ({ data }) => {
+        worker = connectWorker(({ frame, opening }) => {
           waiting = false;
-          lastOpening = data.opening;
-          if (data.frame) schedule(0, () => present(data.frame));
-        });
-        worker.addEventListener('error', () => {
-          worker.terminate();
+          lastOpening = opening;
+          if (frame) schedule(0, () => present(frame));
+        }, () => {
           worker = undefined;
           asyncAvailable = waiting = false;
           reset();
-          schedule(460, advance);
+          schedule(timing.resume, advance);
         });
+        if (!worker) asyncAvailable = false;
       } catch { asyncAvailable = false; }
     }
     if (worker) {
@@ -352,17 +395,17 @@ function startReplay(art) {
     showState(captured ? 'Захват +' + captured
       : frame.revived ? 'Ожили +' + frame.revived : 'Ход ' + format(frame.ply), frame.score);
     if (!frame.ended) {
-      schedule(captured || frame.revived ? 1130 : 490, advance);
+      schedule(captured || frame.revived ? timing.capture : timing.move, advance);
     } else {
-      schedule(560, () => {
+      schedule(timing.resume, () => {
         showState(frame.score[1] === frame.score[2] ? 'Ничья'
           : frame.score[1] > frame.score[2] ? 'Победили красные' : 'Победили синие', frame.score);
-        schedule(2300, () => {
+        schedule(timing.finish, () => {
           board.classList.add('art-resetting');
-          schedule(280, () => {
+          schedule(timing.fade, () => {
             reset();
             board.classList.remove('art-resetting');
-            schedule(560, advance);
+            schedule(timing.resume, advance);
           });
         });
       });
@@ -376,16 +419,23 @@ function startReplay(art) {
   }
   function sync() {
     art.dataset.paused = String(paused || !visible || document.hidden);
-    button.textContent = paused ? 'Смотреть' : 'Пауза';
-    button.setAttribute('aria-label', paused ? 'Смотреть мини-партию' : 'Поставить мини-партию на паузу');
+    if (button) {
+      button.textContent = paused ? 'Смотреть' : 'Пауза';
+      button.setAttribute('aria-label', paused ? 'Смотреть демонстрационные партии' : 'Поставить демонстрационные партии на паузу');
+    }
     if (paused || !visible || document.hidden) suspend();
     else if (timer === undefined) arm();
   }
-  button.addEventListener('click', () => {
-    paused = !paused;
+  function setPaused(next) {
+    paused = next;
     if (!paused && !game) reset();
     sync();
+  }
+  button?.addEventListener('click', () => {
+    setPaused(!paused);
+    document.dispatchEvent(new CustomEvent('dots-exhibition-pause', { detail: paused }));
   });
+  if (!button) document.addEventListener('dots-exhibition-pause', event => setPaused(event.detail || reduce.matches));
   document.addEventListener('visibilitychange', sync);
   reduce.addEventListener('change', () => {
     if (reduce.matches) paused = true;
@@ -397,7 +447,7 @@ function startReplay(art) {
       sync();
     }).observe(art);
   }
-  button.hidden = false;
+  if (button) button.hidden = false;
   if (!paused) reset();
   sync();
 }

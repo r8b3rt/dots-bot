@@ -279,3 +279,37 @@ body::after {
   .menu-art { min-height: clamp(248px, 82vw, 345px); }
   .art-board { width: min(86%, 304px); }
 }
+
+
+/* Side exhibitions are behind the opaque menu, not part of its hit area. */
+.ambient-games {
+  pointer-events: none; position: fixed; inset: 0; z-index: -1;
+  overflow: hidden; contain: paint;
+}
+.ambient-round {
+  position: absolute; width: clamp(350px, 42vw, 740px); aspect-ratio: 1;
+  opacity: .76;
+}
+.ambient-round:first-child { left: clamp(-145px, -7vw, -36px); top: 3vh; rotate: -10deg; }
+.ambient-round:last-child { right: clamp(-125px, -5vw, -24px); bottom: -5vh; rotate: 9deg; }
+.ambient-round .art-board {
+  width: 100%; max-width: none; height: auto; position: static; transform: none;
+  transition: opacity .32s ease; mask-image: radial-gradient(ellipse at center, #000 45%, #0009 73%, transparent 92%);
+}
+.ambient-round .art-board.art-resetting { opacity: 0; }
+.ambient-round .art-red { color: light-dark(#a73642, #ff917a); }
+.ambient-round .art-blue { color: light-dark(#255da5, #9fbaff); }
+.ambient-round .art-board pattern path, .ambient-round .art-border { stroke: light-dark(#4e699138, #a4baff35); }
+.ambient-round .art-demo-point .art-stone { stroke: light-dark(#ffefee, #152032); stroke-width: 1.2; }
+.ambient-round .art-stone.is-new { animation-duration: .235s; }
+.ambient-round .art-demo-halo { animation-duration: .48s; }
+.ambient-round .art-demo .is-capture .art-demo-fill { animation-duration: .36s; }
+.ambient-round .art-demo .is-capture .art-demo-outline { animation-duration: .30s; }
+.ambient-round[data-paused="true"] .art-demo * { animation-play-state: paused; }
+@media (max-width: 850px) {
+  .ambient-round:first-child { width: min(112vw, 610px); left: -21vw; top: -18vh; opacity: .60; }
+  .ambient-round:last-child { display: none; }
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .ambient-games { display: none; }
+}
