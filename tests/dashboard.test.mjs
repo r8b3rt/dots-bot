@@ -74,6 +74,10 @@ test('главное меню и режим игрока открываются 
   const flow = await get(port, '/ink-flow.css');
   assert.equal(flow.status, 200);
   assert.match(flow.body, /@keyframes ink-spread/);
+  const pointer = await get(port, '/ink-pointer.js');
+  assert.equal(pointer.status, 200);
+  assert.match(pointer.headers['content-type'], /^text\/javascript/);
+  assert.match(pointer.body, /pointermove/);
   const preference = await get(port, '/theme-preference.js');
   assert.equal(preference.status, 200);
   assert.match(preference.headers['content-type'], /^text\/javascript/);
@@ -96,7 +100,8 @@ test('главное меню и режим игрока открываются 
   assert.equal(player.status, 200);
   assert.equal(player.body, web.replace('<body>', '<body data-hosted-player>')
     .replaceAll('../dashboard/theme-preference.js', '/theme-preference.js')
-    .replaceAll('../dashboard/ink-flow.css', '/ink-flow.css'));
+    .replaceAll('../dashboard/ink-flow.css', '/ink-flow.css')
+    .replaceAll('../dashboard/ink-pointer.js', '/ink-pointer.js'));
   assert.match(player.body, /href="\/">В главное меню/);
   for (const [route, page] of [['/', menu], ['/play', player]]) {
     assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
@@ -125,7 +130,7 @@ test('SERVE_DASHBOARD=0 отключает страницу и статичес�
     else process.env.SERVE_DASHBOARD = previous;
   });
   const port = await start(t);
-  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg', '/menu-replay.js', '/theme-preference.js', '/ink-flow.css']) {
+  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg', '/menu-replay.js', '/theme-preference.js', '/ink-flow.css', '/ink-pointer.js']) {
     assert.equal((await get(port, route)).status, 404, route);
   }
   assert.equal((await get(port, '/v1/health')).status, 200);

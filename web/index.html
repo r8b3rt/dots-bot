@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <script src="../dashboard/theme-preference.js"></script>
   <link rel="stylesheet" href="../dashboard/ink-flow.css">
+  <script defer src="../dashboard/ink-pointer.js"></script>
   <title>Точки</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23191918'/%3E%3Cpath d='M24 8 40 24 24 40 8 24Z' fill='none' stroke='%23ff796c' stroke-width='2'/%3E%3Cg fill='%23ff796c'%3E%3Ccircle cx='24' cy='8' r='4'/%3E%3Ccircle cx='40' cy='24' r='4'/%3E%3Ccircle cx='24' cy='40' r='4'/%3E%3Ccircle cx='8' cy='24' r='4'/%3E%3C/g%3E%3Ccircle cx='24' cy='24' r='7' fill='%2384b6ff'/%3E%3Cpath d='m21 21 6 6m0-6-6 6' stroke='%23191918' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <style>
@@ -157,15 +158,9 @@
     /* Standalone play uses the same artwork via its local relative path. */
     :root {
       --field-dot: light-dark(#72698266, #a5a9c350);
-      --field-blue: light-dark(#97b9e35c, #3e619b55);
-      --field-red: light-dark(#ef908960, #9a344c65);
       --surface: light-dark(#fafbffed, #172232f2);
       --radius: 16px;
-      background:
-        radial-gradient(ellipse at 97% 12%, var(--field-red), transparent 62%),
-        radial-gradient(ellipse at 5% 71%, var(--field-red), transparent 49%),
-        radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
-      background-attachment: fixed;
+      background: var(--paper);
     }
     body { background: none; isolation: isolate; }
     body::after {
@@ -269,7 +264,6 @@
       @media (prefers-reduced-motion: reduce) { #charts::details-content { transition: none; } }
     }
     @media (max-width: 830px) {
-      :root { background-attachment: scroll; }
       .layout { grid-template-columns: minmax(0, 1fr); }
     }
     @media (max-width: 975px) {

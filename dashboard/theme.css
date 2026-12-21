@@ -99,19 +99,12 @@ body {
   isolation: isolate;
   --field-size: 22px;
   --field-dot: light-dark(#72698266, #a5a9c350);
-  --field-blue: light-dark(#97b9e35c, #3e619b55);
-  --field-red: light-dark(#ef908977, #a83b456b);
-  background:
-    radial-gradient(ellipse at 97% 12%, var(--field-red), transparent 62%),
-    radial-gradient(ellipse at 5% 71%, var(--field-red), transparent 49%),
-    radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
-  background-attachment: fixed;
+  background: var(--paper);
 }
 body::after {
   content: ""; position: fixed; pointer-events: none; inset: 0; z-index: -1;
   background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / var(--field-size) var(--field-size);
 }
-.menu-page { --field-red: light-dark(#f08f8790, #b4414c98); --field-blue: light-dark(#8eb4e677, #42609980); }
 .menu-shell {
   width: min(100%, 58rem);
   display: grid;
@@ -119,9 +112,9 @@ body::after {
   padding: 0;
   isolation: isolate;
   border-radius: 24px;
-  border-color: light-dark(#a6a6ba, #566078);
+  border-color: light-dark(#a6a6ba, #556176);
   background:
-    linear-gradient(119deg, light-dark(#f7f9ff, #19263acc), light-dark(#fbefed, #351e2bcc)),
+    linear-gradient(119deg, light-dark(#f7f9ff, #19263a), light-dark(#f9f5ff, #221e32)),
     var(--panel);
   box-shadow: 0 30px 85px light-dark(#53324231, #05070db0);
 }
@@ -185,12 +178,11 @@ body::after {
 @keyframes menu-reveal { from { opacity: 0; transform: translateY(-4px); } }
 .menu-art {
   position: relative; display: grid; place-items: center; min-height: 100%; padding: 26px;
-  isolation: isolate; overflow: hidden; border-inline-start: 1px solid #efa69d47;
+  isolation: isolate; overflow: hidden; border-inline-start: 1px solid #bbb7e34a;
   border-radius: 0 23px 23px 0; color: #f7d8d1;
   background:
     radial-gradient(circle, #ffddd25c 1px, transparent 1.4px) center / 20px 20px,
-    radial-gradient(ellipse at 75% 30%, #a44147bd, transparent 72%),
-    linear-gradient(154deg, #302333 0%, #622d3d 56%, #271e33 100%);
+    linear-gradient(154deg, #222b40 0%, #26243a 60%, #1b2134 100%);
 }
 .art-caption, .art-index { position: absolute; margin: 0; z-index: 1; }
 .art-caption { top: 24px; left: 26px; }
