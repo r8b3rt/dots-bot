@@ -1,30 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" preserveAspectRatio="none">
   <defs>
-    <radialGradient id="warm" cx="64%" cy="35%" r="77%">
-      <stop stop-color="#f25d55" stop-opacity=".48"/>
-      <stop offset=".54" stop-color="#ce454f" stop-opacity=".32"/>
-      <stop offset="1" stop-color="#a4345b" stop-opacity=".09"/>
+    <radialGradient id="warm">
+      <stop stop-color="#f36962" stop-opacity=".52"/>
+      <stop offset=".31" stop-color="#df4c56" stop-opacity=".44"/>
+      <stop offset=".64" stop-color="#bc3d50" stop-opacity=".24"/>
+      <stop offset=".84" stop-color="#a53355" stop-opacity=".075"/>
+      <stop offset="1" stop-color="#983454" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="ember" cx="35%" cy="48%" r="68%">
-      <stop stop-color="#ed674b" stop-opacity=".39"/>
-      <stop offset=".72" stop-color="#bd3853" stop-opacity=".22"/>
-      <stop offset="1" stop-color="#982d59" stop-opacity=".08"/>
+    <radialGradient id="ember">
+      <stop stop-color="#ef6955" stop-opacity=".45"/>
+      <stop offset=".43" stop-color="#d94e54" stop-opacity=".34"/>
+      <stop offset=".75" stop-color="#ad3a53" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#963852" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="coast" x2="95%" y2="100%">
-      <stop stop-color="#ffc0a5" stop-opacity=".09"/>
-      <stop offset=".54" stop-color="#ff8676" stop-opacity=".28"/>
-      <stop offset="1" stop-color="#df6480" stop-opacity=".13"/>
-    </linearGradient>
   </defs>
-  <g stroke="url(#coast)" stroke-width="1.25" stroke-linejoin="round">
-    <path fill="url(#warm)" d="M985-82C1080-3 1005 53 1105 105c91 48 164 5 216 27 66 27 39 85 109 111 51 18 105-5 190 44l62 231c-100 31-168 71-226 38-41-22-47-57-92-51-90 12-155 15-195-28-37-40 1-90-40-117-61-40-136-2-194-32-53-27-33-82-78-114-34-24-95-15-113-56-24-56 59-81 49-129z"/>
-    <path fill="url(#ember)" d="M-98 478c90-48 109-65 175-40 56 21 86 5 131-36 35-33 92-46 134-15 37 28 10 54 62 77 40 18 100 8 126 43 23 32-27 56-13 95 15 43 111 28 115 83 4 45-59 83-116 76-61-7-65 46-116 66-59 22-115-14-142 24-37 52-103 43-153 14-50-29-102-11-203 34z"/>
-    <path fill="url(#warm)" d="M913 1057c-13-57 43-119 116-132 66-12 30-74 74-105 49-35 115-8 157-42 38-31 31-68 75-87 45-19 78 15 118-2 42-18 43-80 109-107 43-18 84-10 123 12v475z"/>
-    <path fill="url(#ember)" d="M498 158c18-29 54-45 89-30 27 12 30 39 54 51 15 8 57 4 53 26-4 30-64 34-103 23-25-7-33 16-65 5-30-10-44-51-28-75zM736 663c-2-25 34-39 72-31 37 8 31 39 59 50 22 9 49 9 57 30 13 32-38 48-86 23-40-22-48-2-77-20-16-10-24-29-25-52z"/>
+  <g fill="url(#warm)">
+    <ellipse cx="1450" cy="210" rx="620" ry="415" transform="rotate(19 1450 210)"/>
+    <ellipse cx="1240" cy="78" rx="405" ry="230" transform="rotate(-17 1240 78)" opacity=".68"/>
+    <ellipse cx="1460" cy="1010" rx="650" ry="350" transform="rotate(-29 1460 1010)" opacity=".92"/>
   </g>
-  <g fill="none" stroke="#fd9c88" stroke-opacity=".16" stroke-width="1.1">
-    <path d="M939-36c94 72 8 130 106 174 75 34 174 4 224 31 54 30 35 82 110 112 57 23 130-4 209 39M892-15c77 55 18 139 105 177 66 29 167 15 232 40 47 18 49 76 115 112 50 28 155 2 212 43M805 128c29 29 74 28 116 53 49 29 35 64 101 81 52 13 111-4 160 19 67 31 24 106 113 128 30 7 92 0 133 20"/>
-    <path d="M-14 484c109-23 134 34 215-24 67-48 86-47 117-30 32 19 24 52 65 64 45 14 92 9 101 34 10 30-29 54-7 82 41 52 105 35 104 70-2 29-34 51-85 46-102-11-57 74-174 65-48-4-78 3-99 31-25 34-66 26-109 8-47-21-83-19-144 8M9 538c69-17 112 27 172-10 43-26 77-41 103-29 45 22 48 57 117 62"/>
-    <path d="M1036 1022c44-40 107-38 133-74 24-33-3-69 41-89 44-21 99-12 136-47 35-33 79-39 127-44 55-5 67-49 126-75M1121 1022c29-25 78-36 103-69 21-27 19-53 53-61 99-21 108-65 154-78 46-13 106 1 173-68"/>
+  <g fill="url(#ember)">
+    <ellipse cx="145" cy="677" rx="610" ry="358" transform="rotate(25 145 677)"/>
+    <ellipse cx="19" cy="593" rx="420" ry="230" transform="rotate(-24 19 593)" opacity=".66"/>
+    <ellipse cx="765" cy="120" rx="294" ry="150" transform="rotate(17 765 120)" opacity=".43"/>
   </g>
 </svg>
