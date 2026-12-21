@@ -176,7 +176,7 @@
       justify-self: center; gap: 0; min-width: 0; border-radius: 9px;
       background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
     }
-    .player-header :is(.section-jumps a, .player-header-tools > :not(.theme-switch)) {
+    .player-header :is(.section-jumps a, .player-header-tools > :not(.menu-preferences)) {
       height: var(--header-control); font-size: .86rem; line-height: 1.2;
     }
     .section-jumps a {
@@ -187,7 +187,9 @@
     .section-jumps a:is(:hover, :focus-visible) { color: var(--focus); background: var(--paper); }
     .player-header-tools { align-items: stretch; }
     .player-header-tools > * { white-space: nowrap; }
-    .player-header-tools .theme-switch { align-self: center; }
+    .player-header-tools .menu-preferences { align-self: center; }
+    .player-header-tools .theme-switch span { height: calc(var(--header-control) - 6px); }
+    .player-header-tools .motion-switch { width: var(--header-control); height: var(--header-control); }
     :is(#play-board, #play-settings, #play-journal, #play-replay):target {
       border-color: color-mix(in srgb, var(--red) 55%, var(--line));
     }
@@ -285,13 +287,11 @@
       .player-header { grid-template-columns: minmax(0, 1fr); gap: 12px; }
       .player-header .section-jumps { position: fixed; z-index: 4; bottom: calc(7px + env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); width: auto; justify-self: stretch; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); padding: 3px; }
       .section-jumps a { font-size: .875rem; }
-      .player-header-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-      .player-header-tools :is(button, a) { white-space: normal; }
-      .player-header-tools .theme-switch { grid-column: span 2; justify-self: end; }
-      .player-header-tools #motion { grid-column: 1 / 4; }
-      .player-header-tools .menu-link { grid-column: span 2; }
-      .player-header-tools #keys { grid-column: 4; }
-      body:not([data-hosted-player]) .player-header .theme-switch { grid-column: 1 / -1; justify-self: start; }
+      .player-header-tools { grid-template-columns: minmax(0, 1fr) 44px; gap: 6px; }
+      .player-header-tools .menu-link { grid-column: 1; grid-row: 1; justify-self: start; }
+      .player-header-tools #keys { grid-column: 2; grid-row: 1; }
+      .player-header-tools .menu-preferences { grid-column: 1 / -1; grid-row: 2; --header-control: 50px; }
+      body:not([data-hosted-player]) .player-header .menu-preferences { grid-row: 1; grid-column: 1; }
       .layout > .stack, .layout > aside > * { animation: none; }
       .board-card .heading { padding: 8px 10px; align-items: flex-start; }
       .side-score { min-height: 53px; }
@@ -332,7 +332,8 @@
     </nav>
     <nav class="player-header-tools" aria-label="Главное меню и настройки отображения">
       <a class="menu-link" href="/">В главное меню</a>
-      <div class="theme-switch" role="group" aria-label="Цветовая тема">
+      <div class="menu-preferences">
+        <div class="theme-switch" role="group" aria-label="Цветовая тема">
           <label title="Как в системе">
             <input type="radio" name="menu-theme" data-dots-theme value="auto" aria-label="Авто" checked>
             <span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 21h6m-3-4v4"/></svg></span>
@@ -345,7 +346,11 @@
             <input type="radio" name="menu-theme" data-dots-theme value="dark" aria-label="Тёмная">
             <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8a8.6 8.6 0 1 0 11.3 11.3Z"/></svg></span>
           </label>
-        </div>
+</div>
+        <button class="motion-switch" type="button" data-dots-motion aria-label="Анимации" aria-pressed="true" title="Анимации включены">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12h4l2.4-5.8 4 11.6 2.5-5.8h6.1"/><path class="motion-slash" d="m4 20 16-16"/></svg>
+        </button>
+      </div>
       <button id="keys" type="button" aria-label="Горячие клавиши">?</button>
     </nav>
   </header>
@@ -648,7 +653,7 @@
   let cell = 20;
   let pan = [0, 0], fitted = true, frameRequest = 0;
   let territoryOn = true, threatsOn = false;
-  const motionOn = () => document.documentElement.dataset.motion !== "off";
+  const motionOn = () => document.documentElement?.dataset.motion !== "off";
   let masks, threats, resultDismissed = false;
 
   function newId() {

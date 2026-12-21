@@ -12,7 +12,10 @@ function page(storage, unavailable = false) {
   const radios = ['auto', 'light', 'dark'].map(value => ({ value, type: 'radio', matches: () => true }));
   const motionButton = { attributes: {}, setAttribute(name,value) { this.attributes[name]=value; } };
   let changes = 0, motionChanges=0;
-  const on = (name, callback) => { events[name] = callback; };
+  const on = (name, callback) => {
+    const prior=events[name];
+    events[name]=(...args)=>{prior?.(...args);callback(...args);};
+  };
   const storageApi = {
     getItem(key) { if (unavailable) throw Error('blocked'); return storage.get(key); },
     setItem(key, value) { if (unavailable) throw Error('blocked'); storage.set(key, value); },

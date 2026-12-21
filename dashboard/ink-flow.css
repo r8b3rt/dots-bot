@@ -80,6 +80,17 @@
 }
 
 
+:root { background-color: var(--paper); }
+:root[data-dots-intro] .menu-shell { animation: dots-menu-appear .56s cubic-bezier(.21,.72,.24,1) both; }
+:root[data-dots-intro] .menu-content > :is(.menu-mast,.menu-intro,.menu-roles,.menu-resources) { animation: dots-copy-appear .42s ease-out both; }
+:root[data-dots-intro] .menu-intro { animation-delay: 50ms; }
+:root[data-dots-intro] .menu-roles { animation-delay: 85ms; }
+:root[data-dots-intro] .menu-resources { animation-delay: 120ms; }
+:root[data-dots-intro] .menu-art { animation: dots-art-appear .49s ease-out 90ms both; }
+@keyframes dots-menu-appear { from { opacity: .14; transform: translateY(13px) scale(.981); } to { opacity: 1; transform: none; } }
+@keyframes dots-copy-appear { from { opacity: .24; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes dots-art-appear { from { opacity: .24; } to { opacity: 1; } }
+
 /* One composited fade is cheaper than resizing separate views of the card,
    header and board. Component-level entrances still work away from navigation. */
 @view-transition { navigation: auto; }
@@ -93,7 +104,7 @@
 ::view-transition-old(dots-auth-card) { animation: dots-auth-exit .2s ease-out both; }
 @keyframes dots-auth-exit { to { opacity: 0; transform: scale(1.035); } }
 @supports selector(:active-view-transition) {
-  html :is(.entry-card, .layout > .stack, .layout > aside > *, .masthead + main, .login-card form:not([hidden])) { animation: none !important; }
+  html:not([data-dots-intro]) :is(.entry-card, .layout > .stack, .layout > aside > *, .masthead + main, .login-card form:not([hidden])) { animation: none !important; }
 }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 :root[data-motion="off"]::view-transition-group(*),

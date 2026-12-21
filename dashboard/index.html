@@ -220,7 +220,8 @@
       </div>
       <div class="tools">
         <div class="meta"><span id="health" data-state="pending">Проверяем связь</span><span id="version"></span><span id="uptime"></span></div>
-        <div class="theme-switch" role="group" aria-label="Цветовая тема">
+        <div class="menu-preferences">
+          <div class="theme-switch" role="group" aria-label="Цветовая тема">
           <label title="Как в системе">
             <input type="radio" name="menu-theme" data-dots-theme value="auto" aria-label="Авто" checked>
             <span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 21h6m-3-4v4"/></svg></span>
@@ -233,6 +234,10 @@
             <input type="radio" name="menu-theme" data-dots-theme value="dark" aria-label="Тёмная">
             <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8a8.6 8.6 0 1 0 11.3 11.3Z"/></svg></span>
           </label>
+</div>
+          <button class="motion-switch" type="button" data-dots-motion aria-label="Анимации" aria-pressed="true" title="Анимации включены">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12h4l2.4-5.8 4 11.6 2.5-5.8h6.1"/><path class="motion-slash" d="m4 20 16-16"/></svg>
+          </button>
         </div>
         <a class="menu-link" href="/">В главное меню</a>
         <button id="refresh" type="button" class="primary" hidden>Обновить</button>
