@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { paintPigment, ripplePatch } from '../dashboard/ink-pointer.js';
+import { makeDropLayout, paintPigment, ripplePatch } from '../dashboard/ink-pointer.js';
 
 const w = 160, h = 100;
 const get = (a, x, y) => Array.from(a.slice((y * w + x) * 4, (y * w + x) * 4 + 4));
@@ -8,8 +8,8 @@ const get = (a, x, y) => Array.from(a.slice((y * w + x) * 4, (y * w + x) * 4 + 4
 test('local refraction does not move the rest of the pigment', () => {
   const base = new Uint8ClampedArray(w*h*4);
   const output = base.slice();
-  paintPigment(base,w,h,'page',false,2);
-  ripplePatch(base,output,w,h,119,27,19,1.2,2.1,{ left: 0, top: 0, width: w, height: h });
+  paintPigment(base,w,h,'page',false,2,makeDropLayout('page',()=>.5));
+  ripplePatch(base,output,w,h,119,27,19,1.2,2.1,{ left: 0, top: 0, width: w, height: h }, .9,.1);
   let changed = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const a = get(base,x,y), b = get(output,x,y);
@@ -19,11 +19,36 @@ test('local refraction does not move the rest of the pigment', () => {
   assert.ok(changed > 100, 'the colour itself deforms near the pointer');
 });
 
-test('the idle desktop map has several visible warm regions', () => {
-  const base = new Uint8ClampedArray(w*h*4);
-  paintPigment(base,w,h,'page',false,0);
-  for (const [x,y] of [[20,27],[127,24],[46,82],[149,75]]) {
-    const [red,green,blue,alpha] = get(base,x,y);
-    assert.ok(alpha > 75 && red > green && red > blue, JSON.stringify({x,y,red,green,blue,alpha}));
+test('each new scene uses a different drop count and keeps the larger drops', () => {
+  for (const [kind, min] of [['page',2],['preview',1],['board',1]]) {
+    let count;
+    for (const r of [.01,.88,.36,.95,.1,.79]) {
+      const drops = makeDropLayout(kind,()=>r,count);
+      assert.notEqual(drops.length,count);
+      assert.ok(drops.length >= min && drops.length <= min+1);
+      assert.ok(drops.every(([, , a, b]) => a >= .35 && b >= .35));
+      count = drops.length;
+    }
   }
+  const base = new Uint8ClampedArray(w*h*4);
+  const drops = makeDropLayout('page',()=>.5);
+  paintPigment(base,w,h,'page',false,0,drops);
+  for (const [x,y] of drops) {
+    const [red,green,blue,alpha] = get(base,Math.floor(w*x),Math.floor(h*y));
+    assert.ok(alpha > 75 && red > green && red > blue);
+  }
+});
+
+test('an opposite swipe pulls from the opposite side of the original drop', () => {
+  const base = new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4;
+    base.set([x, y, 0, 240],i);
+  }
+  const output = new Uint8ClampedArray(4);
+  const center = { left: 80, top: 50, width: 1, height: 1 };
+  ripplePatch(base,output,w,h,80,50,24,1,0,center,1,0);
+  assert.ok(output[0] < 70);
+  ripplePatch(base,output,w,h,80,50,24,1,0,center,-1,0);
+  assert.ok(output[0] > 90);
 });
