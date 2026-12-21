@@ -1,79 +1,44 @@
 // Low-resolution pigment map, smoothly enlarged by the browser. Pointer motion
 // refracts a small rectangle of the existing map; it never translates a layer.
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
-// Use separate edge pockets rather than increasing one broad red wash.
-const anchors = [[.13,.19],[.87,.19],[.13,.81],[.87,.81],[.50,.065],[.50,.935],[.035,.49],[.965,.51]];
-const fivePools = [[0,1,2,3,4],[0,1,2,3,5],[0,1,2,3,6],[0,1,2,3,7]];
-const sixPools = [[0,1,2,3,4,5],[0,1,2,3,6,7]];
-const backdropMin = 5;
-
-export function makeDropLayout(kind = 'page',random = Math.random,previous) {
-  if (kind !== 'page' && kind !== 'section') {
-    const flip=random()>=.5;
-    return [[.22,flip?.73:.28],[.78,flip?.27:.72]].map(([x,y])=>[
-      x+(random()-.5)*.045,y+(random()-.5)*.064,
-      .31+random()*.045,.34+random()*.052,.88+random()*.11,
-    ]);
-  }
-  const section=kind==='section';
-  const count=previous===backdropMin ? backdropMin+1 : previous===backdropMin+1 ? backdropMin : backdropMin+Number(random()>=.5);
-  const variants=count===backdropMin ? fivePools : sixPools;
-  return variants[Math.floor(random()*variants.length)].map(i=>{
-    const [x,y]=anchors[i], edgeCenter=i>=4;
-    return [
-      x+(random()-.5)*.035,y+(random()-.5)*.038,
-      (edgeCenter?.205:section?.33:.30)+random()*.043,
-      (edgeCenter?.25:section?.365:.35)+random()*.041,
-      (edgeCenter?.81:.91)+random()*.087,
-    ];
-  });
-}
-
-function sceneDropCount(min) {
-  const key = 'dots-water-count:' + location.pathname;
-  let previous;
-  try { previous = Number(sessionStorage.getItem(key)); } catch {}
-  const count = previous===min ? min+1 : previous===min+1 ? min : min+Number(Math.random()>=.5);
-  try { sessionStorage.setItem(key,String(count)); } catch {}
-  return count;
-}
-const palette = {
-  dark: [[216,43,73],[228,67,86],.66],
-  light: [[187,47,83],[227,80,103],.45],
-  preview: [[226,63,94],[241,94,105],.66],
+// Color comes in two continuous bands along opposite edges. Curved falloff
+// changes with time without creating closed, high-contrast color islands.
+const palettes = {
+  dark: [[151,56,99],[193,92,122],[52,88,157],[91,117,185]],
+  light: [[145,80,120],[172,106,140],[77,113,179],[110,142,201]],
+  preview: [[160,67,113],[194,100,147],[59,95,169],[91,125,193]],
+};
+const smooth=(a,b,n)=> {
+  const x=clamp((n-a)/(b-a),0,1);
+  return x*x*(3-2*x);
 };
 
-export function paintPigment(out, w, h, kind = 'page', light = false, t = 0, drops = makeDropLayout(kind)) {
-  const tones = palette[kind === 'preview' ? 'preview' : light ? 'light' : 'dark'];
-  const aspect=w/h, range=kind==='page'?.043:kind==='section'?.070:.062;
-  const poolsHere=drops.map(([x,y,a,b,level],i)=>{
-    const swell=Math.sin(t*.73+i*2.08)*.11;
-    return [x+Math.sin(t*.62+i*2.12)*range,y+Math.cos(t*.54+i*1.63)*range,
-      1/(a*(1+swell)),1/(b*(1-swell*.63)),level];
-  });
-  const u = new Float32Array(w), v = new Float32Array(h);
-  for (let x = 0; x < w; x++) u[x] = Math.sin(x / w * (8 + aspect) + t * .37) + .36 * Math.sin(x / w * 26 - t * .29);
-  for (let y = 0; y < h; y++) v[y] = Math.sin(y / h * 9.5 - t * .34) + .4 * Math.cos(y / h * 19 + t * .31);
-  const gain = kind === 'board' ? .64 : kind === 'section' ? 1.16 : 1;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const xx = (x + .5)/w + .036*v[y] + .013*u[x]*v[y];
-    const yy = (y + .5)/h + .037*u[x] - .015*u[x]*v[y];
-    let hot = 0, warm = 0;
-    for (let k = 0; k < poolsHere.length; k++) {
-      const [cx,cy,rx,ry,level] = poolsHere[k];
-      const a = (xx-cx)*rx, b = (yy-cy)*ry;
-      const weight = Math.max(0, 1 - a*a - b*b);
-      const shade = weight*weight*level;
-      if (k % 2) warm = Math.max(warm, shade);
-      else hot = Math.max(hot, shade);
+export function paintPigment(out, w, h, kind = 'page', light = false, t = 0) {
+  const p=palettes[kind==='preview'?'preview':light?'light':'dark'];
+  const gain=kind==='board'?.57:kind==='section'?1.09:1;
+  const opacity=light&&kind!=='preview'?.33:.56;
+  for(let y=0;y<h;y++){
+    const ny=(y+.5)/h;
+    const warmAngle=ny*.15-.075+Math.sin(ny*4.6-t*.47)*.053+Math.cos(ny*9.2+t*.31)*.016;
+    const coolAngle=ny*.15-.075+Math.sin(ny*5.2+t*.38+1.6)*.060;
+    const warmStrength=.78+.15*Math.cos(ny*4.15-t*.37);
+    const coolStrength=.80+.13*Math.cos(ny*3.65+t*.29+1);
+    for(let x=0;x<w;x++){
+      const nx=(x+.5)/w;
+      const warm=smooth(.52,1.04,nx+warmAngle)*warmStrength;
+      const cool=smooth(.52,1.04,1-nx+coolAngle)*coolStrength;
+      // The soft inner fold is part of each band and never a separate blob.
+      const warmFold=smooth(.18,.73,warm)*(.47+.25*Math.sin(ny*5+t*.30));
+      const coolFold=smooth(.14,.66,cool)*(.54+.24*Math.cos(ny*4.7-t*.27));
+      const weight=Math.max(.001,warm+cool);
+      const idx=(y*w+x)*4;
+      for(let j=0;j<3;j++){
+        const wv=p[0][j]+(p[1][j]-p[0][j])*warmFold;
+        const cv=p[2][j]+(p[3][j]-p[2][j])*coolFold;
+        out[idx+j]=(wv*warm+cv*cool)/weight;
+      }
+      out[idx+3]=255*Math.max(warm,cool)*opacity*gain;
     }
-    const sum = Math.max(.001, hot + warm);
-    const i = (y*w+x)*4;
-    for (let channel = 0; channel < 3; channel++) {
-      out[i+channel] = (tones[0][channel]*hot + tones[1][channel]*warm) / sum;
-    }
-    // Pigment mixtures do not grow brighter just because two soft edges meet.
-    out[i+3] = 255 * Math.max(hot, warm) * tones[2] * gain;
   }
 }
 
@@ -215,7 +180,6 @@ function startWater() {
   const contrast = matchMedia('(forced-colors: active)');
   const surfaces = [];
   const pageKind=document.body.classList.contains('menu-page')?'page':'section';
-  const previous=2*backdropMin+1-sceneDropCount(backdropMin);
   let hover = null, frame = 0, ambient = 0, last = -Infinity;
   const off = () => motion.matches || contrast.matches || root.dataset.motion === 'off';
   const light = () => root.dataset.theme === 'light' || (root.dataset.theme !== 'dark' && !dark.matches);
@@ -227,9 +191,8 @@ function startWater() {
     const context = canvas.getContext('2d', { alpha: true });
     if (!layer || !context) continue;
     layer.append(canvas);
-    const drops=makeDropLayout(kind,Math.random,host.classList.contains('ink-backdrop')?previous:undefined);
-    layer.dataset.pools = String(drops.length);
-    surfaces.push({ host, layer, canvas, context, kind, drops, visible: true, base: null, old: null, wake: null });
+    layer.dataset.lightBands = '2';
+    surfaces.push({ host, layer, canvas, context, kind, visible: true, base: null, old: null, wake: null });
   }
   if (!surfaces.length) return;
   const size = (s, force = false) => {
@@ -247,7 +210,7 @@ function startWater() {
   };
   function baseline(s, now) {
     if (!s.base) return;
-    paintPigment(s.base.data, s.w, s.h, s.kind, light(), off() ? 0 : now/1000,s.drops);
+    paintPigment(s.base.data, s.w, s.h, s.kind, light(), off() ? 0 : now/1000);
     s.context.putImageData(s.base,0,0);
     s.old = null;
   }

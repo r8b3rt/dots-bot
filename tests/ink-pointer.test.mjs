@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeDropLayout, paintPigment, ripplePatch, wakeField, paintWakePatch } from '../dashboard/ink-pointer.js';
+import { paintPigment, ripplePatch, wakeField, paintWakePatch } from '../dashboard/ink-pointer.js';
 
 const w = 160, h = 100;
 const get = (a, x, y) => Array.from(a.slice((y * w + x) * 4, (y * w + x) * 4 + 4));
@@ -8,7 +8,7 @@ const get = (a, x, y) => Array.from(a.slice((y * w + x) * 4, (y * w + x) * 4 + 4
 test('local refraction does not move the rest of the pigment', () => {
   const base = new Uint8ClampedArray(w*h*4);
   const output = base.slice();
-  paintPigment(base,w,h,'page',false,2,makeDropLayout('page',()=>.7,3));
+  paintPigment(base,w,h,'page',false,2);
   ripplePatch(base,output,w,h,119,27,19,1.2,2.1,{ left: 0, top: 0, width: w, height: h }, .9,.1);
   let changed = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -19,27 +19,20 @@ test('local refraction does not move the rest of the pigment', () => {
   assert.ok(changed > 100, 'the colour itself deforms near the pointer');
 });
 
-test('five or six edge pools stay separated and leave the middle clear', () => {
-  let count;
-  for (const r of [.01,.88,.36,.95,.1,.79]) {
-    const drops = makeDropLayout('page',()=>r,count);
-    assert.notEqual(drops.length,count);
-    assert.ok(drops.length===5||drops.length===6);
-    assert.ok(drops.some(([x])=>x<.2) && drops.some(([x])=>x>.8));
-    assert.ok(drops.some(([,y])=>y<.25) && drops.some(([,y])=>y>.75));
-    for (const a of drops) for (const b of drops) {
-      if (a!==b) assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])>.27);
+test('colored bands are attached to opposite edges and the center stays quiet', () => {
+  const base=new Uint8ClampedArray(w*h*4);
+  for(const kind of ['page','section','preview','board'])for(const light of [false,true])for(const t of [0,2,7,12]){
+    paintPigment(base,w,h,kind,light,t);
+    for(const y of [8,36,64,90]){
+      const blue=get(base,2,y), purple=get(base,w-3,y);
+      assert.ok(blue[2]>blue[0]&&blue[3]>15, 'blue light runs along the left edge');
+      assert.ok(purple[0]>purple[2]&&purple[3]>15, 'wine light runs along the right edge');
+      for(const x of [72,80,87])assert.ok(get(base,x,y)[3]<25,'the middle has no red hotspot');
+      // Both sides brighten toward an actual edge, not to an isolated blob.
+      for(let x=79;x>1;x--)assert.ok(get(base,x-1,y)[3]+1>=get(base,x,y)[3]||x>65);
+      for(let x=80;x<w-1;x++)assert.ok(get(base,x+1,y)[3]+1>=get(base,x,y)[3]||x<95);
     }
-    const base = new Uint8ClampedArray(w*h*4);
-    for (const t of [0,4,9,14]) {
-      paintPigment(base,w,h,'page',false,t,drops);
-      for (const [x,y] of [[.46,.47],[.50,.50],[.54,.53]]) {
-        assert.ok(get(base,Math.floor(w*x),Math.floor(h*y))[3]<9);
-      }
-    }
-    count=drops.length;
   }
-  for (const kind of ['preview','board']) assert.equal(makeDropLayout(kind,()=>.5).length,2);
 });
 
 test('an opposite swipe pulls from the opposite side of the original drop', () => {
@@ -66,15 +59,13 @@ test('a contact first expands the pigment, then pulls it back and settles', () =
   assert.equal(paint(1),91);
 });
 
-test('role pages have more pigment, and the pools change shape as they drift', () => {
-  const section=makeDropLayout('section',()=>.5,5);
-  assert.equal(section.length,6);
+test('the role-page light continues to drift', () => {
   const a=new Uint8ClampedArray(w*h*4), b=a.slice();
-  paintPigment(a,w,h,'section',false,1,section);
-  paintPigment(b,w,h,'section',false,2.1,section);
+  paintPigment(a,w,h,'section',false,1);
+  paintPigment(b,w,h,'section',false,2.1);
   let moved=0;
   for(let i=3;i<a.length;i+=4) if(Math.abs(a[i]-b[i])>6)moved++;
-  assert.ok(moved>700);
+  assert.ok(moved>300);
 });
 
 test('a water wake travels outward, survives the next stroke, and settles', () => {

@@ -2,29 +2,13 @@
 .ink-backdrop {
   position: fixed; inset: 0; z-index: -2; overflow: hidden;
   pointer-events: none; isolation: isolate;
-  --ink-core: light-dark(#cf4b6680, #c5445d8a);
-  --ink-edge: light-dark(#e8907a40, #96334b51);
-  --ink-wake: light-dark(#d25b6d51, #a63b5748);
-  --ink-cool: light-dark(#7597ce58, #3e60966b);
-  --ink-center: 70% 33%;
-  --ink-distant: 28% 69%;
+  --aurora-blue: light-dark(#7d99cc43, #3c65a278);
+  --aurora-wine: light-dark(#bb83ac48, #8b467660);
 }
 .menu-art, #viewport, .board-shell:has(canvas:not([hidden])) {
   position: relative; isolation: isolate; overflow: hidden;
-  --ink-center: 53% 64%;
-  --ink-distant: 36% 24%;
-}
-.menu-art {
-  --ink-core: #e85a6b88;
-  --ink-edge: #b535663e;
-  --ink-wake: transparent;
-  --ink-cool: #647ab83d;
-}
-:where(#viewport, .board-shell) {
-  --ink-core: light-dark(#df66772d, #b048602a);
-  --ink-edge: light-dark(#dd74631a, #9d37541b);
-  --ink-wake: transparent;
-  --ink-cool: light-dark(#577db822, #5769b428);
+  --aurora-blue: light-dark(#7098d137, #4776be63);
+  --aurora-wine: light-dark(#b96d9d35, #9b43756b);
 }
 
 :root {
@@ -36,13 +20,7 @@
 .ink-drift { position: absolute; z-index: -1; pointer-events: none; inset: 0; contain: paint; }
 .ink-drift canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
 .ink-drift:not([data-rendered]) {
-  background: radial-gradient(ellipse 32% 38% at 73% 58%, var(--ink-core), transparent);
-}
-.ink-backdrop > .ink-drift:not([data-rendered]) {
-  background: radial-gradient(ellipse 31% 37% at 10% 18%, var(--ink-core), transparent),
-    radial-gradient(ellipse 26% 25% at 90% 14%, var(--ink-wake), transparent),
-    radial-gradient(ellipse 26% 25% at 12% 83%, var(--ink-wake), transparent),
-    radial-gradient(ellipse 31% 37% at 90% 82%, var(--ink-core), transparent);
+  background: linear-gradient(108deg,var(--aurora-blue),transparent 42% 60%,var(--aurora-wine));
 }
 .board-shell:has(#board[hidden]) > .ink-drift { display: none; }
 
@@ -112,8 +90,8 @@ html:active-view-transition :is(.entry-card, .layout > .stack, .layout > aside >
 
 .ink-contact {
   position: absolute; width: 0; height: 0; pointer-events: none;
-  --milk: light-dark(#c35378, #ffc4cf);
-  --skin: light-dark(#d4719683, #ee749a9c);
+  --milk: light-dark(#807aaf, #bdc9eb);
+  --skin: light-dark(#8a8ac45c, #9fb6ee76);
 }
 .ink-contact-film {
   position: absolute; width: var(--splash-size); height: calc(var(--splash-size)*.78);
