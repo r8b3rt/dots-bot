@@ -6,6 +6,7 @@
   <title>Точки · Главное меню</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/theme.css">
+  <script type="module" src="/menu-replay.js"></script>
 </head>
 <body class="entry-page menu-page">
   <main class="entry-card menu-shell">
@@ -42,9 +43,13 @@
         </details>
       </nav>
     </div>
-    <div class="menu-art" aria-hidden="true">
-      <span class="art-caption">КРАСНЫЕ <b>×</b> СИНИЕ</span>
-      <svg class="art-board" viewBox="0 0 400 400" fill="none">
+    <div class="menu-art">
+      <div class="art-caption" aria-hidden="true">
+        <span>Красные <strong class="art-red-score">3</strong></span>
+        <b>:</b>
+        <span><strong class="art-blue-score">2</strong> Синие</span>
+      </div>
+      <svg class="art-board" viewBox="0 0 400 400" fill="none" aria-hidden="true">
         <defs>
           <pattern id="art-grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40"/></pattern>
           <linearGradient id="red-area" x1="120" y1="80" x2="300" y2="300" gradientUnits="userSpaceOnUse"><stop stop-color="#ff9e84" stop-opacity=".33"/><stop offset="1" stop-color="#d24655" stop-opacity=".11"/></linearGradient>
@@ -52,19 +57,25 @@
         </defs>
         <rect x="39.5" y="39.5" width="321" height="321" rx="4" class="art-border"/>
         <rect x="40" y="40" width="320" height="320" fill="url(#art-grid)"/>
-        <path class="art-blue" fill="url(#blue-area)" d="M80 240 120 200 160 240V280L120 320H80L40 280Z"/>
-        <path class="art-red" fill="url(#red-area)" d="M160 120 200 80H240L280 120 320 160V200L280 240 240 280 200 240V200L160 160Z"/>
-        <g class="art-blue">
-          <circle cx="80" cy="240" r="6"/><circle cx="120" cy="200" r="6"/><circle cx="160" cy="240" r="6"/><circle cx="160" cy="280" r="6"/><circle cx="120" cy="320" r="6"/><circle cx="80" cy="320" r="6"/><circle cx="40" cy="280" r="6"/>
-          <circle cx="240" cy="160" r="6"/><circle cx="280" cy="160" r="6"/><circle cx="240" cy="200" r="6"/><circle cx="280" cy="200" r="6"/><circle cx="240" cy="240" r="6"/><circle cx="80" cy="160" r="6"/><circle cx="320" cy="320" r="6"/>
+        <g class="art-fallback">
+          <path class="art-blue" fill="url(#blue-area)" d="M80 240 120 200 160 240V280L120 320H80L40 280Z"/>
+          <path class="art-red" fill="url(#red-area)" d="M160 120 200 80H240L280 120 320 160V200L280 240 240 280 200 240V200L160 160Z"/>
+          <g class="art-blue">
+            <circle cx="80" cy="240" r="6"/><circle cx="120" cy="200" r="6"/><circle cx="160" cy="240" r="6"/><circle cx="160" cy="280" r="6"/><circle cx="120" cy="320" r="6"/><circle cx="80" cy="320" r="6"/><circle cx="40" cy="280" r="6"/>
+            <circle cx="240" cy="160" r="6"/><circle cx="280" cy="160" r="6"/><circle cx="240" cy="200" r="6"/><circle cx="280" cy="200" r="6"/><circle cx="240" cy="240" r="6"/><circle cx="80" cy="160" r="6"/><circle cx="320" cy="320" r="6"/>
+          </g>
+          <g class="art-red">
+            <circle cx="160" cy="120" r="6"/><circle cx="200" cy="80" r="6"/><circle cx="240" cy="80" r="6"/><circle cx="280" cy="120" r="6"/><circle cx="320" cy="160" r="6"/><circle cx="320" cy="200" r="6"/><circle cx="280" cy="240" r="6"/><circle cx="240" cy="280" r="6"/><circle cx="200" cy="240" r="6"/><circle cx="200" cy="200" r="6"/><circle cx="160" cy="160" r="6"/>
+            <circle cx="120" cy="240" r="6"/><circle cx="80" cy="280" r="6"/><circle cx="120" cy="280" r="6"/><circle cx="280" cy="320" r="6"/><circle cx="320" cy="80" r="6"/>
+          </g>
+          <circle class="art-last" cx="280" cy="240" r="14"/>
         </g>
-        <g class="art-red">
-          <circle cx="160" cy="120" r="6"/><circle cx="200" cy="80" r="6"/><circle cx="240" cy="80" r="6"/><circle cx="280" cy="120" r="6"/><circle cx="320" cy="160" r="6"/><circle cx="320" cy="200" r="6"/><circle cx="280" cy="240" r="6"/><circle cx="240" cy="280" r="6"/><circle cx="200" cy="240" r="6"/><circle cx="200" cy="200" r="6"/><circle cx="160" cy="160" r="6"/>
-          <circle cx="120" cy="240" r="6"/><circle cx="80" cy="280" r="6"/><circle cx="120" cy="280" r="6"/><circle cx="280" cy="320" r="6"/><circle cx="320" cy="80" r="6"/>
+        <g class="art-demo" display="none">
+          <g class="art-demo-land"/><g class="art-demo-links"/><g class="art-demo-pieces"/><g class="art-demo-pulse"/>
         </g>
-        <circle class="art-last" cx="280" cy="240" r="14"/>
       </svg>
-      <span class="art-index">01 / КОНТУР</span>
+      <button class="art-toggle" type="button" hidden>Пауза</button>
+      <span class="art-index art-status" aria-hidden="true">Мини-партия</span>
     </div>
   </main>
 </body>

@@ -64,6 +64,10 @@ test('главное меню и режим игрока открываются 
   const menu = await get(port, '/');
   assert.equal(menu.status, 200);
   assert.match(menu.body, /href="\/theme\.css"/);
+  assert.match(menu.body, /<script type="module" src="\/menu-replay\.js"><\/script>/);
+  const replay = await get(port, '/menu-replay.js');
+  assert.equal(replay.status, 200);
+  assert.match(replay.headers['content-type'], /^text\/javascript/);
   const theme = await get(port, '/theme.css');
   assert.equal(theme.status, 200);
   assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');
@@ -113,7 +117,7 @@ test('SERVE_DASHBOARD=0 отключает страницу и статичес�
     else process.env.SERVE_DASHBOARD = previous;
   });
   const port = await start(t);
-  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg']) {
+  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg', '/menu-replay.js']) {
     assert.equal((await get(port, route)).status, 404, route);
   }
   assert.equal((await get(port, '/v1/health')).status, 200);

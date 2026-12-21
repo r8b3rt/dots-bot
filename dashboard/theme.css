@@ -220,6 +220,60 @@ body {
   .art-caption { top: 12px; left: 14px; }
   .art-index { bottom: 12px; left: 14px; right: auto; }
 }
+
+/* Replay in the menu illustration. SVG layers sit below the touch controls. */
+.art-caption {
+  display: flex; align-items: center; gap: .55rem;
+  font-variant-numeric: tabular-nums;
+}
+.art-caption b { padding: 0; color: #f7d8d1; }
+.art-caption > span:first-child { color: #ffc0af; }
+.art-caption > span:last-child { color: #bed6ff; }
+.art-caption strong { padding-inline-start: .2rem; font-size: .82rem; }
+.art-toggle {
+  position: absolute; bottom: 17px; left: 21px; z-index: 1;
+  min-height: 36px; padding: 0 .65rem; border: 1px solid #ffc9b85c; border-radius: 7px;
+  color: #fff0e8; background: #291a2bba; font: 600 .77rem/1 var(--body-font); cursor: pointer;
+}
+.art-toggle:hover { background: #291a2b; border-color: #ffc9b8; }
+.art-index { color: #ffdfd3; }
+.art-board .art-demo :is(g, path, circle) { stroke-linecap: round; stroke-linejoin: round; }
+.art-demo-links path { fill: none; stroke: currentColor; stroke-width: 2; opacity: .63; }
+.art-demo-fill { fill: currentColor; fill-opacity: .22; stroke: none; }
+.art-demo-outline { fill: none; stroke: currentColor; stroke-width: 2.45; }
+.art-demo-point .art-stone { fill: currentColor; stroke: #342236; stroke-width: 1.65; }
+.art-dead-cross { opacity: 0; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.art-demo-point.is-dead .art-stone { fill: #2a1e2d; stroke: currentColor; opacity: .67; }
+.art-demo-point.is-dead .art-dead-cross { opacity: 1; animation: art-captured .43s var(--motion-ease) both; }
+.art-stone.is-new { animation: art-place .46s var(--motion-ease) both; }
+.art-demo-halo {
+  fill: none; stroke: currentColor; stroke-width: 1.7; transform-box: fill-box; transform-origin: center;
+  animation: art-ripple .85s var(--motion-ease) both;
+}
+.art-demo .is-capture .art-demo-fill { animation: art-fill .72s ease-out both; }
+.art-demo .is-capture .art-demo-outline {
+  stroke-dasharray: 1; animation: art-trace .56s var(--motion-ease) both;
+}
+.art-board { transition: opacity .25s ease; }
+.art-board.art-resetting { opacity: .16; }
+.menu-art[data-paused="true"] .art-board { opacity: 1; }
+.menu-art[data-paused="true"]::before, .menu-art[data-paused="true"] .art-demo * { animation-play-state: paused; }
+@keyframes art-place { from { opacity: .3; transform: scale(.2); } 62% { transform: scale(1.25); } }
+@keyframes art-ripple { from { opacity: .85; transform: scale(.72); } to { opacity: 0; transform: scale(1.75); } }
+@keyframes art-fill { from { opacity: 0; } 60% { opacity: 1; fill-opacity: .45; } }
+@keyframes art-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes art-captured { from { opacity: 0; } 65% { stroke-width: 2.8; } }
+@media (max-width: 720px) {
+  .menu-art { min-height: 248px; max-height: none; }
+  .art-board { width: min(74%, 205px); right: auto; }
+  .art-toggle { bottom: 11px; left: 12px; min-height: 44px; }
+  .art-index { bottom: 25px; left: auto; right: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .art-demo-halo { display: none; }
+  .art-board.art-resetting { opacity: 1; }
+}
+
 @media (forced-colors: active) {
   body { background: Canvas; }
   .menu-art { display: none; }
