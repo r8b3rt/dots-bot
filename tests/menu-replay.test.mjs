@@ -65,57 +65,49 @@ test('same random seed can reproduce a game for debugging, never repeats its imm
   assert.notEqual(createExhibition({ lastOpening: a.opening }).n, a.n);
 });
 
-test('fullscreen exhibition spreads out with legal moves and ends before the drawings get crowded', () => {
-  const width=30,height=23, game=createBackdropGame({width,height,random:randomFrom(3712)});
-  let board=new Uint8Array(width*height), frame, ply=0;
-  const sectors=new Set();
-  const motifs=new Map();
-  let ended=false;
-  while ((frame=game.step())) {
-    assert.equal(board[frame.index],0);
-    const color=ply%2+1;
-    if (frame.formation) {
-      assert.ok(frame.motifCells[frame.index]);
-      motifs.set(frame.formation,(motifs.get(frame.formation)??0)+1);
-    }
-    assert.equal(frame.color,color);
-    if (ply<80 || ply%30===0) {
-      assert.deepEqual(frame.board,applyMove(board,frame.index,width,height,color,3-color,undefined,1).board);
-      sectors.add(Math.floor(frame.index%width/(width/3))+3*Math.floor(Math.floor(frame.index/width)/(height/3)));
-    }
-    board=frame.board;
-    assert.ok(!ended,'the terminal frame is last');
-    ended=frame.ended;
-    assert.equal(frame.ply,++ply);
-  }
-  assert.ok(ended);
-  assert.ok(ply>=60 && ply<=Math.floor(width*height*.28),String(ply));
-  assert.ok(sectors.size >= 7);
-  assert.ok(motifs.size>=2,'the same game includes several different silhouettes');
-  assert.ok(frame===null);
-});
-
-test('early reset never abandons a silhouette already being drawn, on desktop or phone', () => {
-    for (const [width,height] of [[16,30],[30,30],[58,30],[58,46]]) for (let seed=0;seed<8;seed++) {
-      const game=createBackdropGame({width,height,random:randomFrom(seed*9173+4)});
-      const group=[null,new Set(),new Set()];
-      let frame, last;
-      while ((frame=game.step())) {
-        if (frame.formation) group[frame.color].add(frame.index);
-        last=frame;
-      }
-      assert.ok(last.ended);
-      assert.ok(last.ply<=Math.min(Math.floor(width*height*.28),200),width+'x'+height+' seed '+seed+': '+last.ply);
-      for (const color of [1,2]) {
-        assert.ok(group[color].size>=12,'both sides completed a figure');
-        let activeEdges=0;
-        for (const [a,b,c] of last.motifLinks) if (c===color && (group[c].has(a)||group[c].has(b))) {
-          assert.ok(group[c].has(a)&&group[c].has(b),'started outline has all its points');
-          activeEdges++;
+test('background keeps drawing while old individual dots and completed figures fade independently', () => {
+  for (const [width,height] of [[16,30],[46,30],[58,46]]) {
+    const game=createBackdropGame({width,height,random:randomFrom(3712)});
+    let board=new Uint8Array(width*height), ids=new Uint32Array(board.length), lastPid=0;
+    let lastFigures=new Map(), lastFadeDots=new Set(), retiredDots=0, retiredFigures=0;
+    const visited=[null,new Set(),new Set()], drawn=new Map(), names=new Set();
+    for(let ply=1;ply<=520;ply++) {
+      const f=game.step(), color=1+(ply+1)%2;
+      assert.equal(f.ply,++lastPid);
+      assert.equal(f.color,color);
+      const figures=new Map(f.figures.map(s=>[s.id,s]));
+      for(const s of figures.values()) {
+        visited[s.color].add(s.zone); names.add(s.name);
+        if(s.fading) {
+          assert.ok(s.complete,'a drawing must be complete before it fades');
+          assert.ok(s.links.every(([a,b])=>drawn.get(s.id)?.has(a)&&drawn.get(s.id)?.has(b)));
         }
-        assert.ok(activeEdges>=10);
       }
+      const gone=new Set();
+      for(let i=0;i<ids.length;i++) if(ids[i]&&ids[i]!==f.unitAt[i]) {
+        gone.add(ids[i]); board[i]=0;
+      }
+      for(const id of gone) {
+        if(lastFigures.has(id)) { assert.ok(lastFigures.get(id).fading); assert.ok(!figures.has(id)); retiredFigures++; }
+        else { assert.ok(lastFadeDots.has(id)); retiredDots++; }
+      }
+      assert.ok(f.index>=0, 'a visible move normally fits');
+      assert.equal(board[f.index],0);
+      if(ply%9===0) assert.deepEqual(f.board,applyMove(board,f.index,width,height,color,3-color,undefined,1).board);
+      if(f.formation) {
+        const id=f.unitAt[f.index];
+        if(!drawn.has(id)) drawn.set(id,new Set());
+        drawn.get(id).add(f.index);
+      }
+      const occupied=f.board.reduce((sum,v)=>sum+Number(!!v),0);
+      assert.ok(occupied<=Math.ceil(board.length*.37), 'the background keeps negative space');
+      if(ply>70) assert.ok(occupied>=20,'retiring artwork never blanks the entire board');
+      board=f.board.slice(); ids=f.unitAt.slice(); lastFigures=figures; lastFadeDots=new Set(f.fadingDots);
     }
+    assert.ok(retiredDots>30 && retiredFigures>=5);
+    assert.ok(visited[1].size>=3 && visited[2].size>=3);
+    assert.ok(names.size>=8);
+  }
 });
 
 test('all 30 requested silhouettes plus the sun fit a live board', () => {

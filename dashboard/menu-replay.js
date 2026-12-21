@@ -155,15 +155,17 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
 
 // Each outline is a group of grid walks. Its edges are only rendered after
 // both endpoints have actually been played and are still alive.
-export function planBackdropMotif(board,width,height,color,random,reserved,design) {
-  const anchors=(color===1?[.12,.15,.19,.25,.34]:[.88,.85,.81,.75,.66]).flatMap(x=>
+export function planBackdropMotif(board,width,height,color,random,reserved,design,placement) {
+  const anchors=placement?.anchors??(color===1?[.12,.15,.19,.25,.34]:[.88,.85,.81,.75,.66]).flatMap(x=>
     [.21,.78,.12,.89,.52,.35,.66].map(y=>[Math.round(x*(width-1)),Math.round(y*(height-1))]));
-  const bias=Math.floor(random()*anchors.length);
+  const bias=placement?0:Math.floor(random()*anchors.length);
   for(let t=0;t<motifs.length;t++) for(let i=0;i<anchors.length;i++) {
     const motif=motifs[(t+design)%motifs.length], [anchorX,anchorY]=anchors[(i+bias)%anchors.length];
     const { left, right, top, bottom }=motif.bounds;
     const cx=Math.max(-left,Math.min(width-1-right,anchorX));
     const cy=Math.max(-top,Math.min(height-1-bottom,anchorY));
+    const box=[cx+left,cy+top,cx+right,cy+bottom];
+    if (placement && !placement.fits(box)) continue;
     const cells=new Set(), links=new Set();
     let valid=true;
     const point=(x,y)=>{
@@ -186,103 +188,108 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
       }
       if(!valid)break;
     }
-    if(valid)return {name:motif.name,cells:[...cells],links:[...links].map(key=>[Math.floor(key/board.length),key%board.length])};
+    if(valid)return {name:motif.name,box,zone:anchors[(i+bias)%anchors.length][2],cells:[...cells],links:[...links].map(key=>[Math.floor(key/board.length),key%board.length])};
   }
   return {name:'',cells:[],links:[]};
 }
 
-const backdropOpening = 24;
-const backdropFinishHold = 2300;
-const backdropDissolve = 1250;
+const backdropOpening = 12;
 const backdropFadeIn = 860;
+const backdropFadeMoves = 7; // at least 3.36s, slightly longer than the SVG dissolve
 
 export function createBackdropGame({ width, height, random = Math.random }) {
-  const fronts = [];
-  for (let y=0;y<3;y++) for (let x=0;x<4;x++) {
-    fronts.push([Math.round((x+.5)*width/4),Math.round((y+.5)*height/3)]);
+  // Around the menu, not just left for red and right for blue. Give each zone
+  // a turn before reusing one, with a little jitter within the chosen zone.
+  const zones=[[.14,.20],[.49,.12],[.84,.20],[.91,.51],[.84,.79],[.50,.88],[.15,.80],[.09,.49]];
+  const used=zones.map(()=>-Infinity), jobs=[null,null,null], available=[0,5,17];
+  const unitAt=new Uint32Array(width*height), units=new Map();
+  let board=new Uint8Array(width*height), ply=0, serial=0;
+  let design=Math.floor(random()*motifs.length);
+  const activeShapes=()=>[...units.values()].filter(unit=>unit.name);
+  const insideBox=(x,y,[l,t,r,b],pad=0)=>x>=l-pad&&x<=r+pad&&y>=t-pad&&y<=b+pad;
+  const create=(unit)=>{unit.id=++serial;units.set(unit.id,unit);return unit;};
+  function plan(color, shapes) {
+    const anchors=zones.map(([x,y],i)=>[
+      Math.round((x+(random()-.5)*.11)*(width-1)),Math.round((y+(random()-.5)*.10)*(height-1)),i,random(),
+    ]).sort((a,b)=>used[a[2]]-used[b[2]]||a[3]-b[3]);
+    const fits=([l,t,r,b])=>!shapes.some(({box:[x,y,xx,yy]})=>l<=xx+1&&r>=x-1&&t<=yy+1&&b>=y-1);
+    const draft=planBackdropMotif(board,width,height,color,random,new Set(),design,{anchors,fits});
+    if (!draft.cells.length) return null;
+    design=(design+1)%motifs.length;
+    used[draft.zone]=ply;
+    return create({...draft,color,cursor:0,fadeAt:Infinity});
   }
-  for (let i=fronts.length-1;i>0;i--) {
-    const j = Math.floor(random()*(i+1));
-    [fronts[i],fronts[j]] = [fronts[j],fronts[i]];
-  }
-  let board = new Uint8Array(width*height), ply = 0;
-  let plans, upcoming, reserved=new Set(), stamp=0, nextPlan=0, finished=false;
-  // Cheaper to keep a readable composition than to cover the whole grid.
-  const inkBudget=Math.min(Math.floor(board.length*.28),200);
-  const planCost=pair=>2*Math.max(pair[1].cells.length,pair[2].cells.length);
-  const opening=Math.floor(random()*motifs.length);
-  const motifCells=new Uint8Array(board.length), motifLinks=[];
-  const prepare=()=>{
-    const pair=[null,null,null];
-    for(const color of [1,2]){
-      const p=planBackdropMotif(board,width,height,color,random,reserved,(opening+stamp+color-1)%motifs.length);
-      for(const i of p.cells) {reserved.add(i);motifCells[i]=1;}
-      for(const [a,b] of p.links) motifLinks.push([a,b,color]);
-      pair[color]=p;
-    }
-    stamp+=2;
-    return pair;
-  };
-  plans=prepare();
-  upcoming=prepare();
-  const empty = Array.from({length:board.length},(_,i)=>i);
-  const slot = Int32Array.from(empty);
-  const sample = () => empty[Math.floor(random()*empty.length)];
   return {
     step() {
-      if (finished) return null;
-      const color = 1 + (ply % 2);
-      const [fx,fy] = fronts[(ply < backdropOpening ? Math.floor(ply/2) : Math.floor((ply-backdropOpening)/6))%fronts.length];
-      if (nextPlan && ply>=nextPlan) {
-        plans=upcoming;
-        upcoming=prepare();
-        nextPlan=0;
-      }
-      let intended;
-      if(ply>=backdropOpening) while(plans[color].cells.length) {
-        const move=plans[color].cells.shift(); reserved.delete(move);
-        if(!board[move]) {intended=move;break;}
-      }
-      const candidates = new Set();
-      for(let j=0;j<7;j++) {const p=sample();if(!reserved.has(p)) candidates.add(p);}
-      const radius = 3 + Math.floor(ply/96);
-      for (let j=0;j<20;j++) {
-        const x = fx+Math.floor(random()*(2*radius+1))-radius;
-        const y = fy+Math.floor(random()*(2*radius+1))-radius;
-        if (x>=0&&x<width&&y>=0&&y<height&&!board[y*width+x]&&!reserved.has(y*width+x)) candidates.add(y*width+x);
-      }
-      if (!candidates.size) candidates.add(empty.find(i=>!reserved.has(i))??empty[0]);
-      const ranked = intended===undefined ? [...candidates].map(index => ({
-        index, value: localValue(board,width,index,color,tactics[color-1],random,height)
-          - .17*Math.hypot(index%width-fx,Math.floor(index/width)-fy),
-      })).sort((a,b)=>b.value-a.value) : [{index:intended,value:0}];
-      let winner, best=-Infinity, next;
-      const before = count(board);
-      for (const candidate of ranked.slice(0,4)) {
-        const result = simulate(board,width,candidate.index,color,height);
-        const after = count(result), foe=3-color;
-        const value = candidate.value + 20*(after[color]-before[color]) - 25*(after[foe]-before[foe]);
-        if (value>best) { winner=candidate.index;best=value;next=result; }
-      }
-      const from = slot[winner], last = empty.pop();
-      if (from<empty.length) { empty[from]=last;slot[last]=from; }
-      const after = count(next);
-      board=next;
       ply++;
-      if (ply>=backdropOpening && !nextPlan && !planCost(plans)) {
-        // Never start an outline that would have to be cut short by the reset.
-        const cost=planCost(upcoming), breathingRoom=8;
-        if (cost && ply+breathingRoom+cost<=inkBudget) nextPlan=ply+breathingRoom;
-        else finished=true;
+      // Retire only the artwork that has already dissolved. Existing stones
+      // keep their positions and the miniature/real matches use a different model.
+      let trimmed=false;
+      for (const [id,unit] of units) if (ply>=unit.fadeAt+backdropFadeMoves) {
+        if (!trimmed) {board=board.slice();trimmed=true;}
+        for (const index of unit.cells) {board[index]=0;unitAt[index]=0;}
+        units.delete(id);
       }
-      finished ||= !empty.length;
-      return { width,height,index:winner,color,board,ply,ended:finished,
-        captured:Math.max(0,after[color]-before[color]), motifCells,motifLinks,
-        formation:intended===undefined ? "" : plans[color].name };
+      const color=1+(ply+1)%2, shapes=activeShapes();
+      if (!jobs[color] && ply>=available[color]) {
+        const draft=plan(color,shapes);
+        if(draft) {jobs[color]=draft;shapes.push(draft);}
+        else available[color]=ply+8;
+      }
+      // Leave space for the outlines and allow ordinary play between strokes.
+      const job=jobs[color];
+      const intended=job && (!job.cursor || ply%8!==(color===1?1:4)) ? job.cells[job.cursor] : undefined;
+      let candidates;
+      if(intended!==undefined) candidates=[{index:intended,value:0}];
+      else {
+        const blocked=i=>board[i]||shapes.some(s=>insideBox(i%width,Math.floor(i/width),s.box,1));
+        const [fx,fy]=zones[(Math.floor(ply/11)+Math.floor(ply/59))%zones.length];
+        const indices=new Set();
+        for(let j=0;j<20;j++) {
+          const x=Math.floor(fx*width+(random()-.5)*width*.36), y=Math.floor(fy*height+(random()-.5)*height*.33);
+          const i=y*width+x;
+          if(x>=0&&x<width&&y>=0&&y<height&&!blocked(i)) indices.add(i);
+          const anywhere=Math.floor(random()*board.length);
+          if(!blocked(anywhere)) indices.add(anywhere);
+        }
+        if(!indices.size) {
+          const i=board.findIndex((value,i)=>!blocked(i));
+          // If the decorative outlines temporarily occupy every suitable
+          // pocket, advance their clocks without drawing over a reservation.
+          if(i>=0) indices.add(i);
+        }
+        candidates=[...indices].map(index=>({index,value:localValue(board,width,index,color,tactics[color-1],random,height)}))
+          .sort((a,b)=>b.value-a.value).slice(0,3);
+      }
+      const before=count(board);
+      let index=-1, next=board, best=-Infinity;
+      for(const candidate of candidates) {
+        const result=simulate(board,width,candidate.index,color,height), after=count(result), foe=3-color;
+        const value=candidate.value+20*(after[color]-before[color])-25*(after[foe]-before[foe]);
+        if(value>best) {index=candidate.index;next=result;best=value;}
+      }
+      if(index>=0) {
+        if(intended!==undefined) {
+          unitAt[index]=job.id;
+          if(++job.cursor===job.cells.length) {
+            job.fadeAt=ply+38+Math.floor(random()*19);
+            available[color]=ply+14+Math.floor(random()*12);
+            jobs[color]=null;
+          }
+        } else {
+          const dot=create({cells:[index],fadeAt:ply+20+Math.floor(random()*22)});
+          unitAt[index]=dot.id;
+        }
+      }
+      board=next;
+      return {width,height,index,color,board,ply,unitAt,
+        captured:Math.max(0,count(board)[color]-before[color]), formation:intended===undefined?"":job.name,
+        figures:shapes.map(({id,name,color,zone,box,links,cursor,cells,fadeAt})=>({id,name,color,zone,box,links,complete:cursor===cells.length,fading:ply>=fadeAt})),
+        fadingDots:[...units.values()].filter(unit=>!unit.name&&ply>=unit.fadeAt).map(({id})=>id),
+      };
     },
   };
 }
-
 
 function mountBackdrop(host) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -293,15 +300,24 @@ function mountBackdrop(host) {
   };
   const display = create('svg','ambient-board');
   display.setAttribute('focusable','false');
-  display.style.setProperty('--ambient-dissolve',backdropDissolve+'ms');
   display.style.setProperty('--ambient-fade-in',backdropFadeIn+'ms');
-  const red = ['red','blue'].map(color => {
-    const group=create('g','ambient-team ambient-'+color);
-    const links=create('path','ambient-links'), stones=create('path','ambient-stones'), dead=create('path','ambient-dead');
-    group.append(links,stones,dead);
-    display.append(group);
-    return { links,stones,dead };
-  });
+  const scene=create('g','ambient-scene');
+  display.append(scene);
+  const layers=new Map();
+  function layer(key,color,fading,figure) {
+    if(!layers.has(key)) {
+      const group=create('g','ambient-team ambient-'+colors[color]);
+      const links=create('path','ambient-links'), stones=create('path','ambient-stones'), dead=create('path','ambient-dead');
+      group.append(links,stones,dead);
+      scene.append(group);
+      layers.set(key,{group,links,stones,dead});
+    }
+    const node=layers.get(key);
+    node.group.toggleAttribute('data-fading',fading);
+    if(figure) node.group.dataset.figure=figure.name;
+    else if(fading) node.group.dataset.fadingDot='';
+    return node;
+  }
   const drops = create('g','ambient-pulses');
   display.append(drops);
   host.append(display);
@@ -320,36 +336,40 @@ function mountBackdrop(host) {
     const [w,h]=bounds, cw=w/frame.width, ch=h/frame.height, board=frame.board, n=frame.width;
     const r=limit(Math.min(cw,ch)*.26,4.2,12.2);
     const coord = i => [((i%n+.5)*cw).toFixed(1),((Math.floor(i/n)+.5)*ch).toFixed(1)].map(Number);
-    const path = [null,['','',''],['','','']];
+    const paths=new Map(), figures=new Map(frame.figures.map(f=>[f.id,f])), fadingDots=new Set(frame.fadingDots);
     const circle = (x,y,r) => 'M'+(x-r)+' '+y+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';
+    const path=(color,id)=>{
+      const own=figures.has(id)||fadingDots.has(id), key=own?id:'base-'+color;
+      if(!paths.has(key)) paths.set(key,{color,id:own?id:0,lines:['','','']});
+      return paths.get(key).lines;
+    };
     for (let i=0;i<board.length;i++) {
       const value=board[i];
       if (!value) continue;
-      const [x,y]=coord(i), c=value>2?value-2:value, small=r*.56;
-      if (value>2) {
-        path[c][2]+=circle(x,y,small);
-        continue;
-      }
-      path[c][1]+=circle(x,y,r);
-      if(frame.motifCells[i])continue;
+      const [x,y]=coord(i), c=value>2?value-2:value, small=r*.56, id=frame.unitAt[i];
+      if (value>2) {path(c,id)[2]+=circle(x,y,small);continue;}
+      path(c,id)[1]+=circle(x,y,r);
+      if(figures.has(id))continue;
       for (const [dx,dy] of [[1,0],[-1,1],[0,1],[1,1]]) {
         const xx=i%n+dx, j=i+dy*n+dx;
-        if (xx<0||xx>=n||j>=board.length||board[j]!==c||frame.motifCells[j]) continue;
+        if (xx<0||xx>=n||j>=board.length||board[j]!==c||figures.has(frame.unitAt[j])) continue;
         if (dx&&dy&&(board[i+dx]===c||board[i+n]===c)) continue;
-        const [xxp,yyp]=coord(j);
-        path[c][0]+='M'+x+' '+y+'L'+xxp+' '+yyp;
+        const [xxp,yyp]=coord(j), other=frame.unitAt[j];
+        const linkLayer=fadingDots.has(id)?id:fadingDots.has(other)?other:0;
+        path(c,linkLayer)[0]+='M'+x+' '+y+'L'+xxp+' '+yyp;
       }
     }
-    for(const [a,b,c] of frame.motifLinks){
-      if(board[a]!==c||board[b]!==c)continue;
+    for(const {id,color,links} of frame.figures) for(const [a,b] of links) {
+      if(board[a]!==color||board[b]!==color)continue;
       const [x,y]=coord(a),[xx,yy]=coord(b);
-      path[c][0]+='M'+x+' '+y+'L'+xx+' '+yy;
+      path(color,id)[0]+='M'+x+' '+y+'L'+xx+' '+yy;
     }
-    for (let i=0;i<2;i++) {
-      const p=path[i+1];
-      red[i].links.setAttribute('d',p[0]);red[i].stones.setAttribute('d',p[1]);red[i].dead.setAttribute('d',p[2]);
+    for(const [key,{color,id,lines}] of paths) {
+      const figure=figures.get(id), node=layer(key,color,!!figure?.fading||fadingDots.has(id),figure);
+      node.links.setAttribute('d',lines[0]);node.stones.setAttribute('d',lines[1]);node.dead.setAttribute('d',lines[2]);
     }
-    if (animate) {
+    for(const [key,node] of layers) if(!paths.has(key)) {node.group.remove();layers.delete(key);}
+    if (animate && frame.index>=0) {
       const [x,y]=coord(frame.index), color=colors[frame.color];
       const pulse=create('circle','ambient-pulse ambient-'+color+(frame.captured?' is-capture':''));
       pulse.setAttribute('cx',x);pulse.setAttribute('cy',y);pulse.setAttribute('r',r*1.35);
@@ -369,15 +389,10 @@ function mountBackdrop(host) {
   function apply(frame) {
     current=frame;
     const opening=frame.ply===backdropOpening;
-    host.dataset.phase=frame.ended?'finished':opening?'opening':'playing';
+    host.dataset.phase=opening?'opening':'playing';
     draw(frame,!opening);
     if (opening) drops.replaceChildren();
-    if (!frame.ended) schedule(opening?backdropFadeIn:frame.captured?635:480,step);
-    else schedule(backdropFinishHold,()=>{
-      host.dataset.phase='resetting';
-      drops.replaceChildren();
-      schedule(backdropDissolve,reset);
-    });
+    schedule(opening?backdropFadeIn:frame.captured?635:480,step);
   }
   function reset() {
     size();
