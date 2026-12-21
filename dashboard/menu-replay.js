@@ -101,15 +101,16 @@ function localValue(board, n, index, color, profile, random, h = n) {
 // Mini-game opponents use independent styles and a small tactical reply beam.
 // The cheap score visits every legal move; only promising replies need a flood fill.
 const exhibitionProfiles = [
-  { hunt: 3.2, defend: .72, connect: .62, noise: 2.4, caution: .42, forks: 2.8, centre: .36 },
-  { hunt: 2.2, defend: 2.5, connect: .91, noise: 1.8, caution: .84, forks: 1.8, centre: .18 },
-  { hunt: 2.5, defend: 1.35, connect: 1.12, noise: 2.2, caution: .61, forks: 3.7, centre: .05 },
+  { name: "hunter", hunt: 3.2, defend: 1.15, connect: .46, noise: 1.5, caution: .69, forks: 3.1, centre: .34 },
+  { name: "shelter", hunt: 1.8, defend: 2.4, connect: .94, noise: 1.3, caution: 1.05, forks: 1.7, centre: .17 },
+  { name: "fork", hunt: 2.4, defend: 1.65, connect: .56, noise: 1.65, caution: .86, forks: 7.5, centre: .12 },
+  { name: "sweep", hunt: 2.2, defend: 1.38, connect: .77, noise: 1.7, caution: .91, forks: 3.3, centre: .10 },
 ];
 const noNoise=()=>0;
 
-function openingFor(n,lastOpening,random){
+function openingFor(n,lastOpening,random,style){
   const center=(n-1)/2;
-  const openingStyle=Math.floor(random()*4);
+  const openingStyle=style;
   const x0=2+Math.floor(random()*(n-4)), y0=2+Math.floor(random()*(n-4));
   let index=-1,value=-Infinity;
   for(let i=0;i<n*n;i++){
@@ -139,6 +140,33 @@ function cageGaps(board,n,color,lookup) {
   return gaps;
 }
 
+function shapeValue(board,n,i,color,profile,front,ply){
+  const x=i%n, y=Math.floor(i/n), enemy=3-color;
+  const radius=profile.name==='sweep'?3:2, contacts=[];
+  let friendly=0, enemies=0, supports=0, bends=0;
+  for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+    const r=Math.max(Math.abs(dx),Math.abs(dy));
+    if(!r||x+dx<0||x+dx>=n||y+dy<0||y+dy>=n)continue;
+    const v=board[i+dy*n+dx];
+    if(v===color){
+      friendly+=1/r;
+      if(r===1){contacts.push([dx,dy]); if(dx&&dy)supports++;}
+    }else if(v===enemy)enemies+=1/r;
+  }
+  for(let j=0;j<contacts.length;j++)for(let k=j+1;k<contacts.length;k++){
+    const [a,b]=contacts[j], [c,d]=contacts[k];
+    if(a*c+b*d<=0)bends++;
+  }
+  const distance=Math.abs(x-front.x)+Math.abs(y-front.y);
+  const edge=Math.min(x,y,n-1-x,n-1-y);
+  switch(profile.name){
+    case 'hunter': return Math.min(5,enemies)*1.75 - distance*(ply<10?1.2:.26);
+    case 'shelter': return bends*1.1 + Math.min(3,supports)*1.4 + (edge===1?2:0) - Math.max(0,friendly-4.5)*.8 - distance*.52;
+    case 'fork': return Math.min(friendly,enemies)*1.35 + (bends?1.6:0) - Math.abs(distance-1.6)*.61;
+    default: return Math.min(2.8,friendly)*.75 + Math.min(3.2,enemies)*1.42 - distance*(ply<10?1.65:1.05);
+  }
+}
+
 function replyLoss(board,n,color,enemy,before,lookup) {
   const foe=3-color;
   const options=[];
@@ -158,7 +186,7 @@ function replyLoss(board,n,color,enemy,before,lookup) {
   }
   options.sort((a,b)=>b.value-a.value);
   let worst=0;
-  for(const {i} of options.slice(0,4)) {
+  for(const {i} of options.slice(0,5)) {
     const delta=count(simulate(board,n,i,foe));
     worst=Math.max(worst,(delta[foe]-before[foe])*35-(delta[color]-before[color])*24);
   }
@@ -169,24 +197,36 @@ function choose(board,n,color,profile,enemy,random,lookup,ply,front) {
   const foe=3-color,before=count(board),options=[];
   // The trailing style seeks nearby chances rather than quietly filling the rim.
   const deficit=Math.min(3,Math.max(0,before[foe]-before[color]));
-  const attack={...profile,defend:profile.defend*.68,hunt:profile.hunt*(1+deficit*.8)};
+  const attack={...profile,defend:profile.defend*(ply<10?.47:.66),hunt:profile.hunt*(1+deficit*.8)};
   for(let i=0;i<board.length;i++) if(!board[i]){
     const position=simulate(board,n,i,color),after=count(position);
     const tactical=(after[color]-before[color])*36-(after[foe]-before[foe])*44;
     const x=i%n,y=Math.floor(i/n), distance=Math.abs(x-(n-1)/2)+Math.abs(y-(n-1)/2);
-    const offset=Math.abs(x-front.x)+Math.abs(y-front.y);
     const value=tactical+localValue(board,n,i,color,attack,random)-distance*profile.centre*.24
-      -offset*(ply<6?1.6:ply<18?.88:.50);
+      +shapeValue(board,n,i,color,profile,front,ply);
     options.push({index:i,position,after,value});
   }
   options.sort((a,b)=>b.value-a.value);
-  if(ply<7||options.length<2)return options[0];
+  if(ply<5||options.length<2)return options[0];
+  // Reward positions that can turn two partial cages into separate threats.
+  // Distinct empty gates are useful even when a direct attack gets parried.
+  const staging = position => {
+    const doors=new Map();
+    for(let i=0;i<position.length;i++)if(position[i]===foe&&lookup[i].length===4){
+      const around=lookup[i], remaining=around.filter(j=>!position[j]);
+      if(remaining.length!==2||!around.every(j=>!position[j]||position[j]===color))continue;
+      for(const j of remaining)doors.set(j,(doors.get(j)??0)+1);
+    }
+    const multi=[...doors.values()].filter(v=>v>1).length;
+    return Math.min(7,doors.size)*(profile.name==="shelter"?.82:1.25)+Math.min(3,multi)*(profile.name==="fork"?6:3.2);
+  };
   let best=options[0],bestScore=-Infinity;
-  for(const option of options.slice(0,5)) {
+  const width=ply===5?9:6;
+  for(const option of options.slice(0,width)) {
     const threats=cageGaps(option.position,n,color,lookup);
     const forks=Math.max(0,threats.size-1);
     const loss=replyLoss(option.position,n,color,enemy,option.after,lookup);
-    const value=option.value+profile.forks*forks+Math.min(3,threats.size)*.55-loss*profile.caution*.33;
+    const value=option.value+profile.forks*forks+Math.min(3,threats.size)*.55+staging(option.position)-loss*profile.caution*.41;
     if(value>bestScore){best=option;bestScore=value;}
   }
   return best;
@@ -199,7 +239,8 @@ function exhibitionSize(random, lastOpening) {
 
 export function createExhibition({ random = Math.random, size, lastOpening } = {}) {
   const n = size ?? exhibitionSize(random, lastOpening);
-  const first=Math.floor(random()*exhibitionProfiles.length);
+  const profileCount=exhibitionProfiles.length;
+  const first=(Math.floor(random()*(profileCount-(lastOpening?.first!=null?1:0)))+(lastOpening?.first!=null?lastOpening.first+1:0))%profileCount;
   const second=(first+1+Math.floor(random()*(exhibitionProfiles.length-1)))%exhibitionProfiles.length;
   const profiles=[first,second].map(i=>{
     const p=exhibitionProfiles[i];
@@ -208,27 +249,30 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
   const lookup=Array.from({length:n*n},(_,i)=>neighbors(i,n).filter(j=>j>=0));
   const side=random()<.5?-1:1, vertical=random()<.5;
   const layout=Math.floor(random()*3), centre=(n-1)/2;
+  const style=(first+layout)%4;
   let board = new Uint8Array(n * n), ply = 0, opening;
   function frontAt(ply,color) {
     const first={x:opening.index%n,y:Math.floor(opening.index/n)};
     const shift=layout===0?(ply<12?1.5:-1.5):layout===1?(ply<16?-.5:2):0;
     const depth=layout===2?(ply<16?0:1.75):shift;
-    const origin=axis=>Math.max(1,Math.min(n-2,first[axis]*.55+centre*.45));
-    const scale=colour=>colour===1?-.7:.7;
-    return { x:origin("x")+side*(vertical?depth:scale(color)),
-      y:origin("y")+side*(vertical?scale(color):depth) };
+    const anchor=profiles[color-1].name==="sweep"?1.5:0;
+    const origin=axis=>Math.max(1,Math.min(n-2,first[axis]*.67+centre*.33));
+    const scale=colour=>colour===1?-.9:.9;
+    return { x:origin("x")+side*(vertical?depth+anchor:scale(color)),
+      y:origin("y")+side*(vertical?scale(color):depth+anchor) };
   }
   return {
     n,
+    styles: profiles.map(p=>p.name),
     get opening() { return opening; },
     step() {
       if (ply === board.length) return null;
       const color = 1 + (ply % 2);
-      const firstMove=ply===0?openingFor(n,lastOpening,random):-1;
+      const firstMove=ply===0?openingFor(n,lastOpening,random,style):-1;
       const { index, position } = firstMove<0
         ? choose(board,n,color,profiles[color-1],profiles[2-color],random,lookup,ply,frontAt(ply,color))
         : {index:firstMove,position:simulate(board,n,firstMove,color)};
-      if (ply === 0) opening = { n, index };
+      if (ply === 0) opening = { n, index, first };
       const captured = [0, 0, 0];
       let revived = 0;
       for (let i = 0; i < position.length; i++) {
@@ -625,6 +669,7 @@ function mountBackdrop(host) {
       if(!paths.has(key)) paths.set(key,{color,id:own?id:0,lines:['','','']});
       return paths.get(key).lines;
     };
+    const figureMask=i=>figures.has(frame.unitAt[i]);
     for (let i=0;i<board.length;i++) {
       const value=board[i];
       if (!value) continue;
@@ -635,7 +680,7 @@ function mountBackdrop(host) {
       for (const [dx,dy] of backdropNeighborSteps) {
         const xx=i%n+dx, j=i+dy*n+dx;
         if (xx<0||xx>=n||j>=board.length||board[j]!==c||figures.has(frame.unitAt[j])) continue;
-        if (dx&&dy&&(board[i+dx]===c||board[i+n]===c)) continue;
+        if (dx===-1&&dy&&mayCross(board,n,i,figureMask)) continue;
         const [xxp,yyp]=coord(j), other=frame.unitAt[j];
         if(w<700&&Math.hypot(xxp-x,yyp-y)>basePitch*2.7)continue;
         const linkLayer=fadingDots.has(id)?id:fadingDots.has(other)?other:0;
@@ -660,6 +705,7 @@ function mountBackdrop(host) {
       const image=[];
       const step=Math.min(cw,ch)*.94, originX=(match.x+.5)*cw,originY=(match.y+.5)*ch;
       const xy=i=>[originX+(i%n-(n-1)/2)*step,originY+(Math.floor(i/n)-(n-1)/2)*step];
+      const connections=exhibitionThreads(board,n);
       for(const color of [1,2]) {
         const lines=['','','',''];
         if(score[color]){
@@ -673,12 +719,9 @@ function mountBackdrop(host) {
           const [x,y]=xy(i);
           if(board[i]>2){lines[2]+=circle(x,y,r*.54);continue;}
           lines[1]+=circle(x,y,r*.79);
-          for(const [dx,dy] of backdropNeighborSteps){
-            const xx=i%n+dx,j=i+dy*n+dx;
-            if(xx<0||xx>=n||j>=board.length||board[j]!==color)continue;
-            if(dx&&dy&&(board[i+dx]===color||board[i+n]===color))continue;
-            const [a,b]=xy(j);lines[0]+='M'+x+' '+y+'L'+a+' '+b;
-          }
+        }
+        for(const [i,j,owner] of connections)if(owner===color){
+          const [x,y]=xy(i),[a,b]=xy(j);lines[0]+='M'+x+' '+y+'L'+a+' '+b;
         }
         image.push([color,lines]);
         paths.set('match-'+id+'-'+color,{color,id,lines,match});
@@ -858,37 +901,25 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   });
 }
 
-// Suggest the main direction of each formation, rather than drawing a mesh
-// of every possible edge. Capture contours are rendered in their own layer.
+// With NW-SE given priority, there is at most one diagonal in each square.
+// Its sides still remain visible, including when a diagonal forms a triangle.
+function mayCross(board,n,i,excluded=()=>false){
+  const a=i-1, b=i+n;
+  return (board[a]===1 || board[a]===2) && board[a]===board[b] && !excluded(a) && !excluded(b);
+}
+
 export function exhibitionThreads(position, n) {
-  const edges=[], parent=Int16Array.from(position, (_,i)=>i), degree=new Uint8Array(position.length);
-  const root=i=>{ while(i!==parent[i]) i=parent[i]; return i; };
-  const orth=(x,y,c)=>x>=0&&x<n&&y>=0&&y<n&&position[y*n+x]===c;
-  const candidates=[];
+  const edges=[];
   for(let i=0;i<position.length;i++){
     const color=position[i];
     if(color!==1&&color!==2)continue;
-    const x=i%n,y=Math.floor(i/n);
-    for(const [dx,dy] of [[1,0],[0,1],[-1,1],[1,1]]){
-      const xx=x+dx,yy=y+dy;
-      if(!orth(xx,yy,color))continue;
-      if(dx&&dy&&(orth(xx,y,color)||orth(x,yy,color)))continue;
-      const j=yy*n+xx;
-      candidates.push({i,j,color,diagonal:Boolean(dx&&dy)});
+    const x=i%n;
+    for(const [dx,dy] of backdropNeighborSteps){
+      if(x+dx<0||x+dx>=n)continue;
+      const j=i+dy*n+dx;
+      if(position[j]!==color || (dx===-1&&dy&&mayCross(position,n,i)))continue;
+      edges.push([i,j,color]);
     }
-  }
-  candidates.sort((a,b)=>a.diagonal-b.diagonal);
-  const diagonals=new Set();
-  for(const {i,j,color,diagonal} of candidates){
-    const a=root(i), b=root(j);
-    if(a===b||degree[i]>=2||degree[j]>=2)continue;
-    if(diagonal){
-      const x=Math.min(i%n,j%n),cell=Math.floor(i/n)*n+x;
-      if(diagonals.has(cell))continue;
-      diagonals.add(cell);
-    }
-    parent[b]=a; degree[i]++; degree[j]++;
-    edges.push([i,j,color]);
   }
   return edges;
 }
@@ -911,7 +942,7 @@ function startReplay(art, timing = slow) {
   const piecesByIndex = new Map(), areaByColor = new Map();
   const xy = n => 40 + n * 40;
   const format = n => String(n).padStart(2, '0');
-  let game, gameNo = 0, lastOpening, worker, waiting = false, finishAt;
+  let game, gameNo = 0, lastOpening, worker, waiting = false;
   let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
   let delay = timing.initial, due = 0, action = advance;
@@ -950,7 +981,6 @@ function startReplay(art, timing = slow) {
     } else game = createExhibition({ size, lastOpening });
     gameNo++;
     art.dataset.round = String(gameNo);
-    finishAt = 25 + game.n + Math.floor(Math.random()*7);
     art.dataset.ply = '0';
     const width = xy(game.n);
     board.style.setProperty('--art-stroke', String(game.n / 8));
@@ -1043,7 +1073,8 @@ function startReplay(art, timing = slow) {
   function drawMove(frame) {
     const x = frame.index % game.n, y = Math.floor(frame.index / game.n);
     const group = svg('g', { class: 'art-' + frame.color + ' art-demo-point', transform: 'translate(' + xy(x) + ' ' + xy(y) + ')' });
-    group.append(svg('circle', { r: 6.3, class: 'art-stone is-new' }));
+    group.append(svg('circle', { r: 6.3, class: 'art-stone is-new' }),
+      svg('path', { d: 'M-2.8 -2.8L2.8 2.8 M-2.8 2.8L2.8 -2.8', class: 'art-dead-cross' }));
     piecesByIndex.set(frame.index, { x, y, group });
     pieces.append(group);
     for (const [i, piece] of piecesByIndex) piece.group.classList.toggle('is-dead', frame.board[i] > 2);
@@ -1080,13 +1111,12 @@ function startReplay(art, timing = slow) {
     const captured = frame.captured[1] + frame.captured[2];
     showState(captured ? 'Захват +' + captured
       : frame.revived ? 'Ожили +' + frame.revived : 'Ход ' + format(frame.ply), frame.score);
-    // The card is a highlight, not the full game: leave after a decisive visual beat.
-    const endOfHighlight = frame.ply >= finishAt && (captured || frame.ply >= finishAt + 5);
-    if (!frame.ended && !endOfHighlight) {
-      schedule(captured || frame.revived ? timing.capture : timing.move + (frame.ply < 10 ? -75 : 0), advance);
+    if (!frame.ended) {
+      const cadence = frame.ply < 10 ? -80 : frame.ply > game.n*game.n*.62 ? -195 : 0;
+      schedule(captured || frame.revived ? timing.capture : timing.move + cadence, advance);
     } else {
-      schedule(timing.capture, () => {
-        showState('Новая партия скоро', frame.score);
+      schedule(captured ? timing.capture : timing.resume, () => {
+        showState(frame.score[1]===frame.score[2] ? 'Ничья' : frame.score[1]>frame.score[2] ? 'Красные победили' : 'Синие победили', frame.score);
         schedule(timing.finish, () => {
           board.classList.add('art-resetting');
           schedule(timing.fade, () => {

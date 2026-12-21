@@ -223,6 +223,8 @@ body::after {
 .art-demo-fill { fill: currentColor; fill-opacity: .18; stroke: none; }
 .art-demo-outline { fill: none; stroke: currentColor; stroke-width: calc(2.15 * var(--art-stroke, 1)); }
 .art-demo-point .art-stone { fill: currentColor; stroke: #222638; stroke-width: 1.6; transform-box: fill-box; transform-origin: center; }
+.art-dead-cross { display: none; fill: none; stroke: currentColor; stroke-width: 1.35; }
+.art-demo-point.is-dead .art-dead-cross { display: inline; animation: art-captured .38s var(--motion-ease) both; }
 .art-demo-point.is-dead .art-stone { fill: transparent; stroke: currentColor; stroke-width: 1.15; opacity: .64; animation: art-captured .38s var(--motion-ease) both; }
 .art-stone.is-new { animation: art-place .46s var(--motion-ease) both; }
 .art-demo-halo {
