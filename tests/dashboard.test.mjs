@@ -20,10 +20,10 @@ async function start(t, options) {
   return server.address().port;
 }
 
-function get(port, path, method = 'GET') {
+function get(port, path, method = 'GET', headers = {}) {
   // HTTP-клиент передаёт исходный путь, включая сегменты, которые Fetch нормализует.
   return new Promise((resolve, reject) => {
-    request({ host: '127.0.0.1', port, path, method }, (response) => {
+    request({ host: '127.0.0.1', port, path, method, headers }, (response) => {
       response.setEncoding('utf8');
       let body = '';
       response.on('data', (chunk) => { body += chunk; });
@@ -43,6 +43,7 @@ test('панель и фавиконы доступны через GET и HEAD',
     assert.equal(page.headers['cache-control'], 'no-store');
     assert.match(page.headers['content-security-policy'], /frame-ancestors 'self'/);
     assert.equal(page.headers['x-content-type-options'], 'nosniff');
+    assert.match(page.headers['permissions-policy'], /camera=\(\)/);
     assert.equal(page.headers['access-control-allow-origin'], undefined);
     assert.match(page.body, /<title>Точки · Вход<\/title>/);
     assert.doesNotMatch(page.body, /id="(?:metrics-title|board|games|toggle-bot)"/);
@@ -60,6 +61,19 @@ test('панель и фавиконы доступны через GET и HEAD',
   const ico = await get(port, '/favicon.ico');
   assert.equal(ico.status, 204);
   assert.equal(ico.body, '');
+});
+
+test('browser administration is same-origin and does not change arena routes', async (t) => {
+  const port = await start(t, { serveDashboard: true });
+  const outside={'Sec-Fetch-Site':'cross-site','Content-Type':'application/json'};
+  for(const path of ['/api/dashboard-session','/api/dashboard-session/logout','/api/restart','/api/bot-state','/api/site-games/delete']) {
+    const response=await get(port,path,'POST',outside);
+    assert.equal(response.status,403,path);
+    assert.equal(response.headers['x-content-type-options'],'nosniff');
+  }
+  assert.equal((await get(port,'/api/games/absent','DELETE',outside)).status,403);
+  assert.equal((await get(port,'/api/dashboard-session/logout','POST',{'Content-Type':'application/json','Sec-Fetch-Site':'same-origin'})).status,200);
+  assert.equal((await get(port,'/v1/health','GET',outside)).status,200);
 });
 
 test('главное меню и режим игрока открываются без входа в панель', async (t) => {

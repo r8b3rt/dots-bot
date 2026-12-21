@@ -52,6 +52,7 @@ async function checkTeamServer(name, index) {
 function sendJson(res, statusCode, data) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
   });
   res.end(JSON.stringify(data));
@@ -340,6 +341,13 @@ export function createBotServer({
       return;
     }
     if (!rawPath.startsWith('/v1/')) {
+      // Browser admin actions belong to this dashboard, not to another site.
+      // CLI clients without Fetch Metadata and the independent arena API keep their existing authentication.
+      const browserSite = req.headers['sec-fetch-site'];
+      if (serveDashboard && rawPath.startsWith('/api/') && ['POST','DELETE'].includes(req.method) && browserSite && browserSite !== 'same-origin') {
+        sendError(res, 403, 'forbidden', 'Операция доступна только из панели разработчика.');
+        return;
+      }
       if (serveDashboard && req.method === 'POST' &&
           (rawPath === '/api/dashboard-session' || rawPath === '/api/dashboard-session/logout')) {
         const contentType = (req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
@@ -381,10 +389,6 @@ export function createBotServer({
       }
       if (serveDashboard && req.method === 'POST' && ['/api/site-games/delete', '/api/site-games/export.zip'].includes(rawPath)) {
         if (!requireDashboardAccess(req, res)) return;
-        if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
-          sendError(res, 403, 'forbidden', 'Откройте операцию из панели разработчика');
-          return;
-        }
         if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
           sendError(res, 415, 'unsupported_media_type', 'Ожидается Content-Type: application/json');
           return;

@@ -148,7 +148,7 @@
     :root[data-motion="off"]::view-transition-old(root), :root[data-motion="off"]::view-transition-new(root) {
       animation: none !important;
     }
-    @media (max-width: 830px) {
+    @media (max-width: 830px), (pointer: coarse) and (max-width: 58rem), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait) {
       .layout { grid-template-columns: minmax(0, 1fr); }
       #board { height: clamp(280px, 51dvh, 620px); }
     }
@@ -265,52 +265,66 @@
       :root[data-motion="off"] #charts::details-content { transition: none; }
       @media (prefers-reduced-motion: reduce) { #charts::details-content { transition: none; } }
     }
-    @media (max-width: 830px) {
-      .layout { grid-template-columns: minmax(0, 1fr); }
-    }
     @media (max-width: 975px) {
       .player-header { grid-template-columns: auto minmax(0, 1fr); }
       .player-header .section-jumps { justify-self: end; }
       .player-header-tools { grid-column: 1 / -1; }
     }
-    @media (max-width: 560px) {
-      .player-header { --header-control: 44px; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 10px 14px; }
-      .player-header .section-jumps { width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .section-jumps a { padding-inline: .2rem; }
-      .player-header-tools { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .player-header-tools a { justify-content: center; }
-      #board { height: clamp(280px, calc(100vw - 20px), 520px); }
-      .board-tools-cluster + .board-tools-cluster { border-inline-start: 0; padding-inline-start: 0; }
+    @media (max-width: 830px) {
+      /* One reading order for touch: play, adjust the match, inspect it. */
+      .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'board' 'settings' 'journal' 'replay' 'charts' 'files'; reading-flow: grid-rows; }
+      .layout > .stack { display: contents; }
+      #play-board { grid-area: board; }
+      #play-settings { grid-area: settings; }
+      #play-journal { grid-area: journal; }
+      #play-replay { grid-area: replay; }
+      #charts { grid-area: charts; }
+      .file-actions { grid-area: files; }
     }
     @media (max-width: 560px) {
-      body { padding-inline: max(9px, env(safe-area-inset-left)) max(9px, env(safe-area-inset-right)); padding-block: max(4px, env(safe-area-inset-top)) calc(76px + env(safe-area-inset-bottom)); }
-      html { scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
-      .player-header { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-      .player-header .section-jumps { position: fixed; z-index: 4; bottom: calc(7px + env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); width: auto; justify-self: stretch; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); padding: 3px; }
-      .section-jumps a { font-size: .875rem; }
-      .player-header-tools { grid-template-columns: minmax(0, 1fr) 44px; gap: 6px; }
-      .player-header-tools .menu-link { grid-column: 1; grid-row: 1; justify-self: start; }
-      .player-header-tools #keys { grid-column: 2; grid-row: 1; }
-      .player-header-tools .menu-preferences { grid-column: 1 / -1; grid-row: 2; --header-control: 50px; }
-      body:not([data-hosted-player]) .player-header .menu-preferences { grid-row: 1; grid-column: 1; }
+      body { padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); padding-block: max(4px, env(safe-area-inset-top)) calc(68px + env(safe-area-inset-bottom)); }
+      html { scroll-padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+      .player-header { --header-control: 44px; grid-template-columns: minmax(0, 1fr) max-content; column-gap: 6px; row-gap: 4px; padding-block: 4px 8px; reading-flow: grid-rows; }
+      .player-header .brand { grid-area: 1 / 1; align-self: center; gap: 7px; }
+      .player-header .brand img { width: 25px; height: 25px; }
+      .player-header h1 { font-size: clamp(1.7rem, 8vw, 2.45rem); }
+      .player-header .section-jumps { position: fixed; z-index: 4; bottom: max(5px, env(safe-area-inset-bottom)); left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); width: auto; justify-self: stretch; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); padding: 2px; }
+      .player-header .section-jumps { reading-flow: grid-rows; }
+      .section-jumps a { padding-inline: 1px; font-size: clamp(.74rem, 3.2vw, .875rem); }
+      .section-jumps a[href="#play-replay"] { order: 1; }
+      .player-header-tools { display: contents; }
+      .player-header-tools :is(button, a) { white-space: normal; }
+      .player-header-tools .menu-link { grid-area: 1 / 2; justify-self: end; padding-inline: 8px; }
+      .player-header-tools #keys { grid-area: 2 / 2; justify-self: end; min-width: 44px; }
+      .player-header-tools .menu-preferences { grid-area: 2 / 1 / 2 / 3; justify-self: start; gap: 4px; max-width: calc(100% - 48px); }
+      .player-header-tools .theme-switch { grid-template-columns: repeat(3, clamp(34px, 10.1vw, 42px)); }
+      body:not([data-hosted-player]) .player-header :is(.menu-preferences, #keys) { grid-row: 2; }
+      .layout { gap: 10px; }
       .layout > .stack, .layout > aside > * { animation: none; }
-      .board-card .heading { padding: 8px 10px; align-items: flex-start; }
-      .side-score { min-height: 53px; }
-      .side-score small, #turnInfo, #hintLegend, #clock { font-size: .8rem; }
-      #status { font-size: .88rem; }
-      #board { height: min(calc(100vw - 20px), max(180px, 57svh)); }
+      .board-card .heading { padding: 6px 9px; gap: 5px; }
+      .board-card .heading h2 { font-size: 1.24rem; }
+      .side-score { min-height: 47px; padding: 5px; gap: 7px; }
+      .side-score small, #turnInfo, #hintLegend, #clock { font-size: .79rem; }
+      #status { font-size: .86rem; }
+      #board { height: min(calc(100vw - 18px), max(180px, 58svh)); }
       :is(.toolbar button, .controls button, #settings select, #settings input, #settings button, #journal button, #charts summary, dialog button) { min-height: 44px; }
-      #settings :is(select, input), .controls select { font-size: 16px; }
-      .board-card .toolbar { display: grid; padding: 8px; gap: 6px; }
-      .board-tools-cluster { display: grid; grid-template-columns: 44px minmax(36px, 1fr) 44px minmax(101px, 1fr); }
-      .board-tools-cluster + .board-tools-cluster { grid-template-columns: 1fr 1fr; }
-      #zoom { width: 100%; min-width: 0; height: 34px; margin: 0; }
-      #fit { padding-inline: .25rem; line-height: 1.15; }
+      #settings :is(select, input), .controls select { min-width: 0; max-width: 100%; font-size: 16px; }
+      #settings .pair { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      #settings .field { font-size: .9rem; gap: 5px; }
+      #settings select { width: 100%; }
+      .duel-side { padding-inline: 8px; }
+      .board-card .toolbar { display: grid; padding: 6px; gap: 6px; }
+      .board-tools-cluster { display: grid; grid-template-columns: 44px minmax(22px, 1fr) 44px minmax(88px, .95fr); }
+      .board-tools-cluster + .board-tools-cluster { grid-template-columns: repeat(2, minmax(0, 1fr)); border-inline-start: 0; padding-inline-start: 0; }
+      #zoom { width: 100%; min-width: 0; height: 40px; margin: 0; }
+      #fit { padding-inline: .25rem; line-height: 1.12; }
+      #fit .fit-detail { display: none; }
       #play-replay .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
       #play-replay .controls label { justify-content: space-between; }
       #play-replay .controls #resume { grid-column: 1 / -1; }
-      #history { height: 28px; margin-block: 4px; }
+      #history { height: 32px; margin-block: 4px; }
       .notice { font-size: .9rem; line-height: 1.4; }
+      #touchTip { margin: 0; font-size: .8rem; }
     }
     @media (any-pointer: coarse) { #board:not([data-drag-board]) { touch-action: pan-y; } }
     @media (forced-colors: active) {
@@ -381,7 +395,7 @@
             <button id="zoomOut" type="button" aria-label="Уменьшить масштаб">−</button>
             <input id="zoom" type="range" min="1" max="75" step=".1" aria-label="Масштаб поля">
             <button id="zoomIn" type="button" aria-label="Увеличить масштаб">+</button>
-            <button id="fit" type="button">Вписать поле в экран</button>
+            <button id="fit" type="button" aria-label="Вписать поле в экран">Вписать поле<span class="fit-detail"> в экран</span></button>
           </div>
           <div class="board-tools-cluster">
             <button id="territory" type="button" aria-pressed="true">Территории</button>
@@ -1128,13 +1142,13 @@
     return [pan[0] + centered(canvas.clientWidth) + cell, pan[1] + centered(canvas.clientHeight) + cell];
   }
 
-  function pointAt(event) {
+  function pointAt(event, radius = .63) {
     const bounds = canvas.getBoundingClientRect();
     const [left, top] = origin();
     const x = (event.clientX - bounds.left - left) / cell;
     const y = (event.clientY - bounds.top - top) / cell;
     const grid = [Math.round(x), Math.round(y)];
-    return grid.every((v) => v >= 0 && v < state.n) && Math.hypot(x - grid[0], y - grid[1]) <= .63 ? grid : null;
+    return grid.every((v) => v >= 0 && v < state.n) && Math.hypot(x - grid[0], y - grid[1]) <= radius ? grid : null;
   }
 
   function reveal([x, y]) {
@@ -1692,7 +1706,7 @@
     canvas.addEventListener('lostpointercapture', done);
     canvas.addEventListener('click', (event) => {
       if (!suppressClick) {
-        const point = pointAt(event);
+        const point = pointAt(event, touch && cell < 17 ? .72 : .63);
         if (touch && point && cell < 17) {
           const pos = origin();
           zoomTo(27, pos.map((value, i) => value + point[i] * cell), [canvas.clientWidth / 2, canvas.clientHeight / 2]);

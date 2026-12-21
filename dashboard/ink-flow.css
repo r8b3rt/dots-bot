@@ -61,7 +61,7 @@
 .motion-switch:hover { color: var(--ink); }
 .motion-switch[aria-pressed="true"] { color: light-dark(#a33f49, #ffab99); }
 .motion-switch[aria-pressed="true"] .motion-slash { display: none; }
-@media (max-width: 720px) { .motion-switch { width: 46px; height: 50px; } }
+@media (max-width: 860px), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait) { .motion-switch { width: 46px; height: 50px; } }
 .login-mast {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   column-gap: .55rem; row-gap: 13px;
@@ -77,7 +77,7 @@
 .entry-page .entry-control.primary:hover, .tools button.primary:hover {
   background: var(--dots-action-hover); border-color: var(--dots-action-line); color: var(--dots-action-ink);
 }
-@media (max-width: 720px) { .theme-switch { grid-template-columns: repeat(3, 44px); } .theme-switch span { height: 44px; } }
+@media (max-width: 860px), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait) { .theme-switch { grid-template-columns: repeat(3, 44px); } .theme-switch span { height: 44px; } }
 @media (forced-colors: active) {
   .ink-drift { display: none; }
   .theme-switch input:checked + span { outline: 2px solid Highlight; outline-offset: -2px; }

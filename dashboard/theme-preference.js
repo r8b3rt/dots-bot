@@ -119,7 +119,7 @@
         const node=document.createElementNS(ns,tag);node.setAttribute('class',cls);return node;
       };
       const svg=make('svg','ambient-board ambient-bridge');
-      svg.setAttribute('viewBox','0 0 '+picture.bounds.join(' '));svg.setAttribute('preserveAspectRatio','none');
+      svg.setAttribute('viewBox','0 0 '+picture.bounds.join(' '));svg.setAttribute('preserveAspectRatio','xMidYMid slice');
       for(const row of picture.groups) {
         if(!Array.isArray(row)||!['red','blue'].includes(row[0])||!Number.isFinite(row[1]))continue;
         const group=make('g','ambient-team ambient-'+row[0]);

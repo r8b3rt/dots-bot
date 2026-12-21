@@ -98,19 +98,96 @@ function localValue(board, n, index, color, profile, random, h = n) {
   return value;
 }
 
-function choose(board, n, color, profile, random, excluded) {
-  const foe = 3 - color;
-  let index = -1, best = -Infinity, position;
-  const before = count(board);
-  for (let i = 0; i < board.length; i++) {
-    if (board[i] || i === excluded) continue;
-    const result = simulate(board, n, i, color);
-    const after = count(result);
-    const tactical = (after[color] - before[color]) * 32 - (after[foe] - before[foe]) * 39;
-    const value = tactical + localValue(board,n,i,color,profile,random);
-    if (value > best) { best = value; index = i; position = result; }
+// Mini-game opponents use independent styles and a small tactical reply beam.
+// The cheap score visits every legal move; only promising replies need a flood fill.
+const exhibitionProfiles = [
+  { hunt: 3.2, defend: .72, connect: .62, noise: 2.4, caution: .42, forks: 2.8, centre: .36 },
+  { hunt: 2.2, defend: 2.5, connect: .91, noise: 1.8, caution: .84, forks: 1.8, centre: .18 },
+  { hunt: 2.5, defend: 1.35, connect: 1.12, noise: 2.2, caution: .61, forks: 3.7, centre: .05 },
+];
+const noNoise=()=>0;
+
+function openingFor(n,lastOpening,random){
+  const center=(n-1)/2;
+  const openingStyle=Math.floor(random()*4);
+  const x0=2+Math.floor(random()*(n-4)), y0=2+Math.floor(random()*(n-4));
+  let index=-1,value=-Infinity;
+  for(let i=0;i<n*n;i++){
+    if(lastOpening?.n===n&&lastOpening.index===i)continue;
+    const x=i%n,y=Math.floor(i/n),rim=Math.min(x,y,n-1-x,n-1-y);
+    if(!rim)continue;
+    const bias=openingStyle===0?Math.abs(x-center)+Math.abs(y-center):
+      openingStyle===1?Math.abs(rim-1)+Math.abs(x+y-2*center)*.25:
+      openingStyle===2?Math.abs(rim-2)+Math.abs(x-y)*.3:Math.abs(x-x0)+Math.abs(y-y0);
+    const score=random()*2.2-bias*.50;
+    if(score>value){index=i;value=score;}
   }
-  return { index, position };
+  return index;
+}
+
+// A compact 3-sided cage threatens its last vacant gap. Count distinct gaps,
+// not stones: two cages plugged by the same reply aren't a fork.
+function cageGaps(board,n,color,lookup) {
+  const gaps=new Map(), foe=3-color;
+  for(let i=0;i<board.length;i++) if(board[i]===foe) {
+    const around=lookup[i];
+    if(around.length!==4)continue;
+    let walls=0,gap=-1;
+    for(const j of around) if(board[j]===color) walls++; else if(!board[j])gap=j;
+    if(walls===3&&gap>=0) gaps.set(gap,(gaps.get(gap)??0)+1);
+  }
+  return gaps;
+}
+
+function replyLoss(board,n,color,enemy,before,lookup) {
+  const foe=3-color;
+  const options=[];
+  const fastThreats=cageGaps(board,n,foe,lookup);
+  for(let i=0;i<board.length;i++) if(!board[i]) {
+    const near=lookup[i];
+    // Isolated moves cannot close a contour, unless diagonals supply its rim.
+    let support=near.reduce((sum,j)=>sum+Number(board[j]===foe),0);
+    if(support<2) {
+      const x=i%n,y=Math.floor(i/n);
+      for(const dy of [-1,1])for(const dx of [-1,1])
+        if(x+dx>=0&&x+dx<n&&y+dy>=0&&y+dy<n&&board[i+dy*n+dx]===foe)support++;
+    }
+    if(support<2&&!fastThreats.has(i)) continue;
+    const value=(fastThreats.get(i)??0)*24+localValue(board,n,i,foe,enemy,noNoise)+support*.38;
+    options.push({i,value});
+  }
+  options.sort((a,b)=>b.value-a.value);
+  let worst=0;
+  for(const {i} of options.slice(0,4)) {
+    const delta=count(simulate(board,n,i,foe));
+    worst=Math.max(worst,(delta[foe]-before[foe])*35-(delta[color]-before[color])*24);
+  }
+  return worst;
+}
+
+function choose(board,n,color,profile,enemy,random,lookup,ply) {
+  const foe=3-color,before=count(board),options=[];
+  // The trailing style seeks nearby chances rather than quietly filling the rim.
+  const deficit=Math.min(3,Math.max(0,before[foe]-before[color]));
+  const attack={...profile,defend:profile.defend*.68,hunt:profile.hunt*(1+deficit*.8)};
+  for(let i=0;i<board.length;i++) if(!board[i]){
+    const position=simulate(board,n,i,color),after=count(position);
+    const tactical=(after[color]-before[color])*36-(after[foe]-before[foe])*44;
+    const x=i%n,y=Math.floor(i/n), distance=Math.abs(x-(n-1)/2)+Math.abs(y-(n-1)/2);
+    const value=tactical+localValue(board,n,i,color,attack,random)-distance*profile.centre*(ply<10?1:.3);
+    options.push({index:i,position,after,value});
+  }
+  options.sort((a,b)=>b.value-a.value);
+  if(ply<7||options.length<2)return options[0];
+  let best=options[0],bestScore=-Infinity;
+  for(const option of options.slice(0,5)) {
+    const threats=cageGaps(option.position,n,color,lookup);
+    const forks=Math.max(0,threats.size-1);
+    const loss=replyLoss(option.position,n,color,enemy,option.after,lookup);
+    const value=option.value+profile.forks*forks+Math.min(3,threats.size)*.55-loss*profile.caution*.33;
+    if(value>bestScore){best=option;bestScore=value;}
+  }
+  return best;
 }
 
 function exhibitionSize(random, lastOpening) {
@@ -120,11 +197,13 @@ function exhibitionSize(random, lastOpening) {
 
 export function createExhibition({ random = Math.random, size, lastOpening } = {}) {
   const n = size ?? exhibitionSize(random, lastOpening);
-  const swapped = Number(random() >= .5);
-  const profiles = tactics.map((_, i) => {
-    const p = tactics[i ^ swapped];
-    return { ...p, hunt: p.hunt * (.8 + random() * .4), defend: p.defend * (.8 + random() * .4) };
+  const first=Math.floor(random()*exhibitionProfiles.length);
+  const second=(first+1+Math.floor(random()*(exhibitionProfiles.length-1)))%exhibitionProfiles.length;
+  const profiles=[first,second].map(i=>{
+    const p=exhibitionProfiles[i];
+    return {...p,hunt:p.hunt*(.82+random()*.36),defend:p.defend*(.8+random()*.4),caution:p.caution*(.89+random()*.22)};
   });
+  const lookup=Array.from({length:n*n},(_,i)=>neighbors(i,n).filter(j=>j>=0));
   let board = new Uint8Array(n * n), ply = 0, opening;
   return {
     n,
@@ -132,8 +211,10 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
     step() {
       if (ply === board.length) return null;
       const color = 1 + (ply % 2);
-      const excluded = ply === 0 && lastOpening?.n === n ? lastOpening.index : -1;
-      const { index, position } = choose(board, n, color, profiles[color - 1], random, excluded);
+      const firstMove=ply===0?openingFor(n,lastOpening,random):-1;
+      const { index, position } = firstMove<0
+        ? choose(board,n,color,profiles[color-1],profiles[2-color],random,lookup,ply)
+        : {index:firstMove,position:simulate(board,n,firstMove,color)};
       if (ply === 0) opening = { n, index };
       const captured = [0, 0, 0];
       let revived = 0;
@@ -508,9 +589,23 @@ function mountBackdrop(host) {
   const draw = (frame, animate = true) => {
     if (!bounds?.[0] || !bounds?.[1]) return;
     const [w,h]=bounds, cw=w/frame.width, ch=h/frame.height, board=frame.board, n=frame.width;
-    const r=limit(Math.min(cw,ch)*.26,4.2,12.2);
-    const coord = i => [((i%n+.5)*cw).toFixed(1),((Math.floor(i/n)+.5)*ch).toFixed(1)].map(Number);
+    const r=limit(Math.min(cw,ch)*(w<700?.24:.26),2.2,12.2);
     const paths=new Map(), figures=new Map(frame.figures.map(f=>[f.id,f])), fadingDots=new Map(frame.fadingDots.map(dot=>[dot.id,dot.retireMs]));
+    const round=n=>Math.round(n*10)/10, coordinates=[];
+    const basePitch=Math.min(cw,ch)*(w<700?1.12:1.16);
+    const coord=i=>{
+      if(coordinates[i])return coordinates[i];
+      const x=i%n, y=Math.floor(i/n), figure=figures.get(frame.unitAt[i]);
+      if(!figure)return coordinates[i]=[round((x+.5)*cw),round((y+.5)*ch)];
+      // Anchor every drawing in the same part of the screen, but use square
+      // cells inside it. A portrait screen no longer elongates the artwork.
+      const [l,t,r,b]=figure.box, midX=(l+r)/2, midY=(t+b)/2;
+      const pitch=Math.min(basePitch,(w-5)/Math.max(1,r-l),(h-5)/Math.max(1,b-t));
+      const halfW=(r-l)*pitch/2, halfH=(b-t)*pitch/2;
+      const x0=limit((midX+.5)*cw,halfW+2,w-halfW-2);
+      const y0=limit((midY+.5)*ch,halfH+2,h-halfH-2);
+      return coordinates[i]=[round(x0+(x-midX)*pitch),round(y0+(y-midY)*pitch)];
+    };
     const circle = (x,y,r) => 'M'+(x-r)+' '+y+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';
     const path=(color,id)=>{
       const own=figures.has(id)||fadingDots.has(id), key=own?id:'base-'+color;
@@ -529,6 +624,7 @@ function mountBackdrop(host) {
         if (xx<0||xx>=n||j>=board.length||board[j]!==c||figures.has(frame.unitAt[j])) continue;
         if (dx&&dy&&(board[i+dx]===c||board[i+n]===c)) continue;
         const [xxp,yyp]=coord(j), other=frame.unitAt[j];
+        if(w<700&&Math.hypot(xxp-x,yyp-y)>basePitch*2.7)continue;
         const linkLayer=fadingDots.has(id)?id:fadingDots.has(other)?other:0;
         path(c,linkLayer)[0]+='M'+x+' '+y+'L'+xxp+' '+yyp;
       }

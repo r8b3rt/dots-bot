@@ -55,7 +55,10 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': isDeveloper ? 'same-origin' : 'strict-origin-when-cross-origin',
   };
-  if (isPage) headers['Content-Security-Policy'] = "base-uri 'self'; object-src 'none'; form-action 'self'";
+  if (isPage) {
+    headers['Content-Security-Policy'] = "base-uri 'self'; object-src 'none'; form-action 'self'";
+    headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
+  }
   if (isDeveloper) {
     headers['Content-Security-Policy'] += "; frame-ancestors 'self'";
     headers['X-Frame-Options'] = 'SAMEORIGIN';
