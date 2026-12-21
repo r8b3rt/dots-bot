@@ -234,11 +234,24 @@ body::after {
 .art-demo .is-capture .art-demo-outline {
   stroke-dasharray: 1; animation: art-trace .56s var(--motion-ease) both;
 }
-.art-demo { transition: opacity .36s ease; }
+.art-demo { transition: opacity .32s ease; }
+.art-field-arriving {
+  transform-box: view-box; transform-origin: center;
+  animation: art-grid-grow .55s var(--motion-ease) both;
+}
+.art-field-departing { animation: art-grid-clear .38s ease-out both; pointer-events: none; }
+@keyframes art-grid-grow {
+  from { transform: scale(var(--art-field-from, 1)); opacity: 0; }
+  52% { opacity: .9; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes art-grid-clear { to { opacity: 0; } }
+:root[data-motion="off"] .art-field-arriving, :root[data-motion="off"] .art-field-departing { animation: none; }
+:root[data-motion="off"] .art-field-departing { display: none; }
 .art-board.art-resetting .art-demo { opacity: 0; }
 .menu-art[data-paused="true"] .art-board.art-resetting .art-demo { opacity: 1; }
 .menu-art[data-paused="true"] .art-board { opacity: 1; }
-.menu-art[data-paused="true"] .art-demo * { animation-play-state: paused; }
+.menu-art[data-paused="true"] :is(.art-demo *, .art-field-arriving, .art-field-departing) { animation-play-state: paused; }
 @keyframes art-place { from { opacity: .3; transform: scale(.2); } 62% { transform: scale(1.25); } }
 @keyframes art-ripple { from { opacity: .85; transform: scale(.72); } to { opacity: 0; transform: scale(1.75); } }
 @keyframes art-fill { from { opacity: 0; } 60% { opacity: 1; } }

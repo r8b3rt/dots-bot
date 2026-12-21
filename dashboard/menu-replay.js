@@ -298,7 +298,9 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
     [.21,.78,.12,.89,.52,.35,.66].map(y=>[Math.round(x*(width-1)),Math.round(y*(height-1))]));
   const bias=placement?0:Math.floor(random()*anchors.length);
   for(let t=0;t<motifs.length;t++) for(let i=0;i<anchors.length;i++) {
-    const motif=motifs[(t+design)%motifs.length], [anchorX,anchorY]=anchors[(i+bias)%anchors.length];
+    const motifIndex=(design+t*(placement?.stride??1))%motifs.length;
+    const motif=motifs[motifIndex], [anchorX,anchorY]=anchors[(i+bias)%anchors.length];
+    if(placement?.names?.has(motif.name))continue;
     const { left, right, top, bottom }=motif.bounds;
     const cx=Math.max(-left,Math.min(width-1-right,anchorX));
     const cy=Math.max(-top,Math.min(height-1-bottom,anchorY));
@@ -326,7 +328,7 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
       }
       if(!valid)break;
     }
-    if(valid)return {name:motif.name,box,zone:anchors[(i+bias)%anchors.length][2],cells:[...cells],links:[...links].map(key=>[Math.floor(key/board.length),key%board.length])};
+    if(valid)return {name:motif.name,motifIndex,box,zone:anchors[(i+bias)%anchors.length][2],cells:[...cells],links:[...links].map(key=>[Math.floor(key/board.length),key%board.length])};
   }
   return {name:'',cells:[],links:[]};
 }
@@ -370,7 +372,11 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
     board[i]=stones[j+1];unitAt[i]=stones[j+2];
   }
   let ply=checkpoint?.ply??0, serial=checkpoint?.serial??0;
-  let design=checkpoint?.design??Math.floor(random()*motifs.length);
+  const savedDesign=checkpoint?.design, savedStride=checkpoint?.motifStride;
+  let design=Number.isSafeInteger(savedDesign)&&savedDesign>=0?savedDesign%motifs.length:Math.floor(random()*motifs.length);
+  const gcd=(a,b)=>b?gcd(b,a%b):a;
+  let motifStride=Number.isSafeInteger(savedStride)&&savedStride>0&&savedStride<motifs.length?savedStride:7+design%13;
+  while(gcd(motifStride,motifs.length)!==1)motifStride++;
   const activeShapes=()=>[...units.values()].filter(unit=>unit.name);
   const insideBox=(x,y,[l,t,r,b],pad=0)=>x>=l-pad&&x<=r+pad&&y>=t-pad&&y<=b+pad;
   const create=(unit)=>{unit.id=++serial;units.set(unit.id,unit);return unit;};
@@ -388,9 +394,10 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       return [x,y,i,age*.22+(sameSide?0:64)+random()*56];
     }).sort((a,b)=>b[3]-a[3]);
     const fits=([l,t,r,b])=>!shapes.some(({box:[x,y,xx,yy]})=>l<=xx&&r>=x&&t<=yy&&b>=y);
-    const draft=planBackdropMotif(board,width,height,color,random,new Set(),design,{anchors,fits});
+    const names=new Set(shapes.map(s=>s.name));
+    const draft=planBackdropMotif(board,width,height,color,random,new Set(),design,{anchors,fits,names,stride:motifStride});
     if (!draft.cells.length) return null;
-    design=(design+1)%motifs.length;
+    design=(draft.motifIndex+motifStride)%motifs.length;
     used[draft.zone]=ply;
     return create({...draft,color,cursor:0,fadeAt:Infinity});
   }
@@ -451,7 +458,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
     checkpoint:()=>{
       const stones=[];
       for(let i=0;i<board.length;i++) if(board[i]) stones.push(i,board[i],unitAt[i]);
-      return {gallery:1,width,height,ply,serial,design,used:[...used],available:[...available],stones,nextMatchAt,lastMatchPocket,
+      return {gallery:1,width,height,ply,serial,design,motifStride,used:[...used],available:[...available],stones,nextMatchAt,lastMatchPocket,
         matches:matches.map(m=>({...m,board:[...m.board],fadeAt:Number.isFinite(m.fadeAt)?m.fadeAt:null})),
         jobIds:jobs.map(job=>job?.id??0),
         units:[...units.values()].map(unit=>({...unit,fadeAt:Number.isFinite(unit.fadeAt)?unit.fadeAt:null})),
@@ -705,7 +712,7 @@ function mountBackdrop(host) {
       const image=[];
       const step=Math.min(cw,ch)*.94, originX=(match.x+.5)*cw,originY=(match.y+.5)*ch;
       const xy=i=>[originX+(i%n-(n-1)/2)*step,originY+(Math.floor(i/n)-(n-1)/2)*step];
-      const connections=exhibitionThreads(board,n);
+      const connections=exhibitionThreads(board,n,{allowCrossings:false});
       for(const color of [1,2]) {
         const lines=['','','',''];
         if(score[color]){
@@ -871,7 +878,7 @@ function connectWorker(receive, failed) {
   return { postMessage: message => sharedWorker.postMessage({ ...message, channel }) };
 }
 
-const slow = { initial: 420, move: 440, capture: 1280, resume: 360, finish: 2400, fade: 400 };
+const slow = { initial: 420, move: 440, capture: 1280, resume: 360, finish: 2400, fade: 340, swap: 580 };
 const art = typeof document === 'undefined' ? null : document.querySelector('.menu-art');
 if (art) startReplay(art);
 const background = typeof document === 'undefined' ? null : document.querySelector('.ambient-games');
@@ -902,14 +909,14 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   });
 }
 
-// With NW-SE given priority, there is at most one diagonal in each square.
-// Its sides still remain visible, including when a diagonal forms a triangle.
+// For subdued ambient matches only, keep at most one diagonal per square.
+// The close-up draws every live link, including different colors crossing.
 function mayCross(board,n,i,excluded=()=>false){
   const a=i-1, b=i+n;
   return (board[a]===1 || board[a]===2) && board[a]===board[b] && !excluded(a) && !excluded(b);
 }
 
-export function exhibitionThreads(position, n) {
+export function exhibitionThreads(position, n, {allowCrossings=true}={}) {
   const edges=[];
   for(let i=0;i<position.length;i++){
     const color=position[i];
@@ -918,7 +925,7 @@ export function exhibitionThreads(position, n) {
     for(const [dx,dy] of backdropNeighborSteps){
       if(x+dx<0||x+dx>=n)continue;
       const j=i+dy*n+dx;
-      if(position[j]!==color || (dx===-1&&dy&&mayCross(position,n,i)))continue;
+      if(position[j]!==color || (!allowCrossings&&dx===-1&&dy&&mayCross(position,n,i)))continue;
       edges.push([i,j,color]);
     }
   }
@@ -931,6 +938,7 @@ function startReplay(art, timing = slow) {
   const board = art.querySelector('.art-board');
   const grid = board.querySelectorAll('.art-board-grid');
   const trims = board.querySelectorAll('.art-trim');
+  const field = board.querySelector('.art-field');
   const fallback = art.querySelector('.art-fallback');
   const stage = art.querySelector('.art-demo');
   const land = art.querySelector('.art-demo-land');
@@ -943,7 +951,7 @@ function startReplay(art, timing = slow) {
   const piecesByIndex = new Map(), areaByColor = new Map();
   const xy = n => 40 + n * 40;
   const format = n => String(n).padStart(2, '0');
-  let game, gameNo = 0, lastOpening, worker, waiting = false;
+  let game, gameNo = 0, lastOpening, worker, waiting = false, previousField;
   let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
   let delay = timing.initial, due = 0, action = advance;
@@ -959,8 +967,27 @@ function startReplay(art, timing = slow) {
     counters[1].textContent = score[1];
     counters[2].textContent = score[2];
   }
-  function reset() {
+  function reset({animateField=false}={}) {
+    const priorSize=game?.n;
     const size = exhibitionSize(Math.random, lastOpening);
+    const morph=animateField&&field&&priorSize&&priorSize!==size&&!reduce.matches
+      &&document.documentElement.dataset.motion!=='off';
+    previousField?.remove();
+    previousField=undefined;
+    field?.classList.remove('art-field-arriving');
+    if(morph){
+      const ghost=field.cloneNode(true);
+      ghost.setAttribute('class','art-field-departing');
+      const normalized=svg('g',{transform:'scale('+(xy(size)/xy(priorSize))+')'});
+      normalized.append(ghost);
+      field.after(normalized);
+      previousField=normalized;
+      ghost.addEventListener('animationend',()=>normalized.remove(),{once:true});
+      // Preserve the old border position while the new grid subdivides.
+      const fraction=n=>(n-1)/(n+1);
+      field.style.setProperty('--art-field-from',String(fraction(priorSize)/fraction(size)));
+      field.classList.add('art-field-arriving');
+    }
     if (!worker && asyncAvailable) {
       try {
         worker = connectWorker(({ frame, opening }) => {
@@ -982,6 +1009,7 @@ function startReplay(art, timing = slow) {
     } else game = createExhibition({ size, lastOpening });
     gameNo++;
     art.dataset.round = String(gameNo);
+    art.dataset.boardSize = String(size);
     art.dataset.ply = '0';
     const width = xy(game.n);
     board.style.setProperty('--art-stroke', String(game.n / 8));
@@ -1121,9 +1149,9 @@ function startReplay(art, timing = slow) {
         schedule(timing.finish, () => {
           board.classList.add('art-resetting');
           schedule(timing.fade, () => {
-            reset();
+            reset({animateField:true});
             board.classList.remove('art-resetting');
-            schedule(timing.resume, advance);
+            schedule(timing.swap, advance);
           });
         });
       });
@@ -1136,6 +1164,10 @@ function startReplay(art, timing = slow) {
     timer = undefined;
   }
   function sync() {
+    if(reduce.matches||document.documentElement.dataset.motion==='off'){
+      previousField?.remove();
+      field?.classList.remove('art-field-arriving');
+    }
     art.dataset.paused = String(off());
     if (button) {
       (buttonText ?? button).textContent = paused ? 'Смотреть' : 'Пауза';

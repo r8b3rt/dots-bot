@@ -33,11 +33,17 @@ test('mini-exhibition openings vary and produce early legal capture turns in mos
   assert.ok(pairings.size >= 9);
 });
 
-test('horizontal, vertical and diagonal links coexist without crossing diagonals', () => {
+test('miniature keeps both crossed diagonals plus horizontal and vertical neighbors', () => {
   const cross = Uint8Array.of(1, 2, 2, 1);
   const edges = exhibitionThreads(cross, 2);
-  assert.equal(edges.length, 1);
-  assert.ok(edges.every(([a,b,c]) => cross[a] === c && cross[b] === c));
+  assert.deepEqual(edges,[[0,3,1],[1,2,2]]);
+  assert.deepEqual(exhibitionThreads(cross,2,{allowCrossings:false}),[[0,3,1]]);
+  cross[0]=3;
+  assert.deepEqual(exhibitionThreads(cross,2),[[1,2,2]]);
+  cross[1]=4;
+  assert.deepEqual(exhibitionThreads(cross,2),[]);
+  const square=Uint8Array.of(1,1,1,1);
+  assert.equal(exhibitionThreads(square,2).length,6,'same-color diagonals also cross');
   const triangle = Uint8Array.of(1,1,0, 0,1,0, 0,0,0);
   assert.deepEqual(exhibitionThreads(triangle,3).map(([a,b])=>[a,b]).sort(), [[0,1],[0,4],[1,4]]);
   triangle[1]=3;
