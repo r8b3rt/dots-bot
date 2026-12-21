@@ -19,27 +19,27 @@ test('local refraction does not move the rest of the pigment', () => {
   assert.ok(changed > 100, 'the colour itself deforms near the pointer');
 });
 
-test('three or four edge pools stay separated and leave the middle clear', () => {
+test('five or six edge pools stay separated and leave the middle clear', () => {
   let count;
   for (const r of [.01,.88,.36,.95,.1,.79]) {
     const drops = makeDropLayout('page',()=>r,count);
     assert.notEqual(drops.length,count);
-    assert.ok(drops.length===3||drops.length===4);
+    assert.ok(drops.length===5||drops.length===6);
     assert.ok(drops.some(([x])=>x<.2) && drops.some(([x])=>x>.8));
     assert.ok(drops.some(([,y])=>y<.25) && drops.some(([,y])=>y>.75));
     for (const a of drops) for (const b of drops) {
-      if (a!==b) assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])>.35);
+      if (a!==b) assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])>.27);
     }
     const base = new Uint8ClampedArray(w*h*4);
     for (const t of [0,4,9,14]) {
       paintPigment(base,w,h,'page',false,t,drops);
-      for (const [x,y] of [[.43,.44],[.50,.50],[.57,.56]]) {
+      for (const [x,y] of [[.46,.47],[.50,.50],[.54,.53]]) {
         assert.ok(get(base,Math.floor(w*x),Math.floor(h*y))[3]<9);
       }
     }
     count=drops.length;
   }
-  for (const kind of ['preview','board']) assert.equal(makeDropLayout(kind,()=>.5).length,1);
+  for (const kind of ['preview','board']) assert.equal(makeDropLayout(kind,()=>.5).length,2);
 });
 
 test('an opposite swipe pulls from the opposite side of the original drop', () => {
@@ -67,8 +67,8 @@ test('a contact first expands the pigment, then pulls it back and settles', () =
 });
 
 test('role pages have more pigment, and the pools change shape as they drift', () => {
-  const section=makeDropLayout('section',()=>.5,3);
-  assert.equal(section.length,4);
+  const section=makeDropLayout('section',()=>.5,5);
+  assert.equal(section.length,6);
   const a=new Uint8ClampedArray(w*h*4), b=a.slice();
   paintPigment(a,w,h,'section',false,1,section);
   paintPigment(b,w,h,'section',false,2.1,section);

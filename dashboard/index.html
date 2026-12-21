@@ -54,7 +54,7 @@
     .metrics dt { color: var(--muted); font-size: .83rem; }
     .metrics dd { margin: .18rem 0 0; font: 1.18rem/1.5 var(--mono); overflow-wrap: anywhere; }
     .workspace { margin-top: 1rem; display: grid; grid-template-columns: minmax(0, 2.65fr) minmax(15rem, 1fr); gap: 1rem; align-items: start; }
-    .box { border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--panel); min-width: 0; overflow: hidden; box-shadow: var(--shadow); }
+    .box { border: 1px solid var(--line); border-radius: var(--card-radius); background: color-mix(in srgb, var(--panel) 86%, transparent); min-width: 0; overflow: hidden; box-shadow: var(--shadow); }
     .box-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; padding: .8rem 1rem; border-bottom: 1px solid var(--line); }
     .box-body { padding: .9rem 1rem; }
     .board-shell { display: grid; place-items: center; position: relative; padding: .5rem; background: var(--paper); }
@@ -157,7 +157,7 @@
     .metrics { gap: .75rem; background: transparent; padding: 0; border: 0; overflow: visible; }
     .metrics div {
       border: 1px solid var(--line) !important; border-radius: var(--card-radius);
-      background: var(--panel); box-shadow: var(--shadow); min-width: 0;
+      background: color-mix(in srgb, var(--panel) 86%, transparent); box-shadow: var(--shadow); min-width: 0;
     }
     .metrics dd { font-size: clamp(1rem, 2vw, 1.4rem); font-weight: 650; }
     .box-head { background: color-mix(in srgb, var(--panel) 90%, var(--paper)); }

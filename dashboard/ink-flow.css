@@ -40,7 +40,9 @@
 }
 .ink-backdrop > .ink-drift:not([data-rendered]) {
   background: radial-gradient(ellipse 31% 37% at 10% 18%, var(--ink-core), transparent),
-    radial-gradient(ellipse 31% 37% at 90% 82%, var(--ink-wake), transparent);
+    radial-gradient(ellipse 26% 25% at 90% 14%, var(--ink-wake), transparent),
+    radial-gradient(ellipse 26% 25% at 12% 83%, var(--ink-wake), transparent),
+    radial-gradient(ellipse 31% 37% at 90% 82%, var(--ink-core), transparent);
 }
 .board-shell:has(#board[hidden]) > .ink-drift { display: none; }
 

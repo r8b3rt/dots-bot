@@ -1,26 +1,30 @@
 // Low-resolution pigment map, smoothly enlarged by the browser. Pointer motion
 // refracts a small rectangle of the existing map; it never translates a layer.
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
-// Deliberate negative space: every page layout has pigment on both sides
-// and at opposite heights. The preview and playing surface get one pool each.
-const anchors = [[.12,.18],[.88,.18],[.12,.82],[.88,.82],[.50,.99],[.50,.01]];
-const threeSides = [[0,1,4],[2,3,5]];
+// Use separate edge pockets rather than increasing one broad red wash.
+const anchors = [[.13,.19],[.87,.19],[.13,.81],[.87,.81],[.50,.065],[.50,.935],[.035,.49],[.965,.51]];
+const fivePools = [[0,1,2,3,4],[0,1,2,3,5],[0,1,2,3,6],[0,1,2,3,7]];
+const sixPools = [[0,1,2,3,4,5],[0,1,2,3,6,7]];
+const backdropMin = 5;
 
 export function makeDropLayout(kind = 'page',random = Math.random,previous) {
   if (kind !== 'page' && kind !== 'section') {
-    const right = random() >= .5;
-    return [[(right ? .72 : .28) + (random()-.5)*.045, .58+(random()-.5)*.14,
-      .33+random()*.045,.35+random()*.05,.87+random()*.09]];
+    const flip=random()>=.5;
+    return [[.22,flip?.73:.28],[.78,flip?.27:.72]].map(([x,y])=>[
+      x+(random()-.5)*.045,y+(random()-.5)*.064,
+      .31+random()*.045,.34+random()*.052,.88+random()*.11,
+    ]);
   }
-  const section=kind==='section', min=3;
-  const count = previous===min ? min+1 : previous===min+1 ? min : min+Number(random()>=.5);
-  const variants = count===3 ? threeSides : [[0,1,2,3]];
+  const section=kind==='section';
+  const count=previous===backdropMin ? backdropMin+1 : previous===backdropMin+1 ? backdropMin : backdropMin+Number(random()>=.5);
+  const variants=count===backdropMin ? fivePools : sixPools;
   return variants[Math.floor(random()*variants.length)].map(i=>{
-    const [x,y] = anchors[i], edgeCenter = i>=4;
+    const [x,y]=anchors[i], edgeCenter=i>=4;
     return [
-      x+(random()-.5)*.05, y+(random()-.5)*.05,
-      (edgeCenter?.255:section?.35:.29)+random()*.04, (edgeCenter?.27:section?.38:.34)+random()*.042,
-      (edgeCenter?.64:.83)+random()*.10,
+      x+(random()-.5)*.035,y+(random()-.5)*.038,
+      (edgeCenter?.205:section?.33:.30)+random()*.043,
+      (edgeCenter?.25:section?.365:.35)+random()*.041,
+      (edgeCenter?.81:.91)+random()*.087,
     ];
   });
 }
@@ -34,9 +38,9 @@ function sceneDropCount(min) {
   return count;
 }
 const palette = {
-  dark: [[207,48,76],[219,70,91],.59],
-  light: [[181,51,95],[224,83,104],.39],
-  preview: [[222,66,100],[236,99,114],.60],
+  dark: [[216,43,73],[228,67,86],.73],
+  light: [[187,47,83],[227,80,103],.49],
+  preview: [[226,63,94],[241,94,105],.73],
 };
 
 export function paintPigment(out, w, h, kind = 'page', light = false, t = 0, drops = makeDropLayout(kind)) {
@@ -50,7 +54,7 @@ export function paintPigment(out, w, h, kind = 'page', light = false, t = 0, dro
   const u = new Float32Array(w), v = new Float32Array(h);
   for (let x = 0; x < w; x++) u[x] = Math.sin(x / w * (8 + aspect) + t * .37) + .36 * Math.sin(x / w * 26 - t * .29);
   for (let y = 0; y < h; y++) v[y] = Math.sin(y / h * 9.5 - t * .34) + .4 * Math.cos(y / h * 19 + t * .31);
-  const gain = kind === 'board' ? .50 : kind === 'section' ? 1.18 : 1;
+  const gain = kind === 'board' ? .64 : kind === 'section' ? 1.16 : 1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const xx = (x + .5)/w + .036*v[y] + .013*u[x]*v[y];
     const yy = (y + .5)/h + .037*u[x] - .015*u[x]*v[y];
@@ -152,8 +156,7 @@ function startWater() {
   const contrast = matchMedia('(forced-colors: active)');
   const surfaces = [];
   const pageKind=document.body.classList.contains('menu-page')?'page':'section';
-  const min=3;
-  const previous=2*min+1-sceneDropCount(min);
+  const previous=2*backdropMin+1-sceneDropCount(backdropMin);
   let hover = null, frame = 0, ambient = 0, last = -Infinity;
   const off = () => motion.matches || contrast.matches || root.dataset.motion === 'off';
   const light = () => root.dataset.theme === 'light' || (root.dataset.theme !== 'dark' && !dark.matches);
