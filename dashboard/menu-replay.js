@@ -366,19 +366,13 @@ export function backdropLattice(width,height,w,h) {
 }
 
 export function createBackdropGame({ width, height, random = Math.random, checkpoint }) {
-  // Around the menu, not just left for red and right for blue. Give each zone
-  // a turn before reusing one, with a little jitter within the chosen zone.
-  const zones=[[.135,.16],[.376,.16],[.624,.16],[.865,.16],[.865,.50],[.865,.84],[.624,.84],[.376,.84],[.135,.84],[.135,.50]];
-  const used=zones.map((_,i)=>checkpoint?.gallery===1?checkpoint.used[i]??-1:-1);
+  // Keep the legacy slot history readable by tabs running an older bundle.
+  const used=checkpoint?.used?.slice()??Array(10).fill(-1);
   const available=checkpoint?.available.slice()??[0,5,17];
   const dotLimit=backdropDotLimit(width,height);
-  const centers=zones.map(([x,y])=>[Math.round(x*(width-1)),Math.round(y*(height-1))]);
-  const noiseReserved=Uint8Array.from({length:width*height},(_,i)=>Number(centers.some(([x,y])=>
-    ((i%width-x)/6)**2+((Math.floor(i/width)-y)/7)**2<=1)));
   const pockets=[[.12,.33],[.88,.67],[.13,.68],[.87,.32],[.36,.34],[.64,.67],[.65,.33],[.35,.67],[.25,.48],[.75,.52]];
   const matches=(checkpoint?.matches??[]).map(m=>({...m,board:Uint8Array.from(m.board),fadeAt:m.fadeAt??Infinity}));
   let nextMatchAt=checkpoint?.nextMatchAt??24, lastMatchPocket=checkpoint?.lastMatchPocket??-1;
-  const lastFigureZone=()=>[...units.values()].findLast(u=>u.name)?.zone;
   const unitAt=checkpoint?.unitAt?Uint32Array.from(checkpoint.unitAt):new Uint32Array(width*height);
   const units=new Map(checkpoint?.units.map(unit=>[unit.id,{...unit,fadeAt:unit.fadeAt??Infinity}]));
   const jobs=checkpoint?.jobIds.map(id=>units.get(id)??null)??[null,null,null];
@@ -405,19 +399,26 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
     if(ply<unit.fadeAt)unit.fadeAt=Infinity;
   }
   function plan(color, shapes) {
-    const last=lastFigureZone(), lastX=zones[last]?.[0];
-    const anchors=centers.map(([x,y],i)=>{
-      const sameSide=lastX!=null&&((zones[i][0]>.5)===(lastX>.5));
-      const age=Math.min(380,ply-used[i]);
-      // Do not sweep from left to right. Break same-side streaks without fixing a route.
-      return [x,y,i,age*.22+(sameSide?0:64)+random()*56];
-    }).sort((a,b)=>b[3]-a[3]);
+    // Sample the whole lattice instead of snapping to ten persistent slots.
+    // Prefer open space around the card, but keep the middle in the draw.
+    const phaseX=random(), phaseY=random(), visited=new Set(), anchors=[];
+    const last=shapes.at(-1)?.box;
+    for(let i=0;i<80;i++){
+      const u=(phaseX+i*.7548776662)%1, v=(phaseY+i*.5698402910)%1;
+      const x=Math.floor(u*width), y=Math.floor(v*height), index=y*width+x;
+      if(visited.has(index))continue;
+      visited.add(index);
+      const edge=Math.max(Math.abs(u-.5),Math.abs(v-.5));
+      const distance=last?Math.hypot(u-(last[0]+last[2]+1)/(2*width),v-(last[1]+last[3]+1)/(2*height)):.5;
+      const sector=(Math.floor((Math.atan2(v-.5,u-.5)+Math.PI)*4/Math.PI)+8)%8;
+      anchors.push([x,y,sector,random()+edge*.85+Math.min(distance,.4)*.7]);
+    }
+    anchors.sort((a,b)=>b[3]-a[3]);
     const fits=box=>!shapes.some(s=>boxesOverlap(box,s.box,1))&&!matches.some(m=>boxesOverlap(box,matchBox(m),1));
     const names=new Set(shapes.map(s=>s.name));
     const draft=planBackdropMotif(board,width,height,color,random,new Set(),design,{anchors,fits,names,stride:motifStride});
     if (!draft.cells.length) return null;
     design=(draft.motifIndex+motifStride)%motifs.length;
-    used[draft.zone]=ply;
     return create({...draft,color,cursor:0,fadeAt:Infinity});
   }
   function tickMatches() {
@@ -509,7 +510,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         const blocked=i=>{
           if(board[i])return true;
           const x=i%width,y=Math.floor(i/width);
-          return noiseReserved[i]||shapes.some(s=>insideBox(x,y,s.box,1))||matches.some(m=>insideBox(x,y,matchBox(m),1));
+          return shapes.some(s=>insideBox(x,y,s.box,1))||matches.some(m=>insideBox(x,y,matchBox(m),1));
         };
         const quadrant=i=>(i%width>=width/2?1:0)+(Math.floor(i/width)>=height/2?2:0);
         const scatter=[0,0,0,0];
@@ -713,7 +714,7 @@ function mountBackdrop(host) {
   };
   let delay = 0, due = 0, bounds;
   const navigating = () => document.documentElement.hasAttribute('data-dots-navigating');
-  const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.dataset.motion==='off';
+  const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.hasAttribute('data-menu-morph') || document.documentElement.dataset.motion==='off';
   const limit = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
   const size = () => {
     bounds = [host.clientWidth,host.clientHeight];
@@ -1031,7 +1032,7 @@ function startReplay(art, timing = slow) {
   let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
   let delay = timing.initial, due = 0, action = advance;
-  const off = () => paused || !visible || document.body.dataset.menuView==='background' || document.hidden || document.documentElement.hasAttribute('data-dots-navigating') || document.documentElement.dataset.motion==='off';
+  const off = () => paused || !visible || document.body.dataset.menuView==='background' || document.documentElement.hasAttribute('data-menu-morph') || document.hidden || document.documentElement.hasAttribute('data-dots-navigating') || document.documentElement.dataset.motion==='off';
 
   function svg(tag, fields) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -1247,35 +1248,78 @@ function mountMenuViews(page) {
   const root=document.documentElement;
   const reduce=matchMedia("(prefers-reduced-motion: reduce)");
   const clickable="a, button, input, select, summary, label, textarea, [role=button], [contenteditable]";
-  let motion, scroll=0, down, first, touchAt=0;
+  let moving, queued, scroll=0, down, first, touchAt=0;
   const current=()=>page.dataset.menuView;
-  const canAnimate=()=>root.dataset.motion!=="off"&&!reduce.matches;
-  function show(view) {
+  const canAnimate=()=>root.dataset.motion!=="off"&&!reduce.matches&&!document.hidden;
+  const signal=()=>window.dispatchEvent(new Event("dots-menu-view-change"));
+  function applyView(view) {
     const prev=current();
     if(prev===view)return;
-    const animate=canAnimate()&&prev!=="background"&&view!=="background"&&typeof shell.animate==="function";
-    const from=animate?shell.getBoundingClientRect():null;
-    motion?.cancel();
     if(view==="background"){
       scroll=window.scrollY;
       if(shell.contains(document.activeElement))document.activeElement?.blur();
     }
     shell.inert=view==="background";
     page.dataset.menuView=view;
-    if(prev==="background") window.scrollTo({top:scroll,behavior:"instant"});
-    if(from){
-      const to=shell.getBoundingClientRect();
-      const transform="translate("+(from.left-to.left)+"px,"+(from.top-to.top)+"px) scale("+(from.width/to.width)+","+(from.height/to.height)+")";
-      motion=shell.animate([{transform,transformOrigin:"top left"},{transform:"none",transformOrigin:"top left"}],
-        {duration:420,easing:"cubic-bezier(.22,1,.36,1)"});
-    }
-    window.dispatchEvent(new Event("dots-menu-view-change"));
+    if(prev==="background")window.scrollTo({top:scroll,behavior:"instant"});
   }
+  const clipping=({top,right,bottom,left})=>{
+    const insets=[top,innerWidth-right,innerHeight-bottom,left].map(x=>Math.max(0,Math.round(x))+"px");
+    return "inset("+insets.join(" ")+" round 24px)";
+  };
+  function finish(state){
+    if(moving!==state)return;
+    moving=undefined;
+    state.animations.forEach(animation=>animation.cancel());
+    state.veil.remove();
+    applyView(state.view);
+    delete root.dataset.menuMorph;
+    signal();
+    const next=queued;queued=undefined;
+    if(next&&next!==current())show(next);
+  }
+  function show(view) {
+    if(moving){queued=view;return;}
+    const prev=current();
+    if(prev===view)return;
+    if(!prev||prev==="background"||view==="background"||!canAnimate()||typeof shell.animate!=="function"||!globalThis.CSS?.supports("clip-path", "inset(5px round 2px)")){
+      applyView(view);signal();return;
+    }
+    // The content stays at its real dimensions; only the lightweight frame
+    // changes shape. Layout switches once, behind that frame.
+    const from=clipping(shell.getBoundingClientRect());
+    const veil=document.createElement("div");
+    veil.className="menu-morph-veil";veil.setAttribute("aria-hidden","true");
+    veil.style.clipPath=from;page.append(veil);
+    const state=moving={view,veil,animations:[]};
+    delete root.dataset.dotsIntro;
+    root.dataset.menuMorph="leaving";signal();
+    const play=(el,keyframes,options)=>{
+      const a=el.animate(keyframes,{fill:"both",...options});state.animations.push(a);return a;
+    };
+    void (async()=>{
+      await play(shell,[{opacity:1},{opacity:0}],{duration:92,easing:"ease-out"}).finished;
+      if(moving!==state)return;
+      root.dataset.menuMorph="frame";
+      applyView(view);
+      const to=clipping(shell.getBoundingClientRect());
+      await play(veil,[{clipPath:from},{clipPath:to}],{duration:246,easing:"cubic-bezier(.22,.72,.24,1)"}).finished;
+      if(moving!==state)return;
+      root.dataset.menuMorph="arriving";
+      await play(shell,[{opacity:0},{opacity:1}],{duration:164,easing:"ease-out"}).finished;
+      finish(state);
+    })().catch(()=>finish(state));
+  }
+  window.addEventListener("resize",()=>{if(moving)finish(moving);});
+  const followMotion=()=>{if(moving&&!canAnimate())finish(moving);};
+  window.addEventListener("dots-motion-change",followMotion);
+  reduce.addEventListener("change",followMotion);
+  document.addEventListener("visibilitychange",followMotion);
   function zone(target){
     if(!(target instanceof Element)||target.closest(clickable))return null;
     return shell.contains(target)?"expanded":"background";
   }
-  function toggle(view){ show(current()===view?"normal":view); }
+  function toggle(view){ show((queued??moving?.view??current())===view?"normal":view); }
   page.addEventListener("dblclick",event=>{
     if(event.button!==0||(touchAt&&performance.now()-touchAt<550))return;
     const view=zone(event.target);

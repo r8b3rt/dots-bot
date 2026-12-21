@@ -395,3 +395,10 @@ body::after {
   .menu-page[data-menu-view="expanded"] .menu-resource { min-height: 45px; }
 }
 :root[data-motion="off"] .menu-shell { transition: none; }
+
+.menu-morph-veil {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: linear-gradient(115deg, light-dark(#fafdff, #19263a) 18%, light-dark(#edf2fc, #242640) 64%, light-dark(#f9e9ee, #33243a));
+}
+:root[data-menu-morph] .menu-shell { z-index:1; transition:none; }
+:root[data-menu-morph="frame"] .menu-shell { pointer-events:none; }

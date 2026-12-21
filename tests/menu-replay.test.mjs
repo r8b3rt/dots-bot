@@ -152,6 +152,28 @@ test('the first frame is already populated on narrow and wide screens', () => {
   }
 });
 
+test('new galleries use varied anchors, without crowding the artwork', () => {
+  for(const [width,height] of [[46,42],[58,58]]) {
+    const xs=new Set(), ys=new Set(), sites=new Set();
+    for(let seed=1;seed<=12;seed++) {
+      const game=createBackdropGame({width,height,random:randomFrom(Math.imul(seed,0x9e3779b9))});
+      const frame=primeBackdrop(game);
+      const figures=frame.figures.filter(f=>f.complete&&!f.fading);
+      assert.ok(figures.length>=7, 'seed '+seed+' on '+width+'x'+height);
+      for(const [i,figure] of frame.figures.entries()) {
+        const {left,top}=backdropMotifs.find(m=>m.name===figure.name).bounds;
+        const [l,t,r,b]=figure.box;
+        assert.ok(l>=0&&t>=0&&r<width&&b<height);
+        assert.ok(!frame.figures.slice(0,i).some(other=>boxesOverlap(other.box,figure.box,1)));
+        const x=l-left,y=t-top;
+        xs.add(x);ys.add(y);sites.add(x+','+y);
+      }
+    }
+    assert.ok(xs.size>=width/2 && ys.size>=height/2);
+    assert.ok(sites.size>=55);
+  }
+});
+
 test('background checkpoints resume mid-drawing and mid-fade without moving existing dots', () => {
   const random=()=>.327;
   const game=createBackdropGame({width:45,height:30,random});

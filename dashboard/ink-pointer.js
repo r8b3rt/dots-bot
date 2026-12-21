@@ -245,7 +245,7 @@ function installClickEffect(off) {
   });
   document.querySelector('[data-dots-motion]')?.after(button);
   sync();
-  const canPlay=()=>enabled&&!off()&&!document.hidden;
+  const canPlay=()=>enabled&&!off()&&!document.hidden&&!document.documentElement.hasAttribute("data-menu-morph");
   window.addEventListener('pointerdown',event=>{
     if(!canPlay()||event.button!==0||event.isPrimary===false||event.target.closest?.('[data-dots-click-effect]'))return;
     show(event.target,event.clientX,event.clientY,event.pointerType==='touch'?100:126);
@@ -354,7 +354,8 @@ function startWater() {
     }
     if (active) frame = requestAnimationFrame(sample);
   }
-  const restarting = () => root.hasAttribute('data-dots-navigating');
+  const morphing=()=>root.hasAttribute('data-menu-morph');
+  const restarting = () => root.hasAttribute('data-dots-navigating') || morphing();
   const restart = (repaint = true) => {
     cancelAnimationFrame(frame); frame = 0;
     clearInterval(ambient); ambient = 0;
@@ -430,12 +431,13 @@ function startWater() {
   });
   const resized = new ResizeObserver(entries => {
     rects();
-    for (const entry of entries) size(surfaces.find(s => s.host === entry.target));
+    if (!morphing()) for (const entry of entries) size(surfaces.find(s => s.host === entry.target));
   });
   for (const s of surfaces) { visibility.observe(s.host); resized.observe(s.host); }
   window.addEventListener('scroll',rects,{ passive:true,capture:true });
   window.addEventListener('dots-theme-change',restart);
   window.addEventListener('dots-navigation-change',()=>restart(false));
+  window.addEventListener('dots-menu-view-change',()=>restart(!morphing()));
   document.addEventListener('visibilitychange',restart);
   motion.addEventListener('change',restart);
   contrast.addEventListener('change',restart);
