@@ -50,6 +50,17 @@
   width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65;
   stroke-linecap: round; stroke-linejoin: round;
 }
+.menu-preferences { display: flex; align-items: center; gap: 5px; }
+.motion-switch {
+  display: grid; place-items: center; width: 37px; height: 37px; flex: none;
+  padding: 0; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+  background: light-dark(#e9edf7, #131c2c); color: var(--muted);
+}
+.motion-switch svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.motion-switch:hover { color: var(--ink); }
+.motion-switch[aria-pressed="true"] { color: light-dark(#a33f49, #ffab99); }
+.motion-switch[aria-pressed="true"] .motion-slash { display: none; }
+@media (max-width: 720px) { .motion-switch { width: 46px; height: 50px; } }
 .login-mast {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   column-gap: .55rem; row-gap: 13px;
@@ -69,24 +80,45 @@
 }
 
 
-/* Navigation snapshots ease between real page geometry, never moving layout. */
+/* One composited fade is cheaper than resizing separate views of the card,
+   header and board. Component-level entrances still work away from navigation. */
 @view-transition { navigation: auto; }
-.entry-card, .player-header, .masthead > .wrap { view-transition-name: dots-stage; }
-::view-transition-group(dots-stage) {
-  animation-duration: .35s;
-  animation-timing-function: cubic-bezier(.22,.72,.23,1);
-  border-radius: 17px;
-  overflow: clip;
+::view-transition { pointer-events: none; }
+::view-transition-group(root), ::view-transition-old(root) { animation: none; }
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+::view-transition-new(root) { animation: dots-page-arrive .25s ease-out both; }
+@keyframes dots-page-arrive { from { opacity: 0; } to { opacity: 1; } }
+:root[data-auth-forward] .login-card { view-transition-name: dots-auth-card; }
+::view-transition-group(dots-auth-card) { animation: none; z-index: 1; }
+::view-transition-old(dots-auth-card) { animation: dots-auth-exit .2s ease-out both; }
+@keyframes dots-auth-exit { to { opacity: 0; transform: scale(1.035); } }
+@supports selector(:active-view-transition) {
+  html :is(.entry-card, .layout > .stack, .layout > aside > *, .masthead + main, .login-card form:not([hidden])) { animation: none !important; }
 }
-::view-transition-old(root) { animation-duration: .17s; }
-::view-transition-new(root) { animation-duration: .29s; }
-::view-transition-old(dots-stage) { animation-duration: .19s; }
-::view-transition-new(dots-stage) { animation-duration: .29s; }
-html:active-view-transition :is(.entry-card, .layout > .stack, .layout > aside > *, .masthead + main) { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 :root[data-motion="off"]::view-transition-group(*),
 :root[data-motion="off"]::view-transition-old(*),
 :root[data-motion="off"]::view-transition-new(*) { animation-duration: .001ms; }
+
+:root[data-motion="off"] { scroll-behavior: auto; }
+:root[data-motion="off"] * { transition-duration: 0s !important; }
+:root[data-motion="off"] :not(.ambient-board, .ambient-team, .ambient-pulse, .menu-art .art-demo *) { animation: none !important; }
+
+/* Local palette changes use one unbroken page snapshot, unlike navigation. */
+@property --dots-theme-radius { syntax: '<length>'; inherits: false; initial-value: 0px; }
+:root[data-theme-sweep]::view-transition { pointer-events: none; }
+:root[data-theme-sweep]::view-transition-group(root),
+:root[data-theme-sweep]::view-transition-old(root) { animation: none; }
+:root[data-theme-sweep]::view-transition-old(root),
+:root[data-theme-sweep]::view-transition-new(root) { mix-blend-mode: normal; }
+:root[data-theme-sweep]::view-transition-new(root) {
+  animation: dots-theme-sweep .61s cubic-bezier(.36,.1,.23,1) both;
+  mask-image: radial-gradient(circle at var(--theme-x) var(--theme-y), #000 max(0px, calc(var(--dots-theme-radius) - 48px)), transparent var(--dots-theme-radius));
+}
+@keyframes dots-theme-sweep {
+  from { --dots-theme-radius: 0px; }
+  to { --dots-theme-radius: calc(var(--theme-reach) + 52px); }
+}
 
 .ink-contact {
   position: absolute; width: 0; height: 0; pointer-events: none;

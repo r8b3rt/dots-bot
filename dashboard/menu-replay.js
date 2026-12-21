@@ -325,7 +325,8 @@ function mountBackdrop(host) {
   const contrast = matchMedia('(forced-colors: active)');
   let stopped = false, worker, workerTried=false, pending=false, timer, round=0, game, current, action;
   let delay = 0, due = 0, bounds;
-  const off = () => stopped || reduce.matches || contrast.matches || document.hidden;
+  const navigating = () => document.documentElement.hasAttribute('data-dots-navigating');
+  const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.dataset.motion==='off';
   const limit = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
   const size = () => {
     bounds = [host.clientWidth,host.clientHeight];
@@ -435,6 +436,8 @@ function mountBackdrop(host) {
   }).observe(host);
   document.addEventListener('dots-exhibition-pause',event=>{stopped=event.detail;sync();});
   document.addEventListener('visibilitychange',sync);
+  window.addEventListener('dots-navigation-change',sync);
+  window.addEventListener('dots-motion-change',sync);
   reduce.addEventListener('change',sync); contrast.addEventListener('change',sync);
   schedule(220,reset);
 }
@@ -511,6 +514,7 @@ function startReplay(art, timing = slow) {
   let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
   let delay = timing.initial, due = 0, action = advance;
+  const off = () => paused || !visible || document.hidden || document.documentElement.hasAttribute('data-dots-navigating') || document.documentElement.dataset.motion==='off';
 
   function svg(tag, fields) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -656,7 +660,7 @@ function startReplay(art, timing = slow) {
 
   function arm() {
     clearTimeout(timer);
-    if (paused || !visible || document.hidden || waiting) return;
+    if (off() || waiting) return;
     due = performance.now() + delay;
     timer = setTimeout(() => { timer = undefined; action(); }, delay);
   }
@@ -705,12 +709,12 @@ function startReplay(art, timing = slow) {
     timer = undefined;
   }
   function sync() {
-    art.dataset.paused = String(paused || !visible || document.hidden);
+    art.dataset.paused = String(off());
     if (button) {
       (buttonText ?? button).textContent = paused ? 'Смотреть' : 'Пауза';
       button.setAttribute('aria-label', paused ? 'Смотреть демонстрационные партии' : 'Поставить демонстрационные партии на паузу');
     }
-    if (paused || !visible || document.hidden) suspend();
+    if (off()) suspend();
     else if (timer === undefined) arm();
   }
   function setPaused(next) {
@@ -724,6 +728,8 @@ function startReplay(art, timing = slow) {
   });
   if (!button) document.addEventListener('dots-exhibition-pause', event => setPaused(event.detail || reduce.matches));
   document.addEventListener('visibilitychange', sync);
+  window.addEventListener('dots-navigation-change',sync);
+  window.addEventListener('dots-motion-change',sync);
   reduce.addEventListener('change', () => {
     if (reduce.matches) paused = true;
     sync();

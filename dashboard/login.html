@@ -29,7 +29,7 @@
 </head>
 <body>
   <div class="ink-backdrop" aria-hidden="true"><div class="ink-drift" aria-hidden="true"></div></div>
-  <main class="entry-card" aria-labelledby="title">
+  <main class="entry-card login-card" aria-labelledby="title">
     <header class="login-mast">
       <p class="menu-kicker">Панель разработчика</p>
       <div class="theme-switch" role="group" aria-label="Цветовая тема">
@@ -124,15 +124,8 @@
         });
         if (response.ok) {
           signedIn = true;
-          const card = document.querySelector('.entry-card');
-          if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden && card.animate) {
-            try {
-              await card.animate([
-                { transform: 'scale(1)', opacity: 1 },
-                { transform: 'scale(1.045,1.055)', opacity: .96 },
-              ], { duration: 205, easing: 'cubic-bezier(.22,.72,.23,1)', fill: 'forwards' }).finished;
-            } catch {}
-          }
+          // Let successful sign-in bloom in the outgoing snapshot without delaying navigation.
+          if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.dataset.authForward='';
           location.replace('/developer');
         } else if (response.status === 401) {
           showMessage(passwordMode ? 'Неверный пароль.' : 'Неверный токен.');

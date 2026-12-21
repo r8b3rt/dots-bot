@@ -344,7 +344,6 @@
             <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8a8.6 8.6 0 1 0 11.3 11.3Z"/></svg></span>
           </label>
         </div>
-      <button id="motion" type="button" aria-pressed="true">Анимация</button>
       <button id="keys" type="button" aria-label="Горячие клавиши">?</button>
     </nav>
   </header>
@@ -646,7 +645,8 @@
   let state, pending, review, playback, hover, animation, threatJob, duelTimer;
   let cell = 20;
   let pan = [0, 0], fitted = true, frameRequest = 0;
-  let territoryOn = true, threatsOn = false, motionOn = true;
+  let territoryOn = true, threatsOn = false;
+  const motionOn = () => document.documentElement.dataset.motion !== "off";
   let masks, threats, resultDismissed = false;
 
   function newId() {
@@ -855,7 +855,7 @@
     for (const color of ['red', 'blue']) {
       const element = $(`${color}Score`);
       const value = String(scores[color]);
-      if (element.textContent !== value && motionOn && !reduceMotion.matches && !review) {
+      if (element.textContent !== value && motionOn() && !reduceMotion.matches && !review) {
         element.animate?.([{ transform: 'scale(1.32)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
       }
       element.textContent = value;
@@ -1242,7 +1242,7 @@
   }
 
   function captureAreas(captured) {
-    if (!captured.length || !motionOn || reduceMotion.matches || review) return null;
+    if (!captured.length || !motionOn() || reduceMotion.matches || review) return null;
     const { owners, live, n } = state;
     const colors = new Uint8Array(owners.length);
     for (const wall of [1, 2]) {
@@ -1282,7 +1282,7 @@
     const maxX = Math.min(n - 1, Math.ceil((width - left) / cell) + 1);
     const maxY = Math.min(n - 1, Math.ceil((height - top) / cell) + 1);
     const colors = palette ??= readPalette();
-    const anim = !review && motionOn && !reduceMotion.matches && animation && now - animation.from < 520 ? animation : null;
+    const anim = !review && motionOn() && !reduceMotion.matches && animation && now - animation.from < 520 ? animation : null;
     if (!anim) animation = null;
     const age = anim ? clamp((now - anim.from) / 520, 0, 1) : 1;
 
@@ -1793,11 +1793,11 @@
     });
     click('showBoard', () => { resultDismissed = true; render(); });
     click('keys', () => $('keyHelp').showModal());
-    click('motion', () => {
-      motionOn = !motionOn;
-      $('motion').setAttribute('aria-pressed', String(motionOn));
-      document.documentElement.dataset.motion = motionOn ? 'on' : 'off';
-      if (!motionOn) for (const color of ['red', 'blue']) $(`${color}Score`).getAnimations().forEach((anim) => anim.cancel());
+    window.addEventListener('dots-motion-change', () => {
+      if (!motionOn()) {
+        animation = null;
+        for (const color of ['red', 'blue']) $(`${color}Score`).getAnimations().forEach(anim => anim.cancel());
+      }
       queueDraw();
     });
     click('territory', () => {

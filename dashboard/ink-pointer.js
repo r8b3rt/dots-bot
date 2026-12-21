@@ -261,13 +261,14 @@ function startWater() {
     }
     if (active) frame = requestAnimationFrame(sample);
   }
-  const restart = () => {
+  const restarting = () => root.hasAttribute('data-dots-navigating');
+  const restart = (repaint = true) => {
     cancelAnimationFrame(frame); frame = 0;
     clearInterval(ambient); ambient = 0;
     hover = null;
     const then=performance.now();
-    for (const s of surfaces) { s.wake=null; s.ambientAt=then; s.contact?.remove(); s.contact=null; size(s,true); }
-    if (!off() && !document.hidden) {
+    for (const s of surfaces) { s.wake=null; s.ambientAt=then; s.contact?.remove(); s.contact=null; if(repaint) size(s,true); else restore(s); }
+    if (!off() && !document.hidden && !restarting()) {
       ambient=setInterval(()=>{
         const now=performance.now();
         for(const s of surfaces){
@@ -283,7 +284,7 @@ function startWater() {
   };
   const rects = () => { for (const s of surfaces) s.rect = null; };
   const pointEffect = (event,tap) => {
-    if (off() || (tap&&event.button!==0) || (event.target instanceof Element &&
+    if (off() || restarting() || (tap&&event.button!==0) || (event.target instanceof Element &&
         event.target.closest('button, input, select, a')) || (!tap&&event.pointerType==='touch'&&event.target.id==='board')) return;
     let current, rect;
     for (let i=surfaces.length-1;i>=0;i--) {
@@ -343,10 +344,11 @@ function startWater() {
   for (const s of surfaces) { visibility.observe(s.host); resized.observe(s.host); }
   window.addEventListener('scroll',rects,{ passive:true,capture:true });
   window.addEventListener('dots-theme-change',restart);
+  window.addEventListener('dots-navigation-change',()=>restart(false));
   document.addEventListener('visibilitychange',restart);
   motion.addEventListener('change',restart);
   contrast.addEventListener('change',restart);
-  new MutationObserver(restart).observe(root,{ attributes:true,attributeFilter:['data-motion'] });
+  window.addEventListener('dots-motion-change',()=>restart(false));
   restart();
 }
 if (typeof document !== 'undefined') startWater();

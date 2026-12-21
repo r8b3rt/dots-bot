@@ -65,6 +65,9 @@ test('главное меню и режим игрока открываются 
   assert.equal(menu.status, 200);
   assert.match(menu.body, /href="\/theme\.css"/);
   assert.match(menu.body, /<script type="module" src="\/menu-replay\.js"><\/script>/);
+  assert.match(menu.body, /<button[^>]+type="button"[^>]+data-dots-motion/);
+  assert.equal((menu.body.match(/\bdata-dots-motion\b/g) ?? []).length,1);
+  assert.doesNotMatch((await get(port, '/developer')).body, /data-dots-motion/);
   const replay = await get(port, '/menu-replay.js');
   assert.equal(replay.status, 200);
   assert.match(replay.headers['content-type'], /^text\/javascript/);
@@ -101,6 +104,7 @@ test('главное меню и режим игрока открываются 
   const web = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
   const player = await get(port, '/play');
   assert.equal(player.status, 200);
+  assert.doesNotMatch(player.body, /\b(?:data-dots-motion|id="motion")/);
   assert.equal(player.body, web.replace('<body>', '<body data-hosted-player>')
     .replaceAll('../dashboard/theme-preference.js', '/theme-preference.js')
     .replaceAll('../dashboard/ink-flow.css', '/ink-flow.css')
