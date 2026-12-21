@@ -1019,9 +1019,9 @@ function startReplay(art, timing = slow) {
       rect.setAttribute('width', span);
       rect.setAttribute('height', span);
     });
-    const end=xy(game.n-1)+3, before=end-17;
-    trims[0]?.setAttribute('d','M37 54V37H54 M'+before+' '+end+'H'+end+'V'+before);
-    trims[1]?.setAttribute('d','M'+before+' 37H'+end+'V54 M37 '+before+'V'+end+'H54');
+    const start=width/2-8,end=xy(game.n-1)+.5;
+    trims[0]?.setAttribute('d','M'+start+' 39.5h16 M39.5 '+start+'v16');
+    trims[1]?.setAttribute('d','M'+start+' '+end+'h16 M'+end+' '+start+'v16');
     art.dataset.turn='red';
     fallback.setAttribute('display', 'none');
     stage.removeAttribute('display');
@@ -1207,11 +1207,11 @@ function startReplay(art, timing = slow) {
 /* Home-only presentation modes. Keep both live boards mounted and keep
  * double-clicks on links and controls available to their usual handlers. */
 function mountMenuViews(page) {
-  const shell=page.querySelector(".menu-shell"), tools=page.querySelector(".menu-view-tools");
-  if(!shell||!tools)return;
-  const root=document.documentElement, buttons=[...tools.querySelectorAll("button[data-menu-view]")];
+  const shell=page.querySelector(".menu-shell");
+  if(!shell)return;
+  const root=document.documentElement;
   const reduce=matchMedia("(prefers-reduced-motion: reduce)");
-  const clickable="a, button, input, select, summary, label, textarea, [role=button], [contenteditable], .menu-view-tools";
+  const clickable="a, button, input, select, summary, label, textarea, [role=button], [contenteditable]";
   let motion, scroll=0, down, first, touchAt=0;
   const current=()=>page.dataset.menuView;
   const canAnimate=()=>root.dataset.motion!=="off"&&!reduce.matches;
@@ -1223,11 +1223,10 @@ function mountMenuViews(page) {
     motion?.cancel();
     if(view==="background"){
       scroll=window.scrollY;
-      if(shell.contains(document.activeElement))buttons[0].focus({preventScroll:true});
+      if(shell.contains(document.activeElement))document.activeElement?.blur();
     }
     shell.inert=view==="background";
     page.dataset.menuView=view;
-    for(const button of buttons)button.setAttribute("aria-pressed",String(button.dataset.menuView===view));
     if(prev==="background") window.scrollTo({top:scroll,behavior:"instant"});
     if(from){
       const to=shell.getBoundingClientRect();
@@ -1242,7 +1241,6 @@ function mountMenuViews(page) {
     return shell.contains(target)?"expanded":"background";
   }
   function toggle(view){ show(current()===view?"normal":view); }
-  for(const button of buttons)button.addEventListener("click",()=>toggle(button.dataset.menuView));
   page.addEventListener("dblclick",event=>{
     if(event.button!==0||(touchAt&&performance.now()-touchAt<550))return;
     const view=zone(event.target);
@@ -1269,12 +1267,7 @@ function mountMenuViews(page) {
       first=undefined;touchAt=now;toggle(p.view);
     }else first={...p,at:now};
   },{passive:true});
-  document.addEventListener("keydown",event=>{
-    if(event.key!=="Escape"||current()==="normal"||event.defaultPrevented)return;
-    event.preventDefault(); show("normal");
-  });
   show("normal");
-  tools.hidden=false;
 }
 
 if (typeof document !== "undefined" && document.body?.classList.contains("menu-page")) mountMenuViews(document.body);

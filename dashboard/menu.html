@@ -14,7 +14,7 @@
 <body class="entry-page menu-page">
   <div class="ink-backdrop" aria-hidden="true"><div class="ink-drift" aria-hidden="true"></div></div>
   <div class="ambient-games" aria-hidden="true"></div>
-  <main class="entry-card menu-shell" id="dots-main-menu">
+  <main class="entry-card menu-shell">
     <div class="menu-content">
       <header class="menu-mast">
         <p class="menu-kicker">Тактическая игра</p>
@@ -84,10 +84,10 @@
           <linearGradient id="blue-area" x1="40" y1="220" x2="180" y2="380" gradientUnits="userSpaceOnUse"><stop stop-color="#b1d5ff" stop-opacity=".28"/><stop offset="1" stop-color="#4f79c4" stop-opacity=".09"/></linearGradient>
         </defs>
         <g class="art-field">
-          <rect x="39.5" y="39.5" width="321" height="321" rx="4" class="art-border art-board-grid"/>
-          <rect x="40" y="40" width="320" height="320" class="art-board-grid" fill="url(#art-grid)"/>
-          <path class="art-trim red-trim" d="M37 54V37H54 M346 363H363V346"/>
-          <path class="art-trim blue-trim" d="M346 37H363V54 M37 346V363H54"/>
+          <rect x="39.5" y="39.5" width="321" height="321" rx="8" class="art-border art-board-grid"/>
+          <rect x="40" y="40" width="320" height="320" rx="7.5" class="art-board-grid art-grid-pattern" fill="url(#art-grid)"/>
+          <path class="art-trim red-trim" d="M192 39.5h16 M39.5 192v16"/>
+          <path class="art-trim blue-trim" d="M192 360.5h16 M360.5 192v16"/>
         </g>
         <g class="art-fallback">
           <path class="art-blue" fill="url(#blue-area)" d="M80 240 120 200 160 240V280L120 320H80L40 280Z"/>
@@ -114,9 +114,5 @@
       <span class="art-index art-status" aria-hidden="true">Мини-партия</span>
     </div>
   </main>
-  <div class="menu-view-tools" role="group" aria-label="Вид главной" hidden>
-    <button class="entry-control" type="button" aria-controls="dots-main-menu" aria-pressed="false" data-menu-view="background" title="Двойной клик по фону"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4"/><path d="M8 16l3-4 2 2 3-4 3 6M8 9h.01"/></svg>Фон</button>
-    <button class="entry-control" type="button" aria-controls="dots-main-menu" aria-pressed="false" data-menu-view="expanded" title="Двойной клик по меню"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9V6h3m6 0h3v3m0 6v3h-3m-6 0H6v-3"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Развернуть</button>
-  </div>
 </body>
 </html>

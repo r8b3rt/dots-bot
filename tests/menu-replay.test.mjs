@@ -169,10 +169,10 @@ test('background checkpoints resume mid-drawing and mid-fade without moving exis
   for(let i=0;i<200;i++) assert.deepEqual(resumed.step(),game.step());
 });
 
-test('all 131 silhouettes are distinct, compact figures made from legal dot links', () => {
-  assert.equal(backdropMotifs.length,131);
-  assert.equal(new Set(backdropMotifs.map(m=>m.name)).size,131);
-  assert.equal(new Set(backdropMotifs.map(m=>JSON.stringify(m.walks))).size,131);
+test('all 143 silhouettes are distinct, compact figures made from legal dot links', () => {
+  assert.equal(backdropMotifs.length,143);
+  assert.equal(new Set(backdropMotifs.map(m=>m.name)).size,143);
+  assert.equal(new Set(backdropMotifs.map(m=>JSON.stringify(m.walks))).size,143);
   for(const [w,h] of [[16,30],[46,30],[58,46]])for(let i=0;i<backdropMotifs.length;i++){
     const motif=backdropMotifs[i], board=new Uint8Array(w*h);
     assert.ok(motif.bounds.right-motif.bounds.left<=14 && motif.bounds.bottom-motif.bounds.top<=13,motif.name);
