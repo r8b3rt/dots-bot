@@ -23,13 +23,16 @@ export function paintPigment(out, w, h, kind = 'page', light = false, t = 0) {
     const coolAngle=ny*.15-.075+Math.sin(ny*5.2+t*.38+1.6)*.060;
     const warmStrength=.78+.15*Math.cos(ny*4.15-t*.37);
     const coolStrength=.80+.13*Math.cos(ny*3.65+t*.29+1);
+    // These fold amplitudes depend on scanline and time, never on x.
+    const warmRidge=.47+.25*Math.sin(ny*5+t*.30);
+    const coolRidge=.54+.24*Math.cos(ny*4.7-t*.27);
     for(let x=0;x<w;x++){
       const nx=(x+.5)/w;
       const warm=smooth(.52,1.04,nx+warmAngle)*warmStrength;
       const cool=smooth(.52,1.04,1-nx+coolAngle)*coolStrength;
       // The soft inner fold is part of each band and never a separate blob.
-      const warmFold=smooth(.18,.73,warm)*(.47+.25*Math.sin(ny*5+t*.30));
-      const coolFold=smooth(.14,.66,cool)*(.54+.24*Math.cos(ny*4.7-t*.27));
+      const warmFold=smooth(.18,.73,warm)*warmRidge;
+      const coolFold=smooth(.14,.66,cool)*coolRidge;
       const weight=Math.max(.001,warm+cool);
       const idx=(y*w+x)*4;
       for(let j=0;j<3;j++){
@@ -133,6 +136,11 @@ export function paintWakePatch(base,out,w,h,field) {
       bendX+=nx*slope-ny*turn;
       bendY+=ny*slope+nx*turn;
       glint+=slope;
+    }
+    if(bendX===0&&bendY===0&&glint===0) {
+      const src=(y*w+x)*4;
+      out[dest]=base[src];out[dest+1]=base[src+1];out[dest+2]=base[src+2];out[dest+3]=base[src+3];
+      continue;
     }
     const sx=clamp(x+clamp(bendX,-7,7),0,w-1), sy=clamp(y+clamp(bendY,-7,7),0,h-1);
     const ix=Math.floor(sx),iy=Math.floor(sy),i=(iy*w+ix)*4;

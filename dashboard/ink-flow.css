@@ -91,17 +91,35 @@
 @keyframes dots-copy-appear { from { opacity: .24; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes dots-art-appear { from { opacity: .24; } to { opacity: 1; } }
 
-/* One composited fade is cheaper than resizing separate views of the card,
-   header and board. Component-level entrances still work away from navigation. */
+/* The background stays in place. Each route owns its foreground snapshot, so
+   a wide header never stretches into a narrow card (or vice versa). */
 @view-transition { navigation: auto; }
 ::view-transition { pointer-events: none; }
 ::view-transition-group(root), ::view-transition-old(root) { animation: none; }
 ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
-::view-transition-new(root) { animation: dots-page-arrive .25s ease-out both; }
-@keyframes dots-page-arrive { from { opacity: 0; } to { opacity: 1; } }
+::view-transition-new(root) { animation: dots-page-arrive .32s ease-out both; }
+@keyframes dots-page-arrive { from { opacity: .14; } to { opacity: 1; } }
+:root:not([data-theme-sweep]) .menu-shell { view-transition-name: dots-menu; }
+:root:not([data-theme-sweep]) .login-card { view-transition-name: dots-login; }
+:root:not([data-theme-sweep]) .player-header { view-transition-name: dots-player; }
+:root:not([data-theme-sweep]) .masthead > .wrap { view-transition-name: dots-panel; }
 :root[data-auth-forward] .login-card { view-transition-name: dots-auth-card; }
+::view-transition-group(dots-menu), ::view-transition-group(dots-login),
+::view-transition-group(dots-player), ::view-transition-group(dots-panel),
 ::view-transition-group(dots-auth-card) { animation: none; z-index: 1; }
-::view-transition-old(dots-auth-card) { animation: dots-auth-exit .2s ease-out both; }
+::view-transition-new(dots-menu), ::view-transition-new(dots-login),
+::view-transition-new(dots-player), ::view-transition-new(dots-panel) {
+  animation: dots-route-in .38s cubic-bezier(.22,.67,.26,1) both;
+  mix-blend-mode: normal;
+}
+::view-transition-old(dots-menu), ::view-transition-old(dots-login),
+::view-transition-old(dots-player), ::view-transition-old(dots-panel) {
+  animation: dots-route-out .18s ease-in both;
+  mix-blend-mode: normal;
+}
+@keyframes dots-route-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes dots-route-out { to { opacity: 0; transform: translateY(-6px); } }
+::view-transition-old(dots-auth-card) { animation: dots-auth-exit .22s ease-out both; }
 @keyframes dots-auth-exit { to { opacity: 0; transform: scale(1.035); } }
 @supports selector(:active-view-transition) {
   html:not([data-dots-intro]) :is(.entry-card, .layout > .stack, .layout > aside > *, .masthead + main, .login-card form:not([hidden])) { animation: none !important; }

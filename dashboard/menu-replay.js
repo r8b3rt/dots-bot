@@ -202,10 +202,17 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
   // a turn before reusing one, with a little jitter within the chosen zone.
   const zones=[[.14,.20],[.49,.12],[.84,.20],[.91,.51],[.84,.79],[.50,.88],[.15,.80],[.09,.49]];
   const used=checkpoint?.used.slice()??zones.map(()=>-1), available=checkpoint?.available.slice()??[0,5,17];
-  const unitAt=checkpoint?Uint32Array.from(checkpoint.unitAt):new Uint32Array(width*height);
+  const unitAt=checkpoint?.unitAt?Uint32Array.from(checkpoint.unitAt):new Uint32Array(width*height);
   const units=new Map(checkpoint?.units.map(unit=>[unit.id,{...unit,fadeAt:unit.fadeAt??Infinity}]));
   const jobs=checkpoint?.jobIds.map(id=>units.get(id)??null)??[null,null,null];
-  let board=checkpoint?Uint8Array.from(checkpoint.board):new Uint8Array(width*height);
+  let board=checkpoint?.board?Uint8Array.from(checkpoint.board):new Uint8Array(width*height);
+  // Sparse triples replace whole-grid copies on every background move. Read
+  // the previous layout as well so a deploy doesn't wipe an existing scene.
+  const stones=checkpoint?.stones;
+  if(stones) for(let j=0;j<stones.length;j+=3) {
+    const i=stones[j];
+    board[i]=stones[j+1];unitAt[i]=stones[j+2];
+  }
   let ply=checkpoint?.ply??0, serial=checkpoint?.serial??0;
   let design=checkpoint?.design??Math.floor(random()*motifs.length);
   const activeShapes=()=>[...units.values()].filter(unit=>unit.name);
@@ -231,10 +238,14 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
   }
   return {
     frame,
-    checkpoint:()=>({width,height,ply,serial,design,used:[...used],available:[...available],
-      board:[...board],unitAt:[...unitAt],jobIds:jobs.map(job=>job?.id??0),
-      units:[...units.values()].map(unit=>({...unit,fadeAt:Number.isFinite(unit.fadeAt)?unit.fadeAt:null})),
-    }),
+    checkpoint:()=>{
+      const stones=[];
+      for(let i=0;i<board.length;i++) if(board[i]) stones.push(i,board[i],unitAt[i]);
+      return {width,height,ply,serial,design,used:[...used],available:[...available],stones,
+        jobIds:jobs.map(job=>job?.id??0),
+        units:[...units.values()].map(unit=>({...unit,fadeAt:Number.isFinite(unit.fadeAt)?unit.fadeAt:null})),
+      };
+    },
     step() {
       ply++;
       // Retire only the artwork that has already dissolved. Existing stones
@@ -343,7 +354,9 @@ function mountBackdrop(host) {
     try {
       const s=JSON.parse(sessionStorage.getItem(storageKey));
       if(s && Number.isInteger(s.width) && s.width>=16 && s.width<=58 && Number.isInteger(s.height) && s.height>=30 && s.height<=46 &&
-          Number.isSafeInteger(s.ply) && s.ply>=backdropOpening && s.board?.length===s.width*s.height && s.unitAt?.length===s.board.length &&
+          Number.isSafeInteger(s.ply) && s.ply>=backdropOpening &&
+          (s.board?.length===s.width*s.height && s.unitAt?.length===s.board.length ||
+            Array.isArray(s.stones)&&s.stones.length%3===0&&s.stones.length<=s.width*s.height*3) &&
           s.used?.length===8 && s.available?.length===3 && s.jobIds?.length===3 && Array.isArray(s.units)) return s;
     } catch {}
   };
@@ -391,7 +404,10 @@ function mountBackdrop(host) {
     }
     for(const [key,{color,id,lines}] of paths) {
       const figure=figures.get(id), node=layer(key,color,figure?.retireMs??fadingDots.get(id),figure);
-      node.links.setAttribute('d',lines[0]);node.stones.setAttribute('d',lines[1]);node.dead.setAttribute('d',lines[2]);
+      if(!node.previous||node.previous[0]!==lines[0])node.links.setAttribute('d',lines[0]);
+      if(!node.previous||node.previous[1]!==lines[1])node.stones.setAttribute('d',lines[1]);
+      if(!node.previous||node.previous[2]!==lines[2])node.dead.setAttribute('d',lines[2]);
+      node.previous=lines;
     }
     for(const [key,node] of layers) if(!paths.has(key)) {node.group.remove();layers.delete(key);}
     if (animate && frame.index>=0) {

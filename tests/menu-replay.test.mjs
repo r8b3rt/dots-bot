@@ -118,6 +118,12 @@ test('background checkpoints resume mid-drawing and mid-fade without moving exis
   const resumed=createBackdropGame({width:snapshot.width,height:snapshot.height,checkpoint:snapshot,random});
   assert.deepEqual(resumed.frame(),game.frame());
   assert.deepEqual(resumed.checkpoint(),snapshot);
+  const {stones,...metadata}=snapshot;
+  const visible=game.frame();
+  const oldSnapshot={...metadata,board:[...visible.board],unitAt:[...visible.unitAt]};
+  const legacy=createBackdropGame({width:snapshot.width,height:snapshot.height,checkpoint:oldSnapshot,random});
+  assert.deepEqual(legacy.frame(),visible);
+  assert.ok(JSON.stringify(snapshot).length<JSON.stringify(oldSnapshot).length);
   for(let i=0;i<200;i++) assert.deepEqual(resumed.step(),game.step());
 });
 
