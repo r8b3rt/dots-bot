@@ -192,7 +192,7 @@ function startWater() {
     if (!layer || !context) continue;
     layer.append(canvas);
     layer.dataset.lightBands = '2';
-    surfaces.push({ host, layer, canvas, context, kind, visible: true, base: null, old: null, wake: null });
+    surfaces.push({ host,layer,canvas,context,kind,visible:true,base:null,old:null,wake:null,phase:0,ambientAt:0 });
   }
   if (!surfaces.length) return;
   const size = (s, force = false) => {
@@ -205,12 +205,12 @@ function startWater() {
     s.base = s.context.createImageData(w,h);
     s.old=s.wake=null;
     s.waves=[];
-    baseline(s, performance.now());
+    baseline(s);
     s.layer.dataset.rendered = '';
   };
-  function baseline(s, now) {
+  function baseline(s) {
     if (!s.base) return;
-    paintPigment(s.base.data, s.w, s.h, s.kind, light(), off() ? 0 : now/1000);
+    paintPigment(s.base.data,s.w,s.h,s.kind,light(),s.phase);
     s.context.putImageData(s.base,0,0);
     s.old = null;
   }
@@ -265,11 +265,20 @@ function startWater() {
     cancelAnimationFrame(frame); frame = 0;
     clearInterval(ambient); ambient = 0;
     hover = null;
-    for (const s of surfaces) { s.wake = null; s.contact?.remove(); s.contact=null; size(s,true); }
+    const then=performance.now();
+    for (const s of surfaces) { s.wake=null; s.ambientAt=then; s.contact?.remove(); s.contact=null; size(s,true); }
     if (!off() && !document.hidden) {
-      ambient = setInterval(() => {
-        for (const s of surfaces) if (s.visible && !s.wake && !s.waves?.length) baseline(s,performance.now());
-      }, 64);
+      ambient=setInterval(()=>{
+        const now=performance.now();
+        for(const s of surfaces){
+          const dt=Math.min(48,now-s.ambientAt);
+          s.ambientAt=now;
+          if(!s.visible||s.wake||s.waves?.length)continue;
+          // Hold the local light phase during refraction; never jump to the wall clock.
+          s.phase+=dt*.00048;
+          baseline(s);
+        }
+      },36);
     }
   };
   const rects = () => { for (const s of surfaces) s.rect = null; };

@@ -1,3 +1,5 @@
+import { backdropMotifs as motifs } from './backdrop-motifs.js';
+
 // Lightweight, independent demo opponents. No match data, server calls or arena strategy code.
 const colors = ['', 'red', 'blue'];
 const neighbors = (i, n, h = n) => {
@@ -153,28 +155,15 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
 
 // Each outline is a group of grid walks. Its edges are only rendered after
 // both endpoints have actually been played and are still alive.
-const motifs = [
-  { name:'sun', walks:[
-    [[-1,-2],[1,-2],[2,-1],[2,1],[1,2],[-1,2],[-2,1],[-2,-1],[-1,-2]],
-    [[0,-2],[0,-3]],[[2,0],[3,0]],[[0,2],[0,3]],[[-2,0],[-3,0]],
-    [[1,-2],[2,-3]],[[2,1],[3,2]],[[-1,2],[-2,3]],[[-2,-1],[-3,-2]],
-  ] },
-  { name:'house', walks:[
-    [[-2,0],[0,-2],[2,0],[2,2],[-2,2],[-2,0]],
-    [[-2,0],[2,0]],[[-1,2],[-1,1],[0,1],[0,2]],
-  ] },
-  { name:'car', walks:[
-    [[-3,1],[-3,0],[-2,0],[-1,-1],[1,-1],[2,0],[3,0],[3,1],[-3,1]],
-    [[0,-1],[0,0],[2,0]],[[-2,1],[-2,2]],[[2,1],[2,2]],
-  ] },
-];
-
-function planBackdropMotif(board,width,height,color,random,reserved,design) {
-  const anchors=(color===1?[.105,.13,.17]:[.895,.87,.83]).flatMap(x=>
-    [.21,.78,.13,.86,.54,.35,.66].map(y=>[Math.round(x*(width-1)),Math.round(y*(height-1))]));
+export function planBackdropMotif(board,width,height,color,random,reserved,design) {
+  const anchors=(color===1?[.12,.15,.19,.25,.34]:[.88,.85,.81,.75,.66]).flatMap(x=>
+    [.21,.78,.12,.89,.52,.35,.66].map(y=>[Math.round(x*(width-1)),Math.round(y*(height-1))]));
   const bias=Math.floor(random()*anchors.length);
   for(let t=0;t<motifs.length;t++) for(let i=0;i<anchors.length;i++) {
-    const motif=motifs[(t+design)%motifs.length], [cx,cy]=anchors[(i+bias)%anchors.length];
+    const motif=motifs[(t+design)%motifs.length], [anchorX,anchorY]=anchors[(i+bias)%anchors.length];
+    const { left, right, top, bottom }=motif.bounds;
+    const cx=Math.max(-left,Math.min(width-1-right,anchorX));
+    const cy=Math.max(-top,Math.min(height-1-bottom,anchorY));
     const cells=new Set(), links=new Set();
     let valid=true;
     const point=(x,y)=>{
@@ -212,19 +201,21 @@ export function createBackdropGame({ width, height, random = Math.random }) {
     [fronts[i],fronts[j]] = [fronts[j],fronts[i]];
   }
   let board = new Uint8Array(width*height), ply = 0;
-  let plans=[null,null,null], reserved=new Set(), stamp=0;
+  let plans=[null,null,null], upcoming, reserved=new Set(), stamp=0,nextPlan=72;
   const opening=Math.floor(random()*motifs.length);
   const motifCells=new Uint8Array(board.length), motifLinks=[];
-  const replan=()=>{
-    plans=[null,null,null]; reserved=new Set();
+  const prepare=()=>{
+    const pair=[null,null,null];
     for(const color of [1,2]){
       const p=planBackdropMotif(board,width,height,color,random,reserved,(opening+stamp+color-1)%motifs.length);
       for(const i of p.cells) {reserved.add(i);motifCells[i]=1;}
       for(const [a,b] of p.links) motifLinks.push([a,b,color]);
-      plans[color]=p;
+      pair[color]=p;
     }
     stamp+=2;
+    return pair;
   };
+  const replan=()=>{plans=upcoming??prepare();upcoming=prepare();};
   replan();
   const empty = Array.from({length:board.length},(_,i)=>i);
   const slot = Int32Array.from(empty);
@@ -234,7 +225,7 @@ export function createBackdropGame({ width, height, random = Math.random }) {
       if (!empty.length) return null;
       const color = 1 + (ply % 2);
       const [fx,fy] = fronts[(ply < 24 ? Math.floor(ply/2) : Math.floor((ply-24)/6))%fronts.length];
-      if (ply && ply%72===0 && empty.length>54) replan();
+      if (ply>=nextPlan && empty.length>84 && plans.every(p=>!p?.cells.length)) {replan();nextPlan=ply+72;}
       let intended;
       if(ply>=24) while(plans[color].cells.length) {
         const move=plans[color].cells.shift(); reserved.delete(move);
@@ -366,7 +357,7 @@ function mountBackdrop(host) {
   function reset() {
     size();
     if (!bounds[0]||!bounds[1]) {schedule(180,reset);return;}
-    const [w,h]=bounds, width=limit(Math.round(w/42),16,48), height=limit(Math.round(h/40),30,44);
+    const [w,h]=bounds, width=limit(Math.round(w/31),16,58), height=limit(Math.round(h/36),30,46);
     host.dataset.round=String(++round);
     if (typeof Worker==='function'&&!workerTried) {
       workerTried=true;
@@ -460,8 +451,10 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
 
 function startReplay(art, timing = slow) {
   const button = art.querySelector('.art-toggle');
+  const buttonText = button?.querySelector('.art-toggle-text');
   const board = art.querySelector('.art-board');
   const grid = board.querySelectorAll('.art-board-grid');
+  const trims = board.querySelectorAll('.art-trim');
   const fallback = art.querySelector('.art-fallback');
   const stage = art.querySelector('.art-demo');
   const land = art.querySelector('.art-demo-land');
@@ -520,6 +513,10 @@ function startReplay(art, timing = slow) {
       rect.setAttribute('width', span);
       rect.setAttribute('height', span);
     });
+    const end=xy(game.n-1)+3, before=end-17;
+    trims[0]?.setAttribute('d','M37 54V37H54 M'+before+' '+end+'H'+end+'V'+before);
+    trims[1]?.setAttribute('d','M'+before+' 37H'+end+'V54 M37 '+before+'V'+end+'H54');
+    art.dataset.turn='red';
     fallback.setAttribute('display', 'none');
     stage.removeAttribute('display');
     piecesByIndex.clear();
@@ -640,6 +637,7 @@ function startReplay(art, timing = slow) {
   }
   function present(frame) {
     drawMove(frame);
+    art.dataset.turn=frame.color==='red'?'blue':'red';
     const captured = frame.captured[1] + frame.captured[2];
     showState(captured ? 'Захват +' + captured
       : frame.revived ? 'Ожили +' + frame.revived : 'Ход ' + format(frame.ply), frame.score);
@@ -669,7 +667,7 @@ function startReplay(art, timing = slow) {
   function sync() {
     art.dataset.paused = String(paused || !visible || document.hidden);
     if (button) {
-      button.textContent = paused ? 'Смотреть' : 'Пауза';
+      (buttonText ?? button).textContent = paused ? 'Смотреть' : 'Пауза';
       button.setAttribute('aria-label', paused ? 'Смотреть демонстрационные партии' : 'Поставить демонстрационные партии на паузу');
     }
     if (paused || !visible || document.hidden) suspend();

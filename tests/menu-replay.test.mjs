@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMove } from '../bot/index.js';
-import { createBackdropGame, createExhibition } from '../dashboard/menu-replay.js';
+import { createBackdropGame, createExhibition, planBackdropMotif } from '../dashboard/menu-replay.js';
+import { backdropMotifs } from '../dashboard/backdrop-motifs.js';
 
 function randomFrom(seed) {
   return () => {
@@ -86,6 +87,22 @@ test('fullscreen exhibition spreads out and completes one long legal rectangular
   }
   assert.equal(ply,690);
   assert.ok(sectors.size >= 7);
-  for(const name of ['sun','house','car'])assert.ok(motifs.get(name)>=6,name);
+  assert.ok(motifs.size>=4,'the same game includes several different silhouettes');
   assert.ok(frame===null);
+});
+
+test('all 30 requested silhouettes plus the sun fit a live board', () => {
+  assert.equal(backdropMotifs.length,31);
+  assert.equal(new Set(backdropMotifs.map(m=>m.name)).size,31);
+  for(const [w,h] of [[16,30],[46,30],[58,46]])for(let i=0;i<backdropMotifs.length;i++){
+    const motif=backdropMotifs[i], board=new Uint8Array(w*h);
+    const plan=planBackdropMotif(board,w,h,1,randomFrom(i+6),new Set(),i);
+    assert.equal(plan.name,motif.name,motif.name+' on '+w+' × '+h);
+    assert.ok(plan.cells.length>=12,motif.name);
+    assert.equal(new Set(plan.cells).size,plan.cells.length);
+    assert.ok(plan.cells.every(n=>n>=0&&n<board.length));
+    const cells=new Set(plan.cells);
+    assert.ok(plan.links.every(([a,b])=>cells.has(a)&&cells.has(b)&&a!==b&&
+      Math.max(Math.abs(a%w-b%w),Math.abs(Math.floor(a/w)-Math.floor(b/w)))===1),motif.name);
+  }
 });

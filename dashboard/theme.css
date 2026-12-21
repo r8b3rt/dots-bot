@@ -317,3 +317,43 @@ body::after {
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .ambient-games { display: none; }
 }
+
+
+/* Miniature match rail echoes the markings along the edge of the board. */
+.art-caption {
+  inset: 20px 21px auto; display: flex; justify-content: space-between;
+  align-items: center; gap: .55rem;
+  padding: 0 0 .58rem; border-bottom: 1px solid #e4dff020;
+  letter-spacing: .13em; color: #e4ddf0;
+}
+.art-live { display: inline-flex; min-width: 0; align-items: center; gap: .48rem; }
+.art-live i {
+  width: 7px; height: 7px; flex: none; border-radius: 50%;
+  color: #ffb799; background: currentColor;
+  box-shadow: 0 0 10px currentColor; transition: color .24s ease, box-shadow .24s ease;
+}
+.menu-art[data-turn="blue"] .art-live i { color: #b6d2fb; }
+.menu-art[data-paused="true"] .art-live i { color: #a4a8ba; box-shadow: none; }
+.art-score {
+  display: inline-grid; grid-template-columns: minmax(2ch,auto) 1ch minmax(2ch,auto);
+  align-items: center; text-align: center; flex: none;
+  border: 1px solid #e4dff02d; border-radius: 8px; background: #17192bc2;
+  padding: .29rem .42rem; letter-spacing: 0; color: #eee8f5;
+}
+.art-caption .art-score strong { padding: 0; font-size: .96rem; font-variant-numeric: tabular-nums; }
+.art-score .art-red-score { color: #ffc0af; }
+.art-score .art-blue-score { color: #bed6ff; }
+.art-caption .art-score b { color: #b7adc5; }
+.art-trim { fill: none; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.art-trim.red-trim { stroke: #f7a58d92; }
+.art-trim.blue-trim { stroke: #9ec7ff93; }
+.art-toggle { display: inline-flex; align-items: center; gap: .45rem; }
+.art-toggle svg { width: 13px; height: 13px; fill: currentColor; }
+.art-toggle .art-play-icon { display: none; }
+.menu-art[data-paused="true"] .art-toggle .art-play-icon { display: block; }
+.menu-art[data-paused="true"] .art-toggle .art-pause-icon { display: none; }
+@media (max-width: 720px) {
+  .art-caption { inset: 12px 14px auto; padding-bottom: .45rem; }
+  .art-toggle { bottom: 10px; min-width: 86px; }
+  .art-status { max-width: 50%; text-align: end; line-height: 1.25; }
+}

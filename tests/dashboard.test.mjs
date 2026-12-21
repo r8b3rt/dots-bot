@@ -68,6 +68,9 @@ test('главное меню и режим игрока открываются 
   const replay = await get(port, '/menu-replay.js');
   assert.equal(replay.status, 200);
   assert.match(replay.headers['content-type'], /^text\/javascript/);
+  const motifs = await get(port, '/backdrop-motifs.js');
+  assert.equal(motifs.status, 200);
+  assert.match(motifs.body, /backdropMotifs/);
   const theme = await get(port, '/theme.css');
   assert.equal(theme.status, 200);
   assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');

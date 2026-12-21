@@ -64,11 +64,14 @@
     </div>
     <div class="menu-art">
         <div class="ink-drift" aria-hidden="true"></div>
-      <div class="art-caption" aria-hidden="true">
-        <span>Красные <strong class="art-red-score">3</strong></span>
-        <b>:</b>
-        <span><strong class="art-blue-score">2</strong> Синие</span>
-      </div>
+      <header class="art-caption" aria-label="Демонстрационная партия">
+        <span class="art-live"><i aria-hidden="true"></i>Мини-партия</span>
+        <span class="art-score">
+          <strong class="art-red-score" aria-label="Очки красных">3</strong>
+          <b aria-hidden="true">:</b>
+          <strong class="art-blue-score" aria-label="Очки синих">2</strong>
+        </span>
+      </header>
       <svg class="art-board" viewBox="0 0 400 400" fill="none" aria-hidden="true">
         <defs>
           <pattern id="art-grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40"/></pattern>
@@ -77,6 +80,8 @@
         </defs>
         <rect x="39.5" y="39.5" width="321" height="321" rx="4" class="art-border art-board-grid"/>
         <rect x="40" y="40" width="320" height="320" class="art-board-grid" fill="url(#art-grid)"/>
+        <path class="art-trim red-trim" d="M37 54V37H54 M346 363H363V346"/>
+        <path class="art-trim blue-trim" d="M346 37H363V54 M37 346V363H54"/>
         <g class="art-fallback">
           <path class="art-blue" fill="url(#blue-area)" d="M80 240 120 200 160 240V280L120 320H80L40 280Z"/>
           <path class="art-red" fill="url(#red-area)" d="M160 120 200 80H240L280 120 320 160V200L280 240 240 280 200 240V200L160 160Z"/>
@@ -94,7 +99,11 @@
           <g class="art-demo-land"/><g class="art-demo-links"/><g class="art-demo-pieces"/><g class="art-demo-pulse"/>
         </g>
       </svg>
-      <button class="art-toggle" type="button" hidden>Пауза</button>
+      <button class="art-toggle" type="button" hidden>
+        <svg class="art-pause-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.5h2.3v9H4.5zm4.7 0h2.3v9H9.2z"/></svg>
+        <svg class="art-play-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.3v9.4L12 8z"/></svg>
+        <span class="art-toggle-text">Пауза</span>
+      </button>
       <span class="art-index art-status" aria-hidden="true">Мини-партия</span>
     </div>
   </main>
