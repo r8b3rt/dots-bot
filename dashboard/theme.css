@@ -96,18 +96,36 @@ summary.entry-control { display: list-item; }
 /* Dots atmosphere: a fixed lattice with color concentrated around the play area. */
 body {
   min-height: 100dvh;
+  isolation: isolate;
   --field-size: 22px;
   --field-dot: light-dark(#72698266, #a5a9c350);
   --field-blue: light-dark(#97b9e35c, #3e619b55);
   --field-red: light-dark(#ef908977, #a83b456b);
   background:
-    radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / var(--field-size) var(--field-size),
-    url("atlas.svg") center / 100% 100% no-repeat,
     radial-gradient(ellipse at 97% 12%, var(--field-red), transparent 62%),
     radial-gradient(ellipse at 5% 71%, var(--field-red), transparent 49%),
     radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
   background-attachment: fixed;
 }
+body::before, body::after {
+  content: ""; position: fixed; pointer-events: none;
+}
+body::before {
+  inset: -10%; z-index: -2;
+  background: url("atlas.svg") center / 100% 100% no-repeat;
+  animation: field-drift 29s ease-in-out infinite;
+}
+body::after {
+  inset: 0; z-index: -1;
+  background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / var(--field-size) var(--field-size);
+}
+@keyframes field-drift {
+  0%, 100% { transform: translate(-2.2%, 1.6%) scale(1.02) rotate(-1.5deg); opacity: .84; }
+  26%      { transform: translate(2.4%, -1.6%) scale(1.075) rotate(.6deg); opacity: 1; }
+  54%      { transform: translate(3%, 2.2%) scale(1.045) rotate(1.5deg); opacity: .88; }
+  78%      { transform: translate(-1.9%, -2.1%) scale(1.09) rotate(-.5deg); opacity: .98; }
+}
+.menu-page:has(.menu-art[data-paused="true"])::before { animation-play-state: paused; }
 .menu-page { --field-red: light-dark(#f08f8790, #b4414c98); --field-blue: light-dark(#8eb4e677, #42609980); }
 .menu-shell {
   width: min(100%, 58rem);
@@ -276,6 +294,7 @@ body {
 
 @media (forced-colors: active) {
   body { background: Canvas; }
+  body::before, body::after { display: none; }
   .menu-art { display: none; }
   .menu-shell { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,33 +1,65 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMove } from '../bot/index.js';
-import { demos } from '../dashboard/menu-replay.js';
+import { createExhibition } from '../dashboard/menu-replay.js';
 
-test('мини-партии: все ходы и захваты совпадают с движком Dots', () => {
-  const size = 9;
-  for (const [demo, { moves, captures }] of demos.entries()) {
-    let board = new Int8Array(size * size);
-    for (const [index, [x, y]] of moves.entries()) {
-      const label = 'партия ' + (demo + 1) + ', ход ' + (index + 1);
-      const n = index + 1, player = n % 2 ? 1 : 2;
-      assert.ok(x >= 0 && x < size && y >= 0 && y < size, label);
-      const result = applyMove(board, y * size + x, size, size, player, 3 - player, undefined, 1);
-      assert.ok(result && !result.selfCaptured, label);
-      const changed = [...result.board].flatMap((value, i) => value !== board[i] && board[i] !== 0 ? [i] : []);
-      const cap = captures[n];
-      assert.deepEqual(changed, (cap?.dead ?? []).map(([cx, cy]) => cy * size + cx).sort((a,b) => a-b), label);
-      if (cap) {
-        const color = cap.color === 'red' ? 1 : 2;
-        assert.equal(color, player, label);
-        assert.equal(result.captured, cap.dead.length, label);
-        for (const i of changed) assert.equal(result.board[i], 5 - color, label);
-        for (const [cx, cy] of cap.contour) assert.equal(result.board[cy * size + cx], color, label);
-        for (const [i, [cx, cy]] of cap.contour.entries()) {
-          const [nx, ny] = cap.contour[(i + 1) % cap.contour.length];
-          assert.equal(Math.max(Math.abs(nx - cx), Math.abs(ny - cy)), 1, label);
+function randomFrom(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+test('live exhibits generate different, legal full games using both colors', () => {
+  const games = new Set(), sizes = new Set();
+  let gamesWithCaptures = 0;
+  let lastOpening;
+  for (let seed = 0; seed < 18; seed++) {
+    const replay = createExhibition({ size: 7 + (seed % 3), random: randomFrom(Math.imul(seed + 11, 0x9e3779b9)), lastOpening });
+    const trace = [];
+    let board = new Uint8Array(replay.n ** 2), captures = 0;
+    let frame;
+    while ((frame = replay.step())) {
+      const color = trace.length % 2 + 1;
+      assert.equal(frame.color, color === 1 ? 'red' : 'blue');
+      assert.equal(board[frame.index], 0);
+      const ref = applyMove(board, frame.index, replay.n, replay.n, color, 3 - color, undefined, 1);
+      assert.deepEqual(frame.board, ref.board);
+      const score = [0, 0, 0], newCaptures = [0, 0, 0];
+      let revived = 0;
+      for (let i = 0; i < board.length; i++) {
+        const v = frame.board[i], before = board[i];
+        if (v > 2) {
+          score[5 - v]++;
+          assert.ok(frame.masks[5 - v][i], 'captured stone is covered');
+          if (v !== before) newCaptures[5 - v]++;
         }
+        if (before > 2 && v < 3) revived++;
       }
-      board = result.board;
+      assert.equal(frame.revived, revived);
+      assert.deepEqual(frame.score, score);
+      assert.deepEqual(frame.captured, newCaptures);
+      captures += newCaptures[1] + newCaptures[2];
+      board = frame.board;
+      trace.push(frame.index);
+      assert.equal(frame.ended, trace.length === replay.n ** 2);
     }
+    assert.equal(trace.length, replay.n ** 2);
+    assert.notDeepEqual(replay.opening, lastOpening);
+    lastOpening = replay.opening;
+    sizes.add(replay.n);
+    games.add(replay.n + ':' + trace.join(','));
+    if (captures > 0) gamesWithCaptures++;
   }
+  assert.equal(games.size, 18);
+  assert.equal(sizes.size, 3);
+  assert.ok(gamesWithCaptures >= 14);
+});
+
+test('same random seed can reproduce a game for debugging, never repeats its immediate opening', () => {
+  const make = lastOpening => createExhibition({ size: 9, random: randomFrom(23), lastOpening });
+  const a = make(), b = make();
+  assert.equal(a.step().index, b.step().index);
+  assert.notEqual(make(a.opening).step().index, a.opening.index);
+  assert.notEqual(createExhibition({ lastOpening: a.opening }).n, a.n);
 });

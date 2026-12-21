@@ -161,15 +161,29 @@
       --surface: light-dark(#fafbffed, #172232f2);
       --radius: 16px;
       background:
-        radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / 22px 22px,
-        var(--field-atlas) center / 100% 100% no-repeat,
         radial-gradient(ellipse at 97% 12%, var(--field-red), transparent 62%),
         radial-gradient(ellipse at 5% 71%, var(--field-red), transparent 49%),
         radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
       background-attachment: fixed;
     }
     :root:has([data-hosted-player]) { --field-atlas: url("/atlas.svg"); }
-    body { background: none; }
+    body { background: none; isolation: isolate; }
+    body::before, body::after { content: ""; position: fixed; pointer-events: none; }
+    body::before {
+      inset: -10%; z-index: -2;
+      background: var(--field-atlas) center / 100% 100% no-repeat;
+      animation: field-drift 29s ease-in-out infinite;
+    }
+    body::after {
+      inset: 0; z-index: -1;
+      background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / 22px 22px;
+    }
+    @keyframes field-drift {
+      0%, 100% { transform: translate(-2.2%, 1.6%) scale(1.02) rotate(-1.5deg); opacity: .84; }
+      26%      { transform: translate(2.4%, -1.6%) scale(1.075) rotate(.6deg); opacity: 1; }
+      54%      { transform: translate(3%, 2.2%) scale(1.045) rotate(1.5deg); opacity: .88; }
+      78%      { transform: translate(-1.9%, -2.1%) scale(1.09) rotate(-.5deg); opacity: .98; }
+    }
     .player-header {
       --header-control: 38px;
       display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
@@ -286,6 +300,7 @@
     }
     @media (forced-colors: active) {
       :root { background: Canvas; }
+      body::before, body::after { display: none; }
       .player-header .section-jumps { outline: 1px solid ButtonBorder; }
     }
   </style>
