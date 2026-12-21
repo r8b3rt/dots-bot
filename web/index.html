@@ -217,6 +217,15 @@
     .side-score.red { background: linear-gradient(90deg, color-mix(in srgb, var(--red) 16%, transparent), transparent); }
     .side-score.blue { background: linear-gradient(270deg, color-mix(in srgb, var(--blue) 16%, transparent), transparent); }
     #settings { gap: 10px; }
+    .duel-side {
+      min-width: 0; margin: 0; display: grid; gap: .55rem;
+      border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px 11px;
+      color: var(--ink);
+    }
+    .duel-side legend { padding-inline: .35rem; font-size: .88rem; font-weight: 700; }
+    .duel-side.red legend { color: var(--red); }
+    .duel-side.blue legend { color: var(--blue); }
+    .match-actions #duelPause { grid-column: 1 / -1; }
     #settings > :is(.field, .pair) { min-width: 0; }
     #settings .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
     #settings input, #settings select { min-height: 40px; }
@@ -352,9 +361,10 @@
           <label class="field">Режим
             <select id="mode">
               <option value="local">На двоих</option>
-              <option id="projectBotOption" value="project">Против нашего бота · проверка…</option>
+              <option id="projectBotOption" value="project">Против нашего бота</option>
               <option value="http">Против другого HTTP-бота</option>
               <option value="random">Против случайного бота</option>
+              <option value="duel">Бот против бота</option>
             </select>
           </label>
           <div class="pair">
@@ -379,11 +389,44 @@
           <label id="humanField" class="field" hidden>Ваш цвет
             <select id="human"><option value="red">Красные</option><option value="blue">Синие</option></select>
           </label>
+          <p id="projectBotHelp" class="notice" hidden>Обычная игра работает независимо от сервера арены. Адрес и токен не нужны.</p>
+          <div id="duelFields" class="stack" hidden>
+            <p class="notice">Браузер по очереди запрашивает ходы у двух серверов. Для чужого сервера нужен доступ к API из браузера (CORS).</p>
+            <fieldset class="duel-side red">
+              <legend>Красные</legend>
+              <label class="field">Сервер
+                <select id="redServer">
+                  <option value="project" selected>Наш сервер · проверка…</option>
+                  <option value="custom">Другой HTTP-сервер</option>
+                </select>
+              </label>
+              <label id="redAddressField" class="field" hidden>Адрес
+                <input id="redAddress" type="url" required disabled spellcheck="false" placeholder="https://bot.example">
+              </label>
+              <label class="field">Токен
+                <input id="redToken" type="password" autocomplete="off" placeholder="Если требуется сервером">
+              </label>
+            </fieldset>
+            <fieldset class="duel-side blue">
+              <legend>Синие</legend>
+              <label class="field">Сервер
+                <select id="blueServer">
+                  <option value="project">Наш сервер · проверка…</option>
+                  <option value="custom" selected>Другой HTTP-сервер</option>
+                </select>
+              </label>
+              <label id="blueAddressField" class="field" hidden>Адрес
+                <input id="blueAddress" type="url" required disabled spellcheck="false" placeholder="https://bot.example">
+              </label>
+              <label class="field">Токен
+                <input id="blueToken" type="password" autocomplete="off" placeholder="Если требуется сервером">
+              </label>
+            </fieldset>
+            <p id="duelStatus" class="notice" role="status" hidden></p>
+          </div>
           <div id="httpFields" class="stack" hidden>
-            <p id="projectBotHelp" class="notice" hidden>Локальный бот проекта может быть выключен. Для запуска выполните <code>npm start</code>.</p>
             <label id="addressField" class="field">Адрес бота <input id="address" type="url" value="http://localhost:4003" required disabled spellcheck="false"></label>
             <label id="tokenField" class="field">Токен <input id="token" type="password" autocomplete="off" placeholder="Необязательно"></label>
-            <label id="projectTokenField" class="field" hidden><span id="projectTokenLabel">Токен локального бота</span> <input id="projectToken" type="password" autocomplete="off" placeholder="Необязательно"></label>
             <div class="pair">
               <label class="field">Лимит ответа
                 <select id="timeout"><option value="500">500 мс</option><option value="1500">1500 мс</option><option value="5000" selected>5000 мс</option></select>
@@ -399,6 +442,7 @@
             <button class="primary" type="submit">Новая партия</button>
             <button id="demo" type="button">Показать захват</button>
             <button id="undo" type="button">Отменить</button>
+            <button id="duelPause" type="button" hidden>Пауза матча</button>
             <button id="resign" type="button">Сдаться</button>
             <button id="retry" type="button" hidden>Повторить ход бота</button>
           </div>
@@ -555,7 +599,7 @@
     : 'http://localhost:4003';
   const MAX_MISSES = 11;
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let state, pending, review, playback, hover, animation, threatJob;
+  let state, pending, review, playback, hover, animation, threatJob, duelTimer;
   let cell = 20;
   let pan = [0, 0], fitted = true, frameRequest = 0;
   let territoryOn = true, threatsOn = false, motionOn = true, theme = 0;
@@ -565,10 +609,11 @@
     return `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   }
 
-  function makeGame({ n, mode, human = 'red', address = PROJECT_BOT_ADDRESS, token = '', timeout = 5000, chance = 0 }) {
+  function makeGame({ n, mode, human = 'red', address = PROJECT_BOT_ADDRESS, token = '', timeout = 5000, chance = 0, servers }) {
     const owners = new Uint8Array(n * n);
     return {
-      id: newId(), n, mode, human, address, token, timeout, chance, owners, live: owners.slice(),
+      id: newId(), n, mode, human, address, token, timeout, chance, servers, owners, live: owners.slice(),
+      clocks: { red: GAME_TIME, blue: GAME_TIME }, remotes: new Map(), paused: false,
       turn: 'red', moveNo: 1, placed: 0, last: null, misses: 0, skips: 0, timeLeftMs: GAME_TIME,
       stats: Rules.count(owners, owners), frames: [null], ended: false, busy: false, imported: false,
     };
@@ -584,18 +629,24 @@
   }
 
   function notifyGameEnd(game) {
-    if (!game?.remoteStarted) return;
-    void fetch(`${game.address}/v1/game/end`, {
-      method: 'POST', keepalive: true,
-      headers: { 'Content-Type': 'application/json', ...headers(game.token) },
-      body: JSON.stringify({ gameId: game.id }),
-    }).catch(() => {});
+    for (const [gameId, { address, token }] of game?.remotes ?? []) {
+      void fetch(address + '/v1/game/end', {
+        method: 'POST', keepalive: true, redirect: 'error',
+        headers: { 'Content-Type': 'application/json', ...headers(token) },
+        body: JSON.stringify({ gameId }),
+      }).catch(() => {});
+    }
+    game?.remotes?.clear();
+    if (game?.siteSession) {
+      void siteRequest('/end', { id: game.siteSession }, undefined, true).catch(() => {});
+      game.siteSession = null;
+    }
   }
 
   function finish(game, reason, winner) {
     const { red, blue } = game.stats.score;
     game.ended = true;
-    game.end = { reason, winner: winner ?? (red === blue ? null : red > blue ? 'red' : 'blue') };
+    game.end = { reason, winner: winner === undefined ? (red === blue ? null : red > blue ? 'red' : 'blue') : winner };
     if (game === state) notifyGameEnd(game);
   }
 
@@ -616,12 +667,15 @@
       game.last = coord(game, index);
       game.placed++;
       game.stats = Rules.count(game.owners, live);
-      if (game.mode === 'http' && color !== game.human) game.misses = 0;
+      if (botTurn(game)) game.misses = 0;
     } else {
       game.misses++;
       game.skips++;
     }
-    game.timeLeftMs = Math.max(0, game.timeLeftMs - spent);
+    if (game.mode === 'duel') {
+      game.clocks[color] = Math.max(0, game.clocks[color] - spent);
+      game.timeLeftMs = game.clocks[color];
+    } else game.timeLeftMs = Math.max(0, game.timeLeftMs - spent);
     game.turn = other(color);
     game.moveNo++;
     Object.assign(step, {
@@ -629,7 +683,9 @@
     });
     game.frames.push(step);
     if (game.placed === game.owners.length) finish(game, 'Поле заполнено');
-    else if (game.timeLeftMs === 0) finish(game, 'Время партии истекло');
+    else if (game.mode === 'duel' && (index < 0 || game.timeLeftMs === 0)) {
+      finish(game, index < 0 ? 'Техническое поражение бота' : 'Время бота истекло', other(color));
+    } else if (game.timeLeftMs === 0) finish(game, 'Время партии истекло');
     else if (game.misses >= MAX_MISSES) finish(game, 'Техническое поражение бота', game.human);
     return step;
   }
@@ -701,20 +757,21 @@
   }
 
   function botTurn(game = state) {
-    return game.mode !== 'local' && game.turn !== game.human;
+    return game.mode === 'duel' || (game.mode !== 'local' && game.turn !== game.human);
   }
 
   function canPlace() {
-    return !review && !state.ended && !state.busy && !botTurn();
+    return !review && !state.ended && !state.busy && !botTurn()
+      && !(state.mode === 'project' && state.frames.at(-1)?.index === -1);
   }
 
   function canRetry() {
-    return !review && !state.ended && !state.busy && state.mode === 'http'
+    return !review && !state.ended && !state.busy && ['http', 'project'].includes(state.mode)
       && state.frames.at(-1)?.index === -1;
   }
 
   function undoTarget() {
-    if (state.imported || state.busy) return -1;
+    if (state.imported || state.busy || state.mode === 'duel') return -1;
     if (state.mode === 'local') return state.frames.length - 2;
     for (let i = state.frames.length - 1; i > 0; i--) {
       if (state.frames[i].color === state.human) return i - 1;
@@ -727,20 +784,20 @@
     if (target < 0) return;
     restore(target);
     // После отката возникает новая ветка: сервер кэширует ответ по gameId и moveNo.
-    notifyGameEnd(state);
-    state.remoteStarted = false;
+    if (state.mode !== 'project') notifyGameEnd(state);
     state.id = newId();
     render();
   }
 
   function resultText() {
+    if (state.end.reason === 'Матч остановлен') return 'без результата';
     return state.end.winner ? `победили ${names[state.end.winner].toLowerCase()}` : 'ничья';
   }
 
   function lastBotStep(index) {
     if (state.mode === 'local') return null;
     for (let i = index; i > 0; i--) {
-      if (state.frames[i].color !== state.human) return state.frames[i];
+      if (state.mode === 'duel' || state.frames[i].color !== state.human) return state.frames[i];
     }
     return null;
   }
@@ -764,18 +821,21 @@
       : `${names[state.turn]} · ${botTurn() ? 'ход бота' : 'ваш ход'}`;
     const status = review ? 'Просмотр записи' : state.ended
       ? `${state.end.reason} · ${resultText()} · ${scores.red}:${scores.blue}`
-      : state.busy ? 'Бот думает…' : mover;
+      : state.busy ? 'Бот думает…' : state.paused ? 'Матч на паузе' : mover;
     if ($('status').textContent !== status) $('status').textContent = status;
     $('turnInfo').textContent = review ? `Ход ${index} из ${end}` : `Ход ${state.moveNo}`;
     const bot = lastBotStep(index);
     $('clock').textContent = state.mode === 'local' ? '' :
       `Ответ: ${bot?.elapsed == null ? '—' : Math.round(bot.elapsed) + ' мс'} · Пропуски: ${view.skips}${view.misses ? ` (подряд ${view.misses}/${MAX_MISSES})` : ''}`;
     $('undo').disabled = undoTarget() < 0;
-    $('resign').disabled = Boolean(review || state.ended);
+    $('resign').textContent = state.mode === 'duel' ? 'Остановить матч' : 'Сдаться';
+    $('resign').disabled = Boolean(state.imported || review || state.ended);
+    $('duelPause').hidden = state.mode !== 'duel' || state.ended || state.imported || Boolean(review);
+    $('duelPause').textContent = state.paused ? 'Продолжить матч' : 'Пауза матча';
     $('retry').hidden = !canRetry();
     $('result').hidden = !(state.ended && !review && !resultDismissed);
     if (state.ended) {
-      $('winner').textContent = state.end.winner ? `${names[state.end.winner]} победили` : 'Ничья';
+      $('winner').textContent = state.end.reason === 'Матч остановлен' ? 'Матч остановлен' : state.end.winner ? `${names[state.end.winner]} победили` : 'Ничья';
       $('finishReason').textContent = `${state.end.reason} · ${state.stats.score.red} : ${state.stats.score.blue}`;
     }
     $('history').max = end;
@@ -795,6 +855,7 @@
   }
 
   function startGame(options) {
+    cancelDuelTimer();
     if (!state?.ended) notifyGameEnd(state);
     pending?.abort();
     pending = review = hover = animation = null;
@@ -808,7 +869,7 @@
     if (botTurn()) void botMove();
   }
 
-  function requestBody(game) {
+  function requestBody(game, gameId = game.id) {
     const points = { red: [], blue: [] };
     const dead = { red: [], blue: [] };
     for (let i = 0; i < game.owners.length; i++) {
@@ -820,9 +881,9 @@
       if (!game.live[i]) dead[color].push(point);
     }
     return {
-      gameId: game.id, moveNo: game.moveNo, you: game.turn,
+      gameId, moveNo: game.moveNo, you: game.turn,
       field: { width: game.n, height: game.n }, points, dead, score: score(game), last: game.last,
-      moveTimeoutMs: game.timeout, timeLeftMs: Math.floor(game.timeLeftMs),
+      moveTimeoutMs: game.timeout, timeLeftMs: Math.floor(game.mode === 'duel' ? game.clocks[game.turn] : game.timeLeftMs),
     };
   }
 
@@ -859,9 +920,37 @@
     render();
   }
 
+  function siteRequest(path, body, signal, keepalive = false) {
+    return fetch('/play/session' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal, keepalive, credentials: 'same-origin', redirect: 'error',
+    }).then(responseJson);
+  }
+
+  async function localBot(game, signal) {
+    if (!game.siteSession) {
+      const session = await siteRequest('', { n: game.n, human: game.human }, signal);
+      game.siteSession = session.id;
+    }
+    const ply = game.frames.length - 1;
+    return siteRequest('/move', { id: game.siteSession, ply, point: ply ? game.last : null }, signal);
+  }
+
+  function cancelDuelTimer() {
+    if (duelTimer !== undefined) clearTimeout(duelTimer);
+    duelTimer = undefined;
+  }
+
+  function queueDuel(game = state) {
+    cancelDuelTimer();
+    if (game.mode === 'duel' && !game.paused && !game.ended && !game.busy && !review) {
+      duelTimer = setTimeout(() => { if (state === game) void botMove(); }, 420);
+    }
+  }
+
   async function botMove(priorSpent = 0, forceHttp = false) {
     const game = state;
-    if (game.ended || game.busy || !botTurn(game)) return;
+    if (game.ended || game.busy || game.paused || !botTurn(game)) return;
     const controller = new AbortController();
     const { signal } = controller;
     pending = controller;
@@ -870,18 +959,23 @@
     const random = game.mode === 'random' || (!forceHttp && game.chance > 0 && Math.random() * 100 < game.chance);
     render();
     let move, failure = '';
-    const limit = Math.min(game.timeout, game.timeLeftMs);
+    const limit = Math.min(game.mode === 'project' ? Math.max(game.timeout, 2500) : game.timeout,
+      game.mode === 'duel' ? game.clocks[game.turn] : game.timeLeftMs);
     const timer = setTimeout(() => controller.abort(), limit);
     try {
       if (random) {
         await new Promise((resolve) => setTimeout(resolve, 110));
         const [x, y] = coord(game, randomFree(game));
         move = { x, y };
+      } else if (game.mode === 'project') {
+        move = await localBot(game, signal);
       } else {
-        game.remoteStarted = true;
-        move = await responseJson(await fetch(`${game.address}/v1/move`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', ...headers(game.token) },
-          body: JSON.stringify(requestBody(game)), signal,
+        const { address, token } = game.mode === 'duel' ? game.servers[game.turn] : game;
+        const gameId = game.mode === 'duel' ? game.id + '-' + game.turn : game.id;
+        game.remotes.set(gameId, { address, token });
+        move = await responseJson(await fetch(address + '/v1/move', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...headers(token) },
+          body: JSON.stringify(requestBody(game, gameId)), signal, redirect: 'error',
         }));
       }
       if (signal.aborted || performance.now() - started > limit) throw new Error('Истёк таймаут запроса');
@@ -901,6 +995,7 @@
     // При повторе предыдущая попытка уже вычтена из оставшегося времени.
     game.timeLeftMs += priorSpent;
     commit({ index, elapsed, spent, error: failure, random });
+    queueDuel(game);
   }
 
   function retry() {
@@ -923,7 +1018,9 @@
     pending?.abort();
     pending = null;
     state.busy = false;
-    finish(state, 'Сдача', other(state.mode === 'local' ? state.turn : state.human));
+    cancelDuelTimer();
+    if (state.mode === 'duel') finish(state, 'Матч остановлен', null);
+    else finish(state, 'Сдача', other(state.mode === 'local' ? state.turn : state.human));
     render();
   }
 
@@ -1287,6 +1384,7 @@
   }
 
   function inspect(index) {
+    if (state.mode === 'duel') { state.paused = true; cancelDuelTimer(); }
     review = positionAt(clamp(index, 0, state.frames.length - 1), review);
     hover = null;
     if (review.last) reveal(review.last);
@@ -1339,7 +1437,7 @@
     const invalid = () => { throw new Error('Некорректный файл записи партии.'); };
     if (data?.version !== 1 || !options || !Array.isArray(steps)) invalid();
     const { n, mode, human, address, timeout, chance } = options;
-    if (!Number.isInteger(n) || n < 1 || n > 150 || !['local', 'http', 'random'].includes(mode)
+    if (!Number.isInteger(n) || n < 1 || n > 150 || !['local', 'http', 'random', 'project', 'duel'].includes(mode)
       || !['red', 'blue'].includes(human) || ![500, 1500, 5000].includes(timeout)
       || !Number.isInteger(chance) || chance < 0 || chance > 100
       || steps.length > 2 * n * n + MAX_MISSES) invalid();
@@ -1351,7 +1449,7 @@
       if (typeof error !== 'string' || error.length > 250 || typeof random !== 'boolean'
         || !Number.isFinite(spent) || spent < 0
         || (bot ? !Number.isFinite(elapsed) || elapsed < 0 : elapsed !== null || spent !== 0)
-        || (random && !bot) || (point === null && (!bot || mode !== 'http' || !error))) invalid();
+        || (random && !bot) || (point === null && (!bot || !['http', 'project', 'duel'].includes(mode) || !error))) invalid();
       if (point !== null && (!Array.isArray(point) || point.length !== 2 || !free(game, ...point) || error)) invalid();
       advance(game, { index: point === null ? -1 : point[1] * n + point[0], elapsed, spent, error, random });
       if (i % 40 === 39) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1359,9 +1457,10 @@
     if (game.ended) {
       if (end?.reason !== game.end.reason || end?.winner !== game.end.winner) invalid();
     } else if (end !== undefined) {
-      const winner = other(mode === 'local' ? game.turn : human);
-      if (end?.reason !== 'Сдача' || end?.winner !== winner) invalid();
-      finish(game, 'Сдача', winner);
+      const winner = mode === 'duel' ? null : other(mode === 'local' ? game.turn : human);
+      const reason = mode === 'duel' ? 'Матч остановлен' : 'Сдача';
+      if (end?.reason !== reason || end?.winner !== winner) invalid();
+      finish(game, reason, winner);
     }
     game.imported = true;
     return game;
@@ -1376,46 +1475,72 @@
     const mode = $('mode').value;
     const customBot = mode === 'http';
     const projectBot = mode === 'project';
+    const duel = mode === 'duel';
     const custom = $('size').value === 'custom';
-    $('httpFields').hidden = !customBot && !projectBot;
+    $('httpFields').hidden = !customBot && !duel;
+    $('duelFields').hidden = !duel;
     $('addressField').hidden = $('address').disabled = !customBot;
     $('tokenField').hidden = $('health').hidden = !customBot;
     $('chanceField').hidden = $('chance').disabled = !customBot;
-    $('projectBotHelp').hidden = $('projectTokenField').hidden = !projectBot;
-    $('humanField').hidden = mode === 'local';
+    $('projectBotHelp').hidden = !projectBot;
+    $('humanField').hidden = mode === 'local' || duel;
     $('customField').hidden = $('customSize').disabled = !custom;
+    for (const color of ['red', 'blue']) {
+      const external = duel && $(color + 'Server').value === 'custom';
+      $(color + 'AddressField').hidden = $(color + 'Address').disabled = !external;
+    }
+  }
+
+  async function projectServerStatus() {
+    try {
+      const response = await fetch(PROJECT_BOT_ADDRESS + '/v1/health?player=1', {
+        cache: 'no-store', signal: AbortSignal.timeout(4500), redirect: 'error',
+      });
+      const data = await response.json();
+      if (response.ok && data?.status === 'ok') return 'работает';
+      if (response.status === 503 && data?.error?.code === 'bot_disabled') return 'выключен';
+    } catch { /* Отсутствие связи не означает, что бота выключили. */ }
+    return 'недоступен';
+  }
+
+  function showProjectServerStatus(status) {
+    for (const color of ['red', 'blue']) {
+      $(color + 'Server').querySelector('option[value="project"]').textContent = 'Наш сервер · ' + status;
+    }
+    const selected = ['red', 'blue'].some((color) => $(color + 'Server').value === 'project');
+    announce('duelStatus', selected ? 'Наш сервер: ' + status + '.' : '');
   }
 
   function bindProjectBotStatus() {
-    const option = $('projectBotOption');
     let checking = false;
     async function refresh() {
-      if (document.hidden || checking) return;
+      if (document.hidden || checking || $('mode').value !== 'duel') return;
       checking = true;
-      let status = 'недоступен';
-      try {
-        const response = await fetch(`${PROJECT_BOT_ADDRESS}/v1/health?player=1`, {
-          cache: 'no-store', signal: AbortSignal.timeout(5000),
-        });
-        const data = await response.json();
-        if (response.ok && data?.status === 'ok') status = 'работает';
-        if (response.status === 503 && data?.error?.code === 'bot_disabled') status = 'выключен';
-      } catch {
-        // Отсутствие связи не означает, что бота выключили в панели.
-      } finally {
-        const label = `Против нашего бота · ${status}`;
-        if (option.textContent !== label) option.textContent = label;
-        checking = false;
-      }
+      showProjectServerStatus(await projectServerStatus());
+      checking = false;
     }
-    void refresh();
+    $('mode').addEventListener('change', refresh);
+    for (const color of ['red', 'blue']) $(color + 'Server').addEventListener('change', refresh);
     document.addEventListener('visibilitychange', refresh);
     setInterval(refresh, 30000);
   }
 
   function botConnection(mode) {
-    if (mode === 'project') return { address: PROJECT_BOT_ADDRESS, token: $('projectToken').value.trim() };
+    if (mode === 'project' && !hostedPlayer) {
+      throw new Error('Встроенный бот доступен на сайте Dots или в локальном режиме через /play.');
+    }
     if (mode === 'http') return { address: httpAddress($('address').value), token: $('token').value.trim() };
+    if (mode === 'duel') {
+      const servers = {};
+      for (const color of ['red', 'blue']) {
+        const project = $(color + 'Server').value === 'project';
+        servers[color] = {
+          address: project ? PROJECT_BOT_ADDRESS : httpAddress($(color + 'Address').value),
+          token: $(color + 'Token').value.trim(), project,
+        };
+      }
+      return { servers };
+    }
     return {};
   }
 
@@ -1513,8 +1638,10 @@
     const click = (node, handler) => on(node, 'click', handler);
     const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-    on('settings', 'submit', (event) => {
+    let starting = false;
+    on('settings', 'submit', async (event) => {
       event.preventDefault();
+      if (starting) return;
       announce('settingsNotice', '');
       const mode = $('mode').value;
       const n = Number($('size').value === 'custom' ? $('customSize').value : $('size').value);
@@ -1522,10 +1649,29 @@
       try { connection = botConnection(mode); }
       catch (error) { announce('settingsNotice', error.message); return; }
       if (!state.ended && !state.imported && state.frames.length > 1 && !confirm('Начать новую партию?')) return;
-      startGame({
-        n, mode: mode === 'project' ? 'http' : mode, ...connection, human: $('human').value,
-        timeout: Number($('timeout').value), chance: mode === 'http' ? Number($('chance').value) : 0,
-      });
+      const options = {
+        n, mode, ...connection, human: $('human').value,
+        timeout: mode === 'project' ? 5000 : Number($('timeout').value),
+        chance: mode === 'http' ? Number($('chance').value) : 0,
+      };
+      if (mode === 'duel' && Object.values(connection.servers).some((server) => server.project)) {
+        const previous = state;
+        starting = true;
+        announce('settingsNotice', 'Проверяем наш сервер…');
+        const status = await projectServerStatus();
+        starting = false;
+        announce('settingsNotice', '');
+        if ($('mode').value !== mode || state !== previous) return;
+        try {
+          if (JSON.stringify(botConnection(mode)) !== JSON.stringify(connection)) return;
+        } catch { return; }
+        showProjectServerStatus(status);
+        if (status !== 'работает') {
+          announce('settingsNotice', 'Наш сервер ' + status + '. Выберите другой или включите его в панели.');
+          return;
+        }
+      }
+      startGame(options);
       revealBoardOnMobile();
       announce('fileStatus', '');
     });
@@ -1540,6 +1686,7 @@
     on('mode', 'change', () => { syncSettings(); clearHealth(); });
     for (const id of ['address', 'token']) on(id, 'input', clearHealth);
     on('size', 'change', syncSettings);
+    for (const color of ['red', 'blue']) on(color + 'Server', 'change', syncSettings);
     click('health', async () => {
       if ($('mode').value !== 'http') return;
       const button = $('health');
@@ -1584,6 +1731,12 @@
     });
     click('retry', retry);
     click('resign', resign);
+    click('duelPause', () => {
+      if (state.mode !== 'duel' || state.ended || state.imported || review) return;
+      state.paused = !state.paused;
+      queueDuel();
+      render();
+    });
     click('showBoard', () => { resultDismissed = true; render(); });
     click('theme', cycleTheme);
     click('keys', () => $('keyHelp').showModal());
@@ -1729,10 +1882,6 @@
   }
 
   if (document.documentElement) {
-    if (hostedPlayer) {
-      $('projectBotHelp').textContent = `Адрес нашего бота: ${PROJECT_BOT_ADDRESS}/`;
-      $('projectTokenLabel').textContent = 'Токен бота';
-    }
     $('mark').src = document.querySelector('link[rel="icon"]').href;
     bindControls();
     bindProjectBotStatus();

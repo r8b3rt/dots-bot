@@ -6,6 +6,8 @@ import { BOT_VERSION } from '../bot/index.js';
 import { infiniteFallback } from '../bot/field-profile.js';
 import { responseLimit } from '../bot/time-budget.js';
 import { computeMove } from './compute-move.js';
+import { createSitePlay } from './site-play.js';
+import { openArenaState } from './arena-state.js';
 import { createDashboard, serveDashboardFile } from './dashboard.js';
 import { DASHBOARD_SCHEMA_VERSION } from './dashboard-analysis.js';
 import { createZip, gameFilename, ZipLimitError } from './dashboard-zip.js';
@@ -210,6 +212,7 @@ export function createBotServer({
   serveDashboard = process.env.SERVE_DASHBOARD !== '0',
   dashboard = createDashboard(),
   restart,
+  arenaState,
   gameLogs = createGameLogs({ directory: process.env.GAME_LOG_DIR, botVersion: BOT_VERSION }),
 } = {}) {
   const games = new Map();
@@ -225,8 +228,9 @@ export function createBotServer({
   const instanceId = randomUUID();
   let restartPending = false;
   let exportPending = false;
-  let botEnabled = true;
+  let botEnabled = arenaState?.enabled ?? true;
   let botStateRevision = 0;
+  const sitePlay = createSitePlay({ readJson, sendJson, sendError });
 
   function gameMetadata(record) {
     const snapshot = record.snapshot;
@@ -323,6 +327,12 @@ export function createBotServer({
 
   return http.createServer(async (req, res) => {
     const rawPath = (req.url || '/').split('?', 1)[0];
+    // Website games are separate from the arena switch, CORS and arena game logs.
+    if (['/play/session', '/play/session/move', '/play/session/end'].includes(rawPath)) {
+      if (!serveDashboard) sendError(res, 404, 'not_found', 'Маршрут не найден');
+      else await sitePlay(req, res, rawPath);
+      return;
+    }
     if (!rawPath.startsWith('/v1/')) {
       if (serveDashboard && req.method === 'POST' &&
           (rawPath === '/api/dashboard-session' || rawPath === '/api/dashboard-session/logout')) {
@@ -403,7 +413,14 @@ export function createBotServer({
             sendError(res, 400, 'bad_request', 'Укажите логическое значение enabled');
             return;
           }
-          if (botEnabled !== body.enabled) botStateRevision++;
+          if (botEnabled !== body.enabled) {
+            try { arenaState?.save(body.enabled); }
+            catch {
+              sendError(res, 503, 'state_write_failed', 'Не удалось сохранить состояние арены.');
+              return;
+            }
+            botStateRevision++;
+          }
           botEnabled = body.enabled;
           sendJson(res, 200, { botEnabled });
           return;
@@ -762,7 +779,9 @@ if (isMainModule) {
   const dashboard = createDashboard({ historyFile });
   let shuttingDown = false;
   const server = createBotServer({
-    dashboard, restart: process.env.DOTS_SUPERVISED === '1' ? () => shutdown(75) : undefined,
+    dashboard,
+    arenaState: openArenaState(path.join(path.dirname(historyFile), 'arena-state.json')),
+    restart: process.env.DOTS_SUPERVISED === '1' ? () => shutdown(75) : undefined,
   });
 
   function shutdown(code) {

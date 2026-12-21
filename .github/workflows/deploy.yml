@@ -72,6 +72,11 @@ jobs:
             exit 0
           fi
           git merge --ff-only "$target_sha"
+          # Seed the durable switch for an upgrade from versions that only kept it in memory.
+          arena_status="$(curl --silent --max-time 3 --output /dev/null --write-out '%{http_code}' \
+            'http://127.0.0.1:4003/v1/health?player=1' || true)"
+          export DOTS_INITIAL_ARENA_PAUSED=0
+          if [ "$arena_status" = 503 ]; then export DOTS_INITIAL_ARENA_PAUSED=1; fi
           docker compose up -d --build
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error --max-time 3 \
