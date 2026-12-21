@@ -296,14 +296,13 @@ body::after {
 .ambient-games[data-phase="resetting"] .ambient-board { opacity: 0; }
 .ambient-red { color: light-dark(#9e5962, #c57476); }
 .ambient-blue { color: light-dark(#526e9e, #8594bc); }
-.ambient-stones { fill: currentColor; fill-opacity: .51; stroke: currentColor; stroke-opacity: .66; stroke-width: 1.05; }
-.ambient-cores { fill: light-dark(#fff9, #ffeed5); fill-opacity: .17; stroke: none; }
+.ambient-stones { fill: currentColor; fill-opacity: .75; stroke: currentColor; stroke-opacity: .30; stroke-width: 1.1; }
 .ambient-links, .ambient-dead, .ambient-pulse {
   fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round;
 }
 .ambient-links { stroke-width: 1.38; opacity: .40; }
 .ambient-games[data-forming] .ambient-pulse { stroke-width: 2; animation-duration: .84s; }
-.ambient-dead { stroke-width: 1.6; opacity: .68; }
+.ambient-dead { stroke-width: 1.18; opacity: .47; }
 .ambient-pulse {
   stroke-width: 1.7; transform-box: fill-box; transform-origin: center;
   animation: ambient-pop .74s cubic-bezier(.15,.55,.3,1) both;

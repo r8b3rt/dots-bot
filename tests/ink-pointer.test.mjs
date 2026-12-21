@@ -19,12 +19,12 @@ test('local refraction does not move the rest of the pigment', () => {
   assert.ok(changed > 100, 'the colour itself deforms near the pointer');
 });
 
-test('two or three edge pools stay separated and leave the middle clear', () => {
+test('three or four edge pools stay separated and leave the middle clear', () => {
   let count;
   for (const r of [.01,.88,.36,.95,.1,.79]) {
     const drops = makeDropLayout('page',()=>r,count);
     assert.notEqual(drops.length,count);
-    assert.ok(drops.length===2||drops.length===3);
+    assert.ok(drops.length===3||drops.length===4);
     assert.ok(drops.some(([x])=>x<.2) && drops.some(([x])=>x>.8));
     assert.ok(drops.some(([,y])=>y<.25) && drops.some(([,y])=>y>.75));
     for (const a of drops) for (const b of drops) {

@@ -68,11 +68,14 @@ test('fullscreen exhibition spreads out and completes one long legal rectangular
   const width=30,height=23, game=createBackdropGame({width,height,random:randomFrom(3712)});
   let board=new Uint8Array(width*height), frame, ply=0;
   const sectors=new Set();
-  const motifs=[[],[],[]];
+  const motifs=new Map();
   while ((frame=game.step())) {
     assert.equal(board[frame.index],0);
     const color=ply%2+1;
-    if (frame.formation && ply<60) motifs[color].push(frame.index);
+    if (frame.formation) {
+      assert.ok(frame.motifCells[frame.index]);
+      motifs.set(frame.formation,(motifs.get(frame.formation)??0)+1);
+    }
     assert.equal(frame.color,color);
     if (ply<80 || ply%30===0) {
       assert.deepEqual(frame.board,applyMove(board,frame.index,width,height,color,3-color,undefined,1).board);
@@ -83,11 +86,6 @@ test('fullscreen exhibition spreads out and completes one long legal rectangular
   }
   assert.equal(ply,690);
   assert.ok(sectors.size >= 7);
-  for (const shape of motifs.slice(1)) {
-    assert.ok(shape.length>=6);
-    for(let i=1;i<shape.length;i++) {
-      const a=shape[i-1],b=shape[i];
-      assert.ok(Math.max(Math.abs(a%width-b%width),Math.abs(Math.floor(a/width)-Math.floor(b/width)))<=1);
-    }
-  }
+  for(const name of ['sun','house','car'])assert.ok(motifs.get(name)>=6,name);
+  assert.ok(frame===null);
 });

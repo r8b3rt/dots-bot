@@ -151,34 +151,55 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
 }
 
 
-// An invitation to build a recognizable motif with real, alternating moves.
-// No line is drawn unless both of its endpoints exist on the board.
+// Each outline is a group of grid walks. Its edges are only rendered after
+// both endpoints have actually been played and are still alive.
 const motifs = [
-  [[0,-3],[1,-2],[2,-1],[3,0],[2,1],[1,2],[0,3],[-1,2],[-2,1],[-3,0],[-2,-1],[-1,-2]],
-  [[-3,-1],[-2,-2],[-1,-1],[0,0],[1,-1],[2,0],[3,1],[2,2],[1,1]],
-  [[-2,-2],[-1,-3],[0,-3],[1,-3],[2,-2],[3,-1],[3,0],[3,1],[2,2],[1,3],[0,3],[-1,3],[-2,2],[-3,1],[-3,0],[-3,-1]],
+  { name:'sun', walks:[
+    [[-1,-2],[1,-2],[2,-1],[2,1],[1,2],[-1,2],[-2,1],[-2,-1],[-1,-2]],
+    [[0,-2],[0,-3]],[[2,0],[3,0]],[[0,2],[0,3]],[[-2,0],[-3,0]],
+    [[1,-2],[2,-3]],[[2,1],[3,2]],[[-1,2],[-2,3]],[[-2,-1],[-3,-2]],
+  ] },
+  { name:'house', walks:[
+    [[-2,0],[0,-2],[2,0],[2,2],[-2,2],[-2,0]],
+    [[-2,0],[2,0]],[[-1,2],[-1,1],[0,1],[0,2]],
+  ] },
+  { name:'car', walks:[
+    [[-3,1],[-3,0],[-2,0],[-1,-1],[1,-1],[2,0],[3,0],[3,1],[-3,1]],
+    [[0,-1],[0,0],[2,0]],[[-2,1],[-2,2]],[[2,1],[2,2]],
+  ] },
 ];
 
-function planBackdropMotif(board,width,height,color,random,reserved) {
-  const size=width>=38?3:2;
-  const anchors=(color===1?[.085,.12]:[.915,.88]).flatMap(x=>
-    [.21,.78,.13,.86,.54].map(y=>[Math.round(x*(width-1)),Math.round(y*(height-1))]));
+function planBackdropMotif(board,width,height,color,random,reserved,design) {
+  const anchors=(color===1?[.105,.13,.17]:[.895,.87,.83]).flatMap(x=>
+    [.21,.78,.13,.86,.54,.35,.66].map(y=>[Math.round(x*(width-1)),Math.round(y*(height-1))]));
   const bias=Math.floor(random()*anchors.length);
-  const design=Math.floor(random()*motifs.length);
-  for (let t=0;t<motifs.length;t++) for (let i=0;i<anchors.length;i++) {
-    const [x,y]=anchors[(i+bias)%anchors.length];
-    const cells=[];
-    for (const [dx,dy] of motifs[(t+design)%motifs.length]) {
-      const px=x+Math.round(dx*size/3)*(color===1?1:-1);
-      const py=y+Math.round(dy*size/3);
-      if (px<0||px>=width||py<0||py>=height) {cells.length=0;break;}
+  for(let t=0;t<motifs.length;t++) for(let i=0;i<anchors.length;i++) {
+    const motif=motifs[(t+design)%motifs.length], [cx,cy]=anchors[(i+bias)%anchors.length];
+    const cells=new Set(), links=new Set();
+    let valid=true;
+    const point=(x,y)=>{
+      const px=cx+x, py=cy+y;
+      if(px<0||px>=width||py<0||py>=height) {valid=false;return -1;}
       const n=py*width+px;
-      if (board[n]||reserved.has(n)) {cells.length=0;break;}
-      if (!cells.includes(n)) cells.push(n);
+      if(board[n]||reserved.has(n)) {valid=false;return -1;}
+      cells.add(n);return n;
+    };
+    for(const walk of motif.walks) {
+      let prior=point(...walk[0]);
+      for(let j=1;j<walk.length&&valid;j++){
+        const [ax,ay]=walk[j-1], [bx,by]=walk[j];
+        const steps=Math.max(Math.abs(bx-ax),Math.abs(by-ay));
+        for(let k=1;k<=steps&&valid;k++){
+          const next=point(Math.round(ax+(bx-ax)*k/steps),Math.round(ay+(by-ay)*k/steps));
+          if(valid&&prior!==next)links.add(Math.min(prior,next)*board.length+Math.max(prior,next));
+          prior=next;
+        }
+      }
+      if(!valid)break;
     }
-    if (cells.length>=6) return cells;
+    if(valid)return {name:motif.name,cells:[...cells],links:[...links].map(key=>[Math.floor(key/board.length),key%board.length])};
   }
-  return [];
+  return {name:'',cells:[],links:[]};
 }
 
 export function createBackdropGame({ width, height, random = Math.random }) {
@@ -191,13 +212,18 @@ export function createBackdropGame({ width, height, random = Math.random }) {
     [fronts[i],fronts[j]] = [fronts[j],fronts[i]];
   }
   let board = new Uint8Array(width*height), ply = 0;
-  let plans=[[],[],[]], reserved=new Set();
+  let plans=[null,null,null], reserved=new Set(), stamp=0;
+  const opening=Math.floor(random()*motifs.length);
+  const motifCells=new Uint8Array(board.length), motifLinks=[];
   const replan=()=>{
-    plans=[[],[],[]]; reserved=new Set();
-    for (const c of [1,2]) {
-      plans[c]=planBackdropMotif(board,width,height,c,random,reserved);
-      for(const i of plans[c]) reserved.add(i);
+    plans=[null,null,null]; reserved=new Set();
+    for(const color of [1,2]){
+      const p=planBackdropMotif(board,width,height,color,random,reserved,(opening+stamp+color-1)%motifs.length);
+      for(const i of p.cells) {reserved.add(i);motifCells[i]=1;}
+      for(const [a,b] of p.links) motifLinks.push([a,b,color]);
+      plans[color]=p;
     }
+    stamp+=2;
   };
   replan();
   const empty = Array.from({length:board.length},(_,i)=>i);
@@ -208,10 +234,10 @@ export function createBackdropGame({ width, height, random = Math.random }) {
       if (!empty.length) return null;
       const color = 1 + (ply % 2);
       const [fx,fy] = fronts[(ply < 24 ? Math.floor(ply/2) : Math.floor((ply-24)/6))%fronts.length];
-      if (ply && ply%128===0 && empty.length>38) replan();
+      if (ply && ply%72===0 && empty.length>54) replan();
       let intended;
-      if(ply>=24) while(plans[color].length) {
-        const move=plans[color].shift(); reserved.delete(move);
+      if(ply>=24) while(plans[color].cells.length) {
+        const move=plans[color].cells.shift(); reserved.delete(move);
         if(!board[move]) {intended=move;break;}
       }
       const candidates = new Set();
@@ -240,7 +266,8 @@ export function createBackdropGame({ width, height, random = Math.random }) {
       const after = count(next);
       board=next;
       return { width,height,index:winner,color,board,ply:++ply,ended:!empty.length,
-        captured: Math.max(0,after[color]-before[color]), formation: intended!==undefined };
+        captured:Math.max(0,after[color]-before[color]), motifCells,motifLinks,
+        formation:intended===undefined ? "" : plans[color].name };
     },
   };
 }
@@ -257,10 +284,10 @@ function mountBackdrop(host) {
   display.setAttribute('focusable','false');
   const red = ['red','blue'].map(color => {
     const group=create('g','ambient-team ambient-'+color);
-    const links=create('path','ambient-links'), stones=create('path','ambient-stones'), cores=create('path','ambient-cores'), dead=create('path','ambient-dead');
-    group.append(links,stones,cores,dead);
+    const links=create('path','ambient-links'), stones=create('path','ambient-stones'), dead=create('path','ambient-dead');
+    group.append(links,stones,dead);
     display.append(group);
-    return { links,stones,cores,dead };
+    return { links,stones,dead };
   });
   const drops = create('g','ambient-pulses');
   display.append(drops);
@@ -280,29 +307,34 @@ function mountBackdrop(host) {
     const [w,h]=bounds, cw=w/frame.width, ch=h/frame.height, board=frame.board, n=frame.width;
     const r=limit(Math.min(cw,ch)*.26,4.2,12.2);
     const coord = i => [((i%n+.5)*cw).toFixed(1),((Math.floor(i/n)+.5)*ch).toFixed(1)].map(Number);
-    const path = [null,['','','',''],['','','','']];
+    const path = [null,['','',''],['','','']];
     const circle = (x,y,r) => 'M'+(x-r)+' '+y+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';
     for (let i=0;i<board.length;i++) {
       const value=board[i];
       if (!value) continue;
       const [x,y]=coord(i), c=value>2?value-2:value, small=r*.56;
       if (value>2) {
-        path[c][2] += 'M'+(x-small)+' '+(y-small)+'l'+(small*2)+' '+(small*2)+'m0 '+(-small*2)+'l'+(-small*2)+' '+(small*2);
+        path[c][2]+=circle(x,y,small);
         continue;
       }
       path[c][1]+=circle(x,y,r);
-      path[c][3]+=circle(x-r*.16,y-r*.19,r*.47);
+      if(frame.motifCells[i])continue;
       for (const [dx,dy] of [[1,0],[-1,1],[0,1],[1,1]]) {
         const xx=i%n+dx, j=i+dy*n+dx;
-        if (xx<0||xx>=n||j>=board.length||board[j]!==c) continue;
+        if (xx<0||xx>=n||j>=board.length||board[j]!==c||frame.motifCells[j]) continue;
         if (dx&&dy&&(board[i+dx]===c||board[i+n]===c)) continue;
         const [xxp,yyp]=coord(j);
         path[c][0]+='M'+x+' '+y+'L'+xxp+' '+yyp;
       }
     }
+    for(const [a,b,c] of frame.motifLinks){
+      if(board[a]!==c||board[b]!==c)continue;
+      const [x,y]=coord(a),[xx,yy]=coord(b);
+      path[c][0]+='M'+x+' '+y+'L'+xx+' '+yy;
+    }
     for (let i=0;i<2;i++) {
       const p=path[i+1];
-      red[i].links.setAttribute('d',p[0]);red[i].stones.setAttribute('d',p[1]);red[i].dead.setAttribute('d',p[2]);red[i].cores.setAttribute('d',p[3]);
+      red[i].links.setAttribute('d',p[0]);red[i].stones.setAttribute('d',p[1]);red[i].dead.setAttribute('d',p[2]);
     }
     if (animate) {
       const [x,y]=coord(frame.index), color=colors[frame.color];
@@ -311,7 +343,8 @@ function mountBackdrop(host) {
       drops.replaceChildren(pulse);
     }
     host.dataset.ply=String(frame.ply);
-    host.toggleAttribute('data-forming',frame.formation);
+    host.toggleAttribute('data-forming',!!frame.formation);
+    if(frame.formation)host.dataset.motif=frame.formation;
   };
   function arm() {
     clearTimeout(timer); timer=undefined;

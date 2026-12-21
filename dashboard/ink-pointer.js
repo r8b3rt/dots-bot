@@ -4,7 +4,6 @@ const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 // Deliberate negative space: every page layout has pigment on both sides
 // and at opposite heights. The preview and playing surface get one pool each.
 const anchors = [[.12,.18],[.88,.18],[.12,.82],[.88,.82],[.50,.99],[.50,.01]];
-const diagonal = [[0,3],[1,2]];
 const threeSides = [[0,1,4],[2,3,5]];
 
 export function makeDropLayout(kind = 'page',random = Math.random,previous) {
@@ -13,9 +12,9 @@ export function makeDropLayout(kind = 'page',random = Math.random,previous) {
     return [[(right ? .72 : .28) + (random()-.5)*.045, .58+(random()-.5)*.14,
       .33+random()*.045,.35+random()*.05,.87+random()*.09]];
   }
-  const section=kind==='section', min=section?3:2;
+  const section=kind==='section', min=3;
   const count = previous===min ? min+1 : previous===min+1 ? min : min+Number(random()>=.5);
-  const variants = count===2 ? diagonal : count===3 ? threeSides : [[0,1,2,3]];
+  const variants = count===3 ? threeSides : [[0,1,2,3]];
   return variants[Math.floor(random()*variants.length)].map(i=>{
     const [x,y] = anchors[i], edgeCenter = i>=4;
     return [
@@ -153,7 +152,7 @@ function startWater() {
   const contrast = matchMedia('(forced-colors: active)');
   const surfaces = [];
   const pageKind=document.body.classList.contains('menu-page')?'page':'section';
-  const min=pageKind==='page'?2:3;
+  const min=3;
   const previous=2*min+1-sceneDropCount(min);
   let hover = null, frame = 0, ambient = 0, last = -Infinity;
   const off = () => motion.matches || contrast.matches || root.dataset.motion === 'off';
