@@ -102,7 +102,9 @@ body {
   --field-red: light-dark(#ef908977, #a83b456b);
   background:
     radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / var(--field-size) var(--field-size),
-    radial-gradient(ellipse at 86% 54%, var(--field-red), transparent 58%),
+    url("atlas.svg") center / 100% 100% no-repeat,
+    radial-gradient(ellipse at 97% 12%, var(--field-red), transparent 62%),
+    radial-gradient(ellipse at 5% 71%, var(--field-red), transparent 49%),
     radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
   background-attachment: fixed;
 }
@@ -219,6 +221,7 @@ body {
   .art-index { bottom: 12px; left: 14px; right: auto; }
 }
 @media (forced-colors: active) {
+  body { background: Canvas; }
   .menu-art { display: none; }
   .menu-shell { grid-template-columns: minmax(0, 1fr); }
 }

@@ -67,6 +67,15 @@ test('главное меню и режим игрока открываются 
   const theme = await get(port, '/theme.css');
   assert.equal(theme.status, 200);
   assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');
+  assert.match(theme.body, /url\("atlas\.svg"\)/);
+  const atlas = await get(port, '/atlas.svg');
+  assert.equal(atlas.status, 200);
+  assert.equal(atlas.headers['content-type'], 'image/svg+xml');
+  assert.match(atlas.body, /^<svg\b/);
+  const atlasHead = await get(port, '/atlas.svg', 'HEAD');
+  assert.equal(atlasHead.status, 200);
+  assert.equal(atlasHead.headers['content-length'], atlas.headers['content-length']);
+  assert.equal(atlasHead.body, '');
   for (const href of ['/play', '/developer', 'https://github.com/r8b3rt/dots-bot/tree/main',
     'https://arena.projectset.ru/', 'https://arena.projectset.ru/sandbox?p=dots',
     'https://arena.projectset.ru/student', 'https://arena.projectset.ru/docs']) {
@@ -104,7 +113,7 @@ test('SERVE_DASHBOARD=0 отключает страницу и статичес�
     else process.env.SERVE_DASHBOARD = previous;
   });
   const port = await start(t);
-  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico']) {
+  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg']) {
     assert.equal((await get(port, route)).status, 404, route);
   }
   assert.equal((await get(port, '/v1/health')).status, 200);

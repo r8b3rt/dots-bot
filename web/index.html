@@ -106,16 +106,6 @@
     dialog li { margin: 5px 0; }
     .spark { display: block; width: 100%; height: 95px; }
     html { scroll-behavior: smooth; scrollbar-color: var(--line) var(--paper); }
-    .section-jumps {
-      display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .3rem;
-      max-width: 100%; width: fit-content; margin-bottom: 14px; border: 1px solid var(--line);
-      border-radius: 12px; background: var(--panel);
-    }
-    .section-jumps a {
-      border-radius: 8px; padding: .42rem .75rem; color: var(--muted); font-size: .85rem;
-      text-decoration: none; font-weight: 600; transition: background-color .18s, color .18s;
-    }
-    .section-jumps a:hover, .section-jumps a:focus-visible { color: var(--focus); background: var(--paper); }
     .layout > .stack { animation: page-enter .46s var(--motion-ease) both; }
     .layout > aside { animation-delay: .08s; }
     .card, .board-card { border-radius: 16px; box-shadow: var(--shadow); scroll-margin-block-start: 1rem; }
@@ -162,25 +152,49 @@
       #board { height: clamp(280px, 51dvh, 620px); }
     }
 
-    /* Keep this page self-contained so web/index.html still works from disk. */
+    /* Standalone play uses the same artwork via its local relative path. */
     :root {
       --field-dot: light-dark(#72698266, #a5a9c350);
       --field-blue: light-dark(#97b9e35c, #3e619b55);
-      --field-red: light-dark(#ef908977, #a83b456b);
+      --field-atlas: url("../dashboard/atlas.svg");
+      --field-red: light-dark(#ef908960, #9a344c65);
       --surface: light-dark(#fafbffed, #172232f2);
       --radius: 16px;
       background:
         radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / 22px 22px,
-        radial-gradient(ellipse at 86% 54%, var(--field-red), transparent 58%),
+        var(--field-atlas) center / 100% 100% no-repeat,
+        radial-gradient(ellipse at 97% 12%, var(--field-red), transparent 62%),
+        radial-gradient(ellipse at 5% 71%, var(--field-red), transparent 49%),
         radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
       background-attachment: fixed;
     }
+    :root:has([data-hosted-player]) { --field-atlas: url("/atlas.svg"); }
     body { background: none; }
-    header { padding-block: 14px 18px; }
-    header h1 { font-size: clamp(2.45rem, 5vw, 3.75rem); }
+    .player-header {
+      --header-control: 38px;
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+      gap: 12px clamp(8px, 1.4vw, 22px); padding-block: 14px 20px;
+    }
+    .player-header h1 { font-size: clamp(2.45rem, 5vw, 3.75rem); }
+    .player-header .section-jumps {
+      display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); justify-content: center;
+      justify-self: center; gap: 0; min-width: 0; border-radius: 9px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .player-header :is(.section-jumps a, .player-header-tools > *) {
+      height: var(--header-control); font-size: .86rem; line-height: 1.2;
+    }
+    .section-jumps a {
+      display: grid; place-items: center; padding-inline: clamp(.52rem, 1vw, .95rem);
+      border-radius: 9px; color: var(--muted); text-decoration: none; font-weight: 600;
+      transition: background-color .18s, color .18s;
+    }
+    .section-jumps a:is(:hover, :focus-visible) { color: var(--focus); background: var(--paper); }
     .player-header-tools { align-items: stretch; }
-    .player-header-tools > :is(button, a) { min-height: 38px; font-size: .86rem; }
-    .section-jumps { background: var(--surface); }
+    .player-header-tools > * { white-space: nowrap; }
+    :is(#play-board, #play-settings, #play-journal, #play-replay):target {
+      border-color: color-mix(in srgb, var(--red) 55%, var(--line));
+    }
     .layout { grid-template-columns: minmax(0, 1fr) minmax(280px, 22.5rem); gap: clamp(12px, 1.6vw, 20px); }
     .layout > .stack { gap: 14px; }
     .layout > aside { animation: none; }
@@ -247,22 +261,35 @@
       :root { background-attachment: scroll; }
       .layout { grid-template-columns: minmax(0, 1fr); }
     }
+    @media (max-width: 975px) {
+      .player-header { grid-template-columns: auto minmax(0, 1fr); }
+      .player-header .section-jumps { justify-self: end; }
+      .player-header-tools { grid-column: 1 / -1; }
+    }
     @media (max-width: 560px) {
-      header { align-items: flex-start; flex-direction: column; padding: 10px 0 14px; }
-      .player-header-tools {
-        display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
+      .player-header { --header-control: 44px; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 10px 14px; }
+      .player-header .section-jumps { width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .section-jumps a { padding-inline: .2rem; }
+      .player-header-tools { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .player-header-tools a { justify-content: center; }
       #board { height: clamp(280px, calc(100vw - 20px), 520px); }
       .board-tools-cluster + .board-tools-cluster { border-inline-start: 0; padding-inline-start: 0; }
-      .section-jumps { margin-bottom: 12px; }
-      .section-jumps a { padding-inline: .5rem; }
+    }
+    @media (forced-colors: active) {
+      :root { background: Canvas; }
+      .player-header .section-jumps { outline: 1px solid ButtonBorder; }
     }
   </style>
 </head>
 <body>
-  <header>
+  <header class="player-header">
     <div class="brand"><img id="mark" alt=""><h1>Точки</h1></div>
+    <nav class="section-jumps" aria-label="Разделы игры">
+      <a href="#play-board">Поле</a>
+      <a href="#play-settings">Настройки</a>
+      <a href="#play-replay">Разбор</a>
+      <a href="#play-journal">Журнал</a>
+    </nav>
     <nav class="player-header-tools" aria-label="Главное меню и настройки отображения">
       <a class="menu-link" href="/">В главное меню</a>
       <button id="theme" type="button">Тема: авто</button>
@@ -271,12 +298,6 @@
     </nav>
   </header>
 
-  <nav class="section-jumps" aria-label="Разделы игры">
-    <a href="#play-board">Поле</a>
-    <a href="#play-settings">Настройки</a>
-    <a href="#play-replay">Разбор</a>
-    <a href="#play-journal">Журнал</a>
-  </nav>
   <main class="layout">
     <div class="stack">
       <section class="board-card" id="play-board" aria-labelledby="boardTitle">
