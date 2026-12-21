@@ -36,10 +36,24 @@ export function paintPigment(out, w, h, kind = 'page', light = false, t = 0) {
       const warm=smooth(.52,1.04,nx+warmAngle)*warmStrength;
       const cool=smooth(.52,1.04,1-nx+coolAngle)*coolStrength;
       // The soft inner fold is part of each band and never a separate blob.
+      // Most pixels are clear or belong to one band. Do not mix colors
+      // from an absent band, and overwrite old pixels as bands drift away.
+      const idx=(y*w+x)*4;
+      if (!warm && !cool) {
+        out[idx]=out[idx+1]=out[idx+2]=out[idx+3]=0;
+        continue;
+      }
+      const weight=Math.max(.001,warm+cool);
+      if (!warm || !cool) {
+        const start=warm?p[0]:p[2], end=warm?p[1]:p[3];
+        const density=warm||cool;
+        const fold=warm ? smooth(.18,.73,density)*warmRidge : smooth(.14,.66,density)*coolRidge;
+        for(let j=0;j<3;j++) out[idx+j]=(start[j]+(end[j]-start[j])*fold)*density/weight;
+        out[idx+3]=255*density*opacity*gain;
+        continue;
+      }
       const warmFold=smooth(.18,.73,warm)*warmRidge;
       const coolFold=smooth(.14,.66,cool)*coolRidge;
-      const weight=Math.max(.001,warm+cool);
-      const idx=(y*w+x)*4;
       for(let j=0;j<3;j++){
         const wv=p[0][j]+(p[1][j]-p[0][j])*warmFold;
         const cv=p[2][j]+(p[3][j]-p[2][j])*coolFold;

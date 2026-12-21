@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { paintPigment, ripplePatch, wakeField, paintWakePatch } from '../dashboard/ink-pointer.js';
@@ -100,4 +101,16 @@ test('the warm lower corner stays on the edge but keeps drifting',()=>{
     }
   }
   assert.ok(rightEdge.size>14);
+});
+
+test('pigment fast path matches the pre-optimization raster in both themes', () => {
+  const side=9, pixels=new Uint8ClampedArray(side*side*4);
+  const frames=createHash('sha256');
+  for(const kind of ['page','section','preview','board'])
+    for(const light of [true,false])
+      for(const phase of [0,2,7,12,24,52]){
+        paintPigment(pixels,side,side,kind,light,phase);
+        frames.update(pixels);
+      }
+  assert.equal(frames.digest('hex'),'1941096744c6a21c8b2004c6e0a7ca355083cdc7229f5957ce4d36e4b3e4c4bc');
 });

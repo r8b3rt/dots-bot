@@ -73,6 +73,14 @@ test('browser administration is same-origin and does not change arena routes', a
   }
   assert.equal((await get(port,'/api/games/absent','DELETE',outside)).status,403);
   assert.equal((await get(port,'/api/dashboard-session/logout','POST',{'Content-Type':'application/json','Sec-Fetch-Site':'same-origin'})).status,200);
+  const contentType = { 'Content-Type': 'application/json' };
+  for (const Origin of ['https://other.invalid', 'null']) {
+    assert.equal((await get(port, '/api/dashboard-session/logout', 'POST', { ...contentType, Origin })).status, 403);
+  }
+  for (const Origin of ['http://127.0.0.1:' + port, 'https://d03.projectset.ru']) {
+    assert.equal((await get(port, '/api/dashboard-session/logout', 'POST', { ...contentType, Origin })).status, 200);
+  }
+  assert.equal((await get(port, '/api/dashboard-session/logout', 'POST', contentType)).status, 200);
   assert.equal((await get(port,'/v1/health','GET',outside)).status,200);
 });
 

@@ -62,6 +62,23 @@ function sendError(res, statusCode, code, message) {
   sendJson(res, statusCode, { error: { code, message } });
 }
 
+function dashboardRequestFromOutside(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined) return site !== 'same-origin';
+  const originHeader = req.headers.origin;
+  // Older browsers may only send Origin. Origin-less CLI requests still
+  // follow the original session/token authentication.
+  if (originHeader === undefined) return false;
+  try {
+    const origin = new URL(originHeader);
+    if (origin.origin !== originHeader || !['http:', 'https:'].includes(origin.protocol)) return true;
+    // The production reverse proxy can replace Host on the backend.
+    return origin.host !== req.headers.host?.toLowerCase() && origin.origin !== 'https://d03.projectset.ru';
+  } catch {
+    return true;
+  }
+}
+
 function addCorsHeaders(req, res) {
   // Для браузерной песочницы арены. Cookie/credentials сервер не использует.
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -343,8 +360,7 @@ export function createBotServer({
     if (!rawPath.startsWith('/v1/')) {
       // Browser admin actions belong to this dashboard, not to another site.
       // CLI clients without Fetch Metadata and the independent arena API keep their existing authentication.
-      const browserSite = req.headers['sec-fetch-site'];
-      if (serveDashboard && rawPath.startsWith('/api/') && ['POST','DELETE'].includes(req.method) && browserSite && browserSite !== 'same-origin') {
+      if (serveDashboard && rawPath.startsWith('/api/') && ['POST','DELETE'].includes(req.method) && dashboardRequestFromOutside(req)) {
         sendError(res, 403, 'forbidden', 'Операция доступна только из панели разработчика.');
         return;
       }
