@@ -12,12 +12,13 @@ function websiteRequest(req) {
   const host = req.headers.host;
   try {
     const origin = new URL(req.headers.origin);
-    return origin.host === host || origin.origin === 'https://d03.projectset.ru';
+    return ['http:', 'https:'].includes(origin.protocol) && req.headers.origin === origin.origin
+      && (origin.origin === 'https://d03.projectset.ru' || origin.host === host);
   } catch { return false; }
 }
 
 function playerCookie(req) {
-  const match = (req.headers.cookie ?? '').match(/(?:^|;\s*)dots_site_player=([a-f0-9-]{36})(?:;|$)/);
+  const match = (req.headers.cookie ?? '').match(/(?:^|;\s*)dots_site_player=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:;|$)/);
   return match?.[1];
 }
 
@@ -107,7 +108,7 @@ export function createSitePlay({ readJson, sendJson, sendError, history }) {
   return async function handleSitePlay(req, res, pathname) {
     const fail = (status, code, message) => sendError(res, status, code, message);
     if (!websiteRequest(req)) return fail(403, 'website_only', 'Эта партия запускается со страницы игры.');
-    if (req.method !== 'POST' || req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    if (req.method !== 'POST' || req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       return fail(405, 'method_not_allowed', 'Ожидается запрос страницы игры.');
     }
     let body;
@@ -162,14 +163,16 @@ export function createSitePlay({ readJson, sendJson, sendError, history }) {
       return fail(400, 'invalid_turn', 'Проверьте свой последний ход.');
     }
     if (game.moves.length > ply && (ply === 0 || game.moves[base].index === humanIndex)) {
+      const [x, y] = coordinate(game, game.moves[ply].index);
       if (game.moves.length > ply + 1) {
         rewind(game, ply + 1);
         game.busy = true;
         try { await archive(game, ply + 1); }
         finally { game.busy = false; if (game.closeRequest) await closeGame(game, game.closeRequest); }
       }
-      const [x, y] = coordinate(game, game.moves[ply].index);
-      return sendJson(res, 200, { x, y });
+      // A queued close may already have rewound or removed this game.
+      if (!res.destroyed) return sendJson(res, 200, { x, y });
+      return;
     }
     if (activeWorkers >= MAX_WORKERS) return fail(429, 'busy', 'Бот занят. Повторите ход через несколько секунд.');
     if (ply && game.moves[base]?.index !== humanIndex) {

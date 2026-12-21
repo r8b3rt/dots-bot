@@ -18,6 +18,9 @@ import { createDashboardAccess } from './dashboard-access.js';
 import { createGameLogs } from './game-logs.js';
 
 const BODY_LIMIT_BYTES = 8 * 1024 * 1024;
+const SITE_HISTORY_BATCH = 50;
+const SITE_HISTORY_ZIP_LIMIT = 24 * 1024 * 1024;
+const SITE_GAME_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const MAX_CACHED_GAMES = 128;
 const MAX_CACHED_MOVES = 3000;
 const TEAM_NAMES = [
@@ -230,6 +233,7 @@ export function createBotServer({
   const instanceId = randomUUID();
   let restartPending = false;
   let exportPending = false;
+  let siteBatchPending = false;
   let botEnabled = arenaState?.enabled ?? true;
   let botStateRevision = 0;
   const sitePlay = createSitePlay({ readJson, sendJson, sendError, history: siteHistory });
@@ -373,6 +377,72 @@ export function createBotServer({
         if (status === 200) sendJson(res, 200, { ok: true });
         else if (status === 429) sendError(res, 429, 'too_many_attempts', 'Слишком много попыток');
         else sendError(res, 401, 'unauthorized', 'Неверный пароль');
+        return;
+      }
+      if (serveDashboard && req.method === 'POST' && ['/api/site-games/delete', '/api/site-games/export.zip'].includes(rawPath)) {
+        if (!requireDashboardAccess(req, res)) return;
+        if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
+          sendError(res, 403, 'forbidden', 'Откройте операцию из панели разработчика');
+          return;
+        }
+        if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+          sendError(res, 415, 'unsupported_media_type', 'Ожидается Content-Type: application/json');
+          return;
+        }
+        let body;
+        try { body = await readJson(req, 4096); }
+        catch (error) { sendError(res, error.statusCode ?? 400, error.code ?? 'invalid_request', 'Не удалось прочитать список игр'); return; }
+        if (!Array.isArray(body?.ids) || body.ids.length < 1 || body.ids.length > SITE_HISTORY_BATCH
+          || !body.ids.every(id => typeof id === 'string' && SITE_GAME_ID.test(id))) {
+          sendError(res, 400, 'invalid_selection', 'Выберите от 1 до 50 партий сайта');
+          return;
+        }
+        const deleting = rawPath === '/api/site-games/delete';
+        if (deleting && body.confirm !== true) {
+          sendError(res, 400, 'confirmation_required', 'Подтвердите удаление выбранных партий сайта');
+          return;
+        }
+        if (siteBatchPending) { sendError(res, 429, 'archive_busy', 'Дождитесь завершения предыдущей операции'); return; }
+        siteBatchPending = true;
+        const ids = [...new Set(body.ids)];
+        try {
+          if (deleting) {
+            const result = { removed: [], active: [], missing: [], failed: [] };
+            for (const id of ids) {
+              if (res.destroyed) return;
+              try { result[await siteHistory.remove(id)].push(id); }
+              catch { result.failed.push(id); }
+            }
+            sendJson(res, 200, result);
+          } else {
+            const files = [];
+            const used = new Set(['manifest.json']);
+            let bytes = 0;
+            for (const id of ids) {
+              if (res.destroyed) return;
+              const document = await siteHistory.get(id);
+              if (!document) continue;
+              bytes += Buffer.byteLength(JSON.stringify(document));
+              if (bytes > SITE_HISTORY_ZIP_LIMIT) throw new ZipLimitError();
+              files.push({ name: gameFilename('dots-site-' + id, used), document });
+            }
+            if (!files.length) { sendError(res, 404, 'no_games', 'Выбранные партии не найдены'); return; }
+            const day = new Date().toISOString().slice(0, 10);
+            const manifest = { schemaVersion: 1, source: 'website', files: files.map(({ name, document }) => ({ name, ...document.siteMatch })) };
+            const { chunks, length } = await createZip([...files, { name: 'manifest.json', document: manifest }], SITE_HISTORY_ZIP_LIMIT);
+            if (res.destroyed) return;
+            res.writeHead(200, {
+              'Content-Type': 'application/zip', 'Content-Length': length, 'Cache-Control': 'no-store',
+              'Content-Disposition': 'attachment; filename="site-games-' + day + '.zip"', 'X-Content-Type-Options': 'nosniff',
+            });
+            await pipeline(Readable.from(chunks), res);
+          }
+        } catch (error) {
+          if (!res.headersSent && !res.destroyed) {
+            if (error instanceof ZipLimitError) sendError(res, 413, 'archive_too_large', 'Выберите меньше партий: архив превышает 24 МБ');
+            else sendError(res, 500, 'history_unavailable', 'Операцию с архивом не удалось завершить');
+          }
+        } finally { siteBatchPending = false; }
         return;
       }
       if (serveDashboard && req.method === 'GET' && (rawPath === '/api/site-games' || rawPath.startsWith('/api/site-games/'))) {

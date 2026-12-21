@@ -1955,12 +1955,33 @@
     reduceMotion.addEventListener('change', () => { animation = null; queueDraw(); });
   }
 
+  async function openArchivedReplay(id) {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return;
+    const previous=state;
+    announce('fileStatus','Загружаем запись…');
+    try {
+      const response=await fetch('/api/site-games/'+id+'.json',{signal:AbortSignal.timeout(8000)});
+      if(!response.ok)throw Error(response.status===401?'Войдите в панель разработчика, чтобы открыть запись.':'Запись партии недоступна.');
+      const game=await parseReplay(await response.json());
+      if(state!==previous||state.frames.length>1)return;
+      state=game;
+      rebuildJournal();
+      fitBoard();
+      inspect(0);
+      announce('fileStatus','Открыта партия из истории сайта.');
+    } catch(error) {
+      if(state===previous)announce('fileStatus',error.name==='TimeoutError'?'Архив не ответил вовремя.':error.message);
+    }
+  }
+
   if (document.documentElement) {
     $('mark').src = document.querySelector('link[rel="icon"]').href;
     bindControls();
     bindProjectBotStatus();
     syncSettings();
     startGame({ n: 20, mode: 'local' });
+    const archived = document.body.hasAttribute('data-hosted-player') && new URLSearchParams(location.search).get('siteReplay');
+    if(archived)void openArchivedReplay(archived);
     console.table(Rules.checks());
   } else {
     canvas.addEventListener('click', (event) => playAt(pointAt(event)));
