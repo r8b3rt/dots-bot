@@ -140,7 +140,7 @@
   overflow: hidden; contain: paint;
 }
 .ambient-board { width: 100%; height: 100%; display: block; --ambient-opacity: .68; opacity: var(--ambient-opacity); }
-.ambient-team[data-fading] { animation: ambient-retire 2.8s ease-in-out both; animation-delay: var(--retire-offset, 0ms); }
+.ambient-team[data-fading] { animation: ambient-retire var(--retire-duration, 2800ms) ease-in-out both; animation-delay: var(--retire-offset, 0ms); }
 .ambient-games[data-phase="opening"] .ambient-board {
   animation: ambient-arrive var(--ambient-fade-in) ease-out both;
 }

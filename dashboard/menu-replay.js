@@ -195,7 +195,10 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
 
 const backdropOpening = 12;
 const backdropFadeIn = 860;
-const backdropFadeMoves = 7; // at least 3.36s, slightly longer than the SVG dissolve
+const backdropDotFade = 2800;
+const backdropFigureFade = 5200;
+const backdropMoveInterval = 480;
+const backdropRetireMoves = duration => Math.ceil(duration/backdropMoveInterval)+1;
 
 export function createBackdropGame({ width, height, random = Math.random, checkpoint }) {
   // Around the menu, not just left for red and right for blue. Give each zone
@@ -230,10 +233,10 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
     return create({...draft,color,cursor:0,fadeAt:Infinity});
   }
   function frame(index=-1,color=1+(ply+1)%2,captured=0,formation="") {
-    const fading=fadeAt=>ply>=fadeAt?Math.min(2800,(ply-fadeAt)*480):null;
+    const fading=(fadeAt,duration)=>ply>=fadeAt?Math.min(duration,(ply-fadeAt)*backdropMoveInterval):null;
     return {width,height,index,color,board,ply,unitAt,captured,formation,
-      figures:activeShapes().map(({id,name,color,zone,box,links,cursor,cells,fadeAt})=>({id,name,color,zone,box,links,complete:cursor===cells.length,fading:ply>=fadeAt,retireMs:fading(fadeAt)})),
-      fadingDots:[...units.values()].filter(unit=>!unit.name&&ply>=unit.fadeAt).map(({id,fadeAt})=>({id,retireMs:fading(fadeAt)})),
+      figures:activeShapes().map(({id,name,color,zone,box,links,cursor,cells,fadeAt})=>({id,name,color,zone,box,links,complete:cursor===cells.length,fading:ply>=fadeAt,retireMs:fading(fadeAt,backdropFigureFade)})),
+      fadingDots:[...units.values()].filter(unit=>!unit.name&&ply>=unit.fadeAt).map(({id,fadeAt})=>({id,retireMs:fading(fadeAt,backdropDotFade)})),
     };
   }
   return {
@@ -251,7 +254,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       // Retire only the artwork that has already dissolved. Existing stones
       // keep their positions and the miniature/real matches use a different model.
       let trimmed=false;
-      for (const [id,unit] of units) if (ply>=unit.fadeAt+backdropFadeMoves) {
+      for (const [id,unit] of units) if (ply>=unit.fadeAt+backdropRetireMoves(unit.name?backdropFigureFade:backdropDotFade)) {
         if (!trimmed) {board=board.slice();trimmed=true;}
         for (const index of unit.cells) {board[index]=0;unitAt[index]=0;}
         units.delete(id);
@@ -298,7 +301,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         if(intended!==undefined) {
           unitAt[index]=job.id;
           if(++job.cursor===job.cells.length) {
-            job.fadeAt=ply+38+Math.floor(random()*19);
+            job.fadeAt=ply+48+Math.floor(random()*19);
             available[color]=ply+14+Math.floor(random()*12);
             jobs[color]=null;
           }
@@ -337,6 +340,7 @@ function mountBackdrop(host) {
     const node=layers.get(key);
     if (retireMs!=null&&!node.group.hasAttribute('data-fading')) {
       node.group.style.setProperty('--retire-offset',-retireMs+'ms');
+      node.group.style.setProperty('--retire-duration',(figure?backdropFigureFade:backdropDotFade)+'ms');
       node.group.setAttribute('data-fading','');
     }
     if(figure) node.group.dataset.figure=figure.name;
@@ -436,7 +440,7 @@ function mountBackdrop(host) {
     host.dataset.round='1';
     draw(frame,!opening&&!restored);
     if (opening||restored) drops.replaceChildren();
-    schedule(opening?backdropFadeIn:frame.captured?635:480,step);
+    schedule(opening?backdropFadeIn:frame.captured?635:backdropMoveInterval,step);
   }
   function restore(snapshot) {
     pending=false;

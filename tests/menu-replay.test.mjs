@@ -70,15 +70,18 @@ test('background keeps drawing while old individual dots and completed figures f
     const game=createBackdropGame({width,height,random:randomFrom(3712)});
     let board=new Uint8Array(width*height), ids=new Uint32Array(board.length), lastPid=0;
     let lastFigures=new Map(), lastFadeDots=new Set(), retiredDots=0, retiredFigures=0;
-    const visited=[null,new Set(),new Set()], drawn=new Map(), names=new Set();
-    for(let ply=1;ply<=520;ply++) {
+    const visited=[null,new Set(),new Set()], drawn=new Map(), names=new Set(), completedAt=new Map(), fadingAt=new Map();
+    for(let ply=1;ply<=650;ply++) {
       const f=game.step(), color=1+(ply+1)%2;
       assert.equal(f.ply,++lastPid);
       assert.equal(f.color,color);
       const figures=new Map(f.figures.map(s=>[s.id,s]));
       for(const s of figures.values()) {
         visited[s.color].add(s.zone); names.add(s.name);
+        if(s.complete&&!completedAt.has(s.id)) completedAt.set(s.id,ply);
         if(s.fading) {
+          if(!fadingAt.has(s.id)) fadingAt.set(s.id,ply);
+          assert.ok(fadingAt.get(s.id)-completedAt.get(s.id)>=48,'keep completed art visible before dissolving');
           assert.ok(s.complete,'a drawing must be complete before it fades');
           assert.ok(s.links.every(([a,b])=>drawn.get(s.id)?.has(a)&&drawn.get(s.id)?.has(b)));
         }
@@ -88,7 +91,7 @@ test('background keeps drawing while old individual dots and completed figures f
         gone.add(ids[i]); board[i]=0;
       }
       for(const id of gone) {
-        if(lastFigures.has(id)) { assert.ok(lastFigures.get(id).fading); assert.ok(!figures.has(id)); retiredFigures++; }
+        if(lastFigures.has(id)) { assert.ok(lastFigures.get(id).fading); assert.ok(!figures.has(id)); assert.equal(ply-fadingAt.get(id),12); retiredFigures++; }
         else { assert.ok(lastFadeDots.has(id)); retiredDots++; }
       }
       assert.ok(f.index>=0, 'a visible move normally fits');
