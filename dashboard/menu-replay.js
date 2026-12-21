@@ -110,9 +110,13 @@ function choose(board, n, color, profile, random, excluded) {
   return { index, position };
 }
 
-export function createExhibition({ random = Math.random, size, lastOpening } = {}) {
+function exhibitionSize(random, lastOpening) {
   const sizes = [7, 8, 9].filter(n => n !== lastOpening?.n);
-  const n = size ?? sizes[Math.floor(random() * sizes.length)];
+  return sizes[Math.floor(random() * sizes.length)];
+}
+
+export function createExhibition({ random = Math.random, size, lastOpening } = {}) {
+  const n = size ?? exhibitionSize(random, lastOpening);
   const swapped = Number(random() >= .5);
   const profiles = tactics.map((_, i) => {
     const p = tactics[i ^ swapped];
@@ -148,6 +152,18 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
 const art = typeof document === 'undefined' ? null : document.querySelector('.menu-art');
 if (art) startReplay(art);
 
+// The demo search runs away from the animation's browser thread.
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  let exhibition;
+  self.addEventListener('message', ({ data }) => {
+    if (data.type === 'reset') exhibition = createExhibition({ size: data.size, lastOpening: data.lastOpening });
+    if (data.type === 'step' && exhibition) {
+      const frame = exhibition.step();
+      self.postMessage({ frame, opening: exhibition.opening });
+    }
+  });
+}
+
 function startReplay(art) {
   const button = art.querySelector('.art-toggle');
   const board = art.querySelector('.art-board');
@@ -164,7 +180,8 @@ function startReplay(art) {
   const piecesByIndex = new Map(), areaByColor = new Map();
   const xy = n => 40 + n * 40;
   const format = n => String(n).padStart(2, '0');
-  let game, gameNo = 0, lastOpening;
+  let game, gameNo = 0, lastOpening, worker, waiting = false;
+  let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
   let delay = 540, due = 0, action = advance;
 
@@ -179,7 +196,28 @@ function startReplay(art) {
     counters[2].textContent = score[2];
   }
   function reset() {
-    game = createExhibition({ lastOpening });
+    const size = exhibitionSize(Math.random, lastOpening);
+    if (!worker && asyncAvailable) {
+      try {
+        worker = new Worker(import.meta.url, { type: 'module', name: 'dots-menu-exhibition' });
+        worker.addEventListener('message', ({ data }) => {
+          waiting = false;
+          lastOpening = data.opening;
+          if (data.frame) schedule(0, () => present(data.frame));
+        });
+        worker.addEventListener('error', () => {
+          worker.terminate();
+          worker = undefined;
+          asyncAvailable = waiting = false;
+          reset();
+          schedule(460, advance);
+        });
+      } catch { asyncAvailable = false; }
+    }
+    if (worker) {
+      game = { n: size };
+      worker.postMessage({ type: 'reset', size, lastOpening });
+    } else game = createExhibition({ size, lastOpening });
     gameNo++;
     art.dataset.round = String(gameNo);
     art.dataset.ply = '0';
@@ -209,7 +247,11 @@ function startReplay(art) {
         paths[color] += 'M' + xy(piece.x) + ' ' + xy(piece.y) + 'L' + xy(x) + ' ' + xy(y);
       }
     }
-    links.replaceChildren(...[1,2].map(color => svg('path', { d: paths[color], class: 'art-' + colors[color] })));
+    for (const color of [1,2]) {
+      let path = links.children[color - 1];
+      if (!path) { path = svg('path', { class: 'art-' + colors[color] }); links.append(path); }
+      if (path.getAttribute('d') !== paths[color]) path.setAttribute('d', paths[color]);
+    }
   }
   // Trace the captured cells at the actual wall stones, not square tiles around the victims.
   function territoryPaths(mask, position, color) {
@@ -285,7 +327,7 @@ function startReplay(art) {
 
   function arm() {
     clearTimeout(timer);
-    if (paused || !visible || document.hidden) return;
+    if (paused || !visible || document.hidden || waiting) return;
     due = performance.now() + delay;
     timer = setTimeout(() => { timer = undefined; action(); }, delay);
   }
@@ -295,8 +337,16 @@ function startReplay(art) {
     arm();
   }
   function advance() {
+    if (worker) {
+      waiting = true;
+      worker.postMessage({ type: 'step' });
+      return;
+    }
     const frame = game.step();
     lastOpening = game.opening;
+    present(frame);
+  }
+  function present(frame) {
     drawMove(frame);
     const captured = frame.captured[1] + frame.captured[2];
     showState(captured ? 'Захват +' + captured

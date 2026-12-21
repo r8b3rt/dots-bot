@@ -321,7 +321,7 @@
   </style>
 </head>
 <body>
-  <div class="ink-backdrop" aria-hidden="true"></div>
+  <div class="ink-backdrop" aria-hidden="true"><div class="ink-drift" aria-hidden="true"></div></div>
   <header class="player-header">
     <div class="brand"><img id="mark" alt=""><h1>Точки</h1></div>
     <nav class="section-jumps" aria-label="Разделы игры">
@@ -351,6 +351,7 @@
           <div><p id="status" role="status">Ходят красные</p><small id="clock"></small></div>
         </div>
         <div id="viewport">
+        <div class="ink-drift" aria-hidden="true"></div>
           <canvas id="board" tabindex="0" aria-label="Игровое поле. Стрелки перемещают курсор. Enter ставит точку."></canvas>
           <section id="result" class="result" hidden aria-labelledby="winner">
             <h2 id="winner"></h2><p id="finishReason"></p>

@@ -11,7 +11,10 @@
   let saved = read();
   let temporary = false;
   const sync = () => {
-    for (const select of document.querySelectorAll('select[data-dots-theme]')) select.value = saved;
+    for (const control of document.querySelectorAll('[data-dots-theme]')) {
+      if (control.type === 'radio') control.checked = control.value === saved;
+      else control.value = saved;
+    }
   };
   function apply() {
     root.dataset.theme = saved;
@@ -27,7 +30,8 @@
   root.dataset.theme = saved;
   document.addEventListener('DOMContentLoaded', sync, { once: true });
   document.addEventListener('change', event => {
-    if (event.target.matches('select[data-dots-theme]')) set(event.target.value);
+    const control = event.target;
+    if (control.matches('[data-dots-theme]') && (control.type !== 'radio' || control.checked)) set(control.value);
   });
   system.addEventListener('change', () => { if (saved === 'auto') apply(); });
   window.addEventListener('pageshow', () => { if (!temporary) saved = read(); apply(); });

@@ -9,6 +9,7 @@ function page(storage, unavailable = false) {
   const events = {};
   const root = { dataset: {} };
   const selects = [{ value: '' }, { value: '' }];
+  const radios = ['auto', 'light', 'dark'].map(value => ({ value, type: 'radio', matches: () => true }));
   let changes = 0;
   const on = (name, callback) => { events[name] = callback; };
   const storageApi = {
@@ -19,10 +20,10 @@ function page(storage, unavailable = false) {
   runInNewContext(source, {
     Event, window, localStorage: storageApi,
     matchMedia: () => ({ addEventListener(_name, fn) { on('system', fn); } }),
-    document: { documentElement: root, addEventListener: on, querySelectorAll: () => selects },
+    document: { documentElement: root, addEventListener: on, querySelectorAll: () => [...selects, ...radios] },
   });
   return {
-    selects, root, events, window,
+    selects, radios, root, events, window,
     changes: () => changes,
     select(value) { events.change({ target: { matches: () => true, value } }); },
   };
@@ -32,7 +33,11 @@ test('цветовая тема читается до отрисовки и со
   const storage = new Map();
   const menu = page(storage);
   assert.equal(menu.root.dataset.theme, 'auto');
-  menu.select('dark');
+  menu.events.DOMContentLoaded();
+  assert.deepEqual(menu.radios.map(radio => radio.checked), [true, false, false]);
+  menu.radios[2].checked = true;
+  menu.events.change({ target: menu.radios[2] });
+  assert.deepEqual(menu.radios.map(radio => radio.checked), [false, false, true]);
   assert.deepEqual(menu.selects.map(select => select.value), ['dark', 'dark']);
   const player = page(storage);
   assert.equal(player.root.dataset.theme, 'dark');

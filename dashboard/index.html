@@ -209,7 +209,7 @@
   </style>
 </head>
 <body>
-  <div class="ink-backdrop" aria-hidden="true"></div>
+  <div class="ink-backdrop" aria-hidden="true"><div class="ink-drift" aria-hidden="true"></div></div>
   <header class="masthead">
     <div class="wrap">
       <div class="brand">
@@ -294,6 +294,7 @@
           <output id="board-coordinate" class="meta">Координаты —</output>
         </div>
         <div class="board-shell">
+        <div class="ink-drift" aria-hidden="true"></div>
           <div id="board-loading" class="skeleton" role="status" aria-label="Загрузка партии" hidden></div>
           <p id="empty-board" class="empty">Здесь появится поле партии.</p>
           <canvas id="board" tabindex="0" role="img" aria-label="Последняя позиция на поле" hidden></canvas>

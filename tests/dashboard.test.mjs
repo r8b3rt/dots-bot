@@ -81,7 +81,7 @@ test('главное меню и режим игрока открываются 
   const preference = await get(port, '/theme-preference.js');
   assert.equal(preference.status, 200);
   assert.match(preference.headers['content-type'], /^text\/javascript/);
-  assert.match(menu.body, /select data-dots-theme/);
+  assert.equal((menu.body.match(/type="radio" name="menu-theme" data-dots-theme/g) ?? []).length, 3);
   const atlas = await get(port, '/atlas.svg');
   assert.equal(atlas.status, 200);
   assert.equal(atlas.headers['content-type'], 'image/svg+xml');
