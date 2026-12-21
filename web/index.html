@@ -29,7 +29,7 @@
     :root[data-theme="dark"] { color-scheme: dark; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { max-width: 1560px; margin: auto; padding: 18px clamp(12px, 3vw, 48px) 32px; }
+    body { min-height: 100dvh; max-width: 1560px; margin: auto; padding: 18px clamp(12px, 3vw, 48px) 32px; }
     h1, h2, p { margin: 0; }
     h1 { font: 500 clamp(2.5rem, 6vw, 4.4rem)/.9 Georgia, serif; letter-spacing: -.065em; }
     h2 { font: 500 1.5rem/1 Georgia, serif; }
@@ -106,12 +106,6 @@
     dialog li { margin: 5px 0; }
     .spark { display: block; width: 100%; height: 95px; }
     html { scroll-behavior: smooth; scrollbar-color: var(--line) var(--paper); }
-    body {
-      min-height: 100dvh;
-      background-image: radial-gradient(ellipse at 8% 2%, color-mix(in srgb, var(--blue) 9%, transparent), transparent 44%),
-        radial-gradient(ellipse at 98% 20%, color-mix(in srgb, var(--red) 7%, transparent), transparent 36%);
-      background-attachment: fixed;
-    }
     .section-jumps {
       display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .3rem;
       max-width: 100%; width: fit-content; margin-bottom: 14px; border: 1px solid var(--line);
@@ -167,12 +161,109 @@
       .layout { grid-template-columns: minmax(0, 1fr); }
       #board { height: clamp(280px, 51dvh, 620px); }
     }
+
+    /* Keep this page self-contained so web/index.html still works from disk. */
+    :root {
+      --field-dot: light-dark(#72698266, #a5a9c350);
+      --field-blue: light-dark(#97b9e35c, #3e619b55);
+      --field-red: light-dark(#ef908977, #a83b456b);
+      --surface: light-dark(#fafbffed, #172232f2);
+      --radius: 16px;
+      background:
+        radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / 22px 22px,
+        radial-gradient(ellipse at 86% 54%, var(--field-red), transparent 58%),
+        radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
+      background-attachment: fixed;
+    }
+    body { background: none; }
+    header { padding-block: 14px 18px; }
+    header h1 { font-size: clamp(2.45rem, 5vw, 3.75rem); }
+    .player-header-tools { align-items: stretch; }
+    .player-header-tools > :is(button, a) { min-height: 38px; font-size: .86rem; }
+    .section-jumps { background: var(--surface); }
+    .layout { grid-template-columns: minmax(0, 1fr) minmax(280px, 22.5rem); gap: clamp(12px, 1.6vw, 20px); }
+    .layout > .stack { gap: 14px; }
+    .layout > aside { animation: none; }
+    .layout > aside > * { animation: page-enter .42s var(--motion-ease) both; }
+    .layout > aside > :nth-child(1) { animation-delay: .04s; }
+    .layout > aside > :nth-child(2) { animation-delay: .08s; }
+    .layout > aside > :nth-child(3) { animation-delay: .12s; }
+    .layout > aside > :nth-child(4) { animation-delay: .16s; }
+    .card, .board-card { background: var(--surface); border-radius: var(--radius); }
+    .card { padding: clamp(12px, 1.35vw, 19px); }
+    .card h2 { font-size: 1.37rem; }
+    .card .heading h2 { margin: 0; }
+    #emptyLog { margin-top: .5rem; }
+    .board-card .heading { padding: 12px 16px; }
+    .board-card .toolbar { padding: 9px 12px; gap: 8px 14px; }
+    .board-tools-cluster { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+    .board-tools-cluster + .board-tools-cluster { border-inline-start: 1px solid var(--line); padding-inline-start: 12px; }
+    .board-tools-cluster > button { font-size: .86rem; }
+    #hintLegend { flex-basis: 100%; }
+    .side-score.red { background: linear-gradient(90deg, color-mix(in srgb, var(--red) 16%, transparent), transparent); }
+    .side-score.blue { background: linear-gradient(270deg, color-mix(in srgb, var(--blue) 16%, transparent), transparent); }
+    #settings { gap: 10px; }
+    #settings > :is(.field, .pair) { min-width: 0; }
+    #settings .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
+    #settings input, #settings select { min-height: 40px; }
+    #settings .pair:has(> [hidden]) { grid-template-columns: minmax(0, 1fr); }
+    .match-actions, .file-actions {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch; gap: 7px;
+    }
+    .match-actions { margin-top: .3rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+    .match-actions button, .file-actions button { min-width: 0; min-height: 38px; overflow-wrap: anywhere; }
+    .match-actions .primary, .match-actions #retry, .file-actions #fileStatus { grid-column: 1 / -1; }
+    .match-actions button.primary {
+      min-height: 42px; font-weight: 720; color: #381a23; border-color: #ffbcac;
+      background: linear-gradient(114deg, #ffe8de, #ffab99);
+    }
+    .match-actions button.primary:hover { background: linear-gradient(114deg, #fff2ec, #ffbfad); }
+    .match-actions #resign { grid-column: 1 / -1; color: var(--red); background: transparent; }
+    #charts summary {
+      display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .6rem; list-style: none;
+      min-height: 26px; border-radius: 4px; margin: 0;
+    }
+    #charts summary::-webkit-details-marker { display: none; }
+    #charts summary::after {
+      content: ""; width: .56rem; height: .56rem; margin-inline: .2rem .3rem;
+      border: solid var(--muted); border-width: 0 2px 2px 0;
+      transform: translateY(-2px) rotate(45deg); transition: transform .24s var(--motion-ease);
+    }
+    #charts[open] summary::after { transform: translateY(2px) rotate(225deg); }
+    .charts-content { padding-top: .75rem; }
+    @supports selector(details::details-content) {
+      #charts { interpolate-size: allow-keywords; }
+      #charts::details-content {
+        block-size: 0; opacity: 0; overflow: clip;
+        transition: block-size .3s var(--motion-ease), opacity .2s, content-visibility .3s allow-discrete;
+      }
+      #charts[open]::details-content { block-size: auto; opacity: 1; }
+      #charts[open] .spark { animation: none; }
+      :root[data-motion="off"] #charts::details-content { transition: none; }
+      @media (prefers-reduced-motion: reduce) { #charts::details-content { transition: none; } }
+    }
+    @media (max-width: 830px) {
+      :root { background-attachment: scroll; }
+      .layout { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      header { align-items: flex-start; flex-direction: column; padding: 10px 0 14px; }
+      .player-header-tools {
+        display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .player-header-tools a { justify-content: center; }
+      #board { height: clamp(280px, calc(100vw - 20px), 520px); }
+      .board-tools-cluster + .board-tools-cluster { border-inline-start: 0; padding-inline-start: 0; }
+      .section-jumps { margin-bottom: 12px; }
+      .section-jumps a { padding-inline: .5rem; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand"><img id="mark" alt=""><h1>Точки</h1></div>
-    <nav aria-label="Главное меню и настройки отображения">
+    <nav class="player-header-tools" aria-label="Главное меню и настройки отображения">
       <a class="menu-link" href="/">В главное меню</a>
       <button id="theme" type="button">Тема: авто</button>
       <button id="motion" type="button" aria-pressed="true">Анимация</button>
@@ -206,12 +297,16 @@
           </section>
         </div>
         <div class="toolbar">
-          <button id="zoomOut" type="button" aria-label="Уменьшить масштаб">−</button>
-          <input id="zoom" type="range" min="1" max="75" step=".1" aria-label="Масштаб поля">
-          <button id="zoomIn" type="button" aria-label="Увеличить масштаб">+</button>
-          <button id="fit" type="button">Вписать поле в экран</button>
-          <button id="territory" type="button" aria-pressed="true">Территории</button>
-          <button id="threats" type="button" aria-pressed="false">Показать угрозы</button>
+          <div class="board-tools-cluster">
+            <button id="zoomOut" type="button" aria-label="Уменьшить масштаб">−</button>
+            <input id="zoom" type="range" min="1" max="75" step=".1" aria-label="Масштаб поля">
+            <button id="zoomIn" type="button" aria-label="Увеличить масштаб">+</button>
+            <button id="fit" type="button">Вписать поле в экран</button>
+          </div>
+          <div class="board-tools-cluster">
+            <button id="territory" type="button" aria-pressed="true">Территории</button>
+            <button id="threats" type="button" aria-pressed="false">Показать угрозы</button>
+          </div>
           <small id="hintLegend" hidden></small>
         </div>
       </section>
@@ -279,7 +374,7 @@
             <button id="health" type="button" hidden>Проверить бота</button>
             <p id="healthStatus" class="notice" role="status" hidden></p>
           </div>
-          <div class="controls">
+          <div class="controls match-actions">
             <button class="primary" type="submit">Новая партия</button>
             <button id="demo" type="button">Показать захват</button>
             <button id="undo" type="button">Отменить</button>
@@ -298,13 +393,15 @@
 
       <details class="card" id="charts">
         <summary>Графики партии</summary>
-        <p class="notice">Разница счёта (красные − синие)</p>
-        <canvas class="spark" id="scoresChart" aria-label="График разницы счёта"></canvas>
-        <p class="notice">Время ответа бота, мс</p>
-        <canvas class="spark" id="timesChart" aria-label="График времени ответа бота"></canvas>
+        <div class="charts-content">
+          <p class="notice">Разница счёта (красные − синие)</p>
+          <canvas class="spark" id="scoresChart" aria-label="График разницы счёта"></canvas>
+          <p class="notice">Время ответа бота, мс</p>
+          <canvas class="spark" id="timesChart" aria-label="График времени ответа бота"></canvas>
+        </div>
       </details>
 
-      <div class="card controls">
+      <div class="card controls file-actions">
         <button id="download" type="button">Скачать JSON</button>
         <button id="upload" type="button">Открыть JSON</button>
         <input id="file" type="file" accept=".json,application/json" hidden>

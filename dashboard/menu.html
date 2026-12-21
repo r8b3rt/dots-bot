@@ -3,43 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Точки · Главное меню</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/theme.css">
-  <style>
-    nav { display: grid; gap: .7rem; }
-    nav[aria-label="Выбор режима"] a { font-size: 1.05rem; padding: .9rem 1rem; }
-    nav[aria-label="Выбор режима"] a::after { content: "→"; float: right; opacity: .7; }
-    .resources { margin-top: 1rem; }
-    a { color: inherit; }
-    ul {
-      margin: .25rem 0 0; padding: .35rem; list-style: none;
-      border: 1px solid var(--line); border-radius: 5px; background: var(--panel);
-    }
-    li a { display: block; padding: .35rem .5rem; }
-    li a:hover { color: var(--accent); background: var(--paper); border-radius: 6px; }
-    details[open] ul { animation: page-enter .2s var(--motion-ease); }
-  </style>
 </head>
-<body class="entry-page">
-  <main class="entry-card">
-    <header class="entry-brand"><img src="/favicon.svg" width="34" height="34" alt=""><h1>Точки</h1></header>
-    <nav aria-label="Выбор режима">
-      <a class="entry-control primary" href="/play">Войти как игрок</a>
-      <a class="entry-control" href="/developer">Войти как разработчик</a>
-    </nav>
-    <nav class="resources" aria-label="Ссылки проекта">
-      <a class="entry-control" href="https://github.com/r8b3rt/dots-bot/tree/main">Перейти на GitHub проект</a>
-      <details>
-        <summary class="entry-control">Перейти на сайт Арены</summary>
-        <ul>
-          <li><a href="https://arena.projectset.ru/" target="_blank" rel="noopener noreferrer">Главная</a></li>
-          <li><a href="https://arena.projectset.ru/sandbox?p=dots" target="_blank" rel="noopener noreferrer">Песочница</a></li>
-          <li><a href="https://arena.projectset.ru/student" target="_blank" rel="noopener noreferrer">Студентам</a></li>
-          <li><a href="https://arena.projectset.ru/docs" target="_blank" rel="noopener noreferrer">Спецификации</a></li>
-        </ul>
-      </details>
-    </nav>
+<body class="entry-page menu-page">
+  <main class="entry-card menu-shell">
+    <div class="menu-content">
+      <header class="entry-brand menu-brand">
+        <img src="/favicon.svg" width="46" height="46" alt="">
+        <div><p class="menu-kicker">Тактическая игра</p><h1>Точки</h1></div>
+      </header>
+      <p class="menu-intro">Ставь точки, замыкай контуры и захватывай точки соперника.</p>
+      <nav class="menu-roles" aria-label="Выбор режима">
+        <a class="entry-control menu-choice menu-choice-main" href="/play">
+          <span><strong>Войти как игрок</strong><small>Партия вдвоём или против бота</small></span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </a>
+        <a class="entry-control menu-choice" href="/developer">
+          <span><strong>Войти как разработчик</strong><small>Панель бота и журнал матчей</small></span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </a>
+      </nav>
+      <nav class="menu-resources" aria-label="Ссылки проекта">
+        <a class="entry-control menu-resource" href="https://github.com/r8b3rt/dots-bot/tree/main">Проект на GitHub
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></svg>
+        </a>
+        <details class="menu-disclosure">
+          <summary class="entry-control menu-resource">Сайт Арены
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <ul class="menu-arena-links">
+            <li><a href="https://arena.projectset.ru/" target="_blank" rel="noopener noreferrer">Главная</a></li>
+            <li><a href="https://arena.projectset.ru/sandbox?p=dots" target="_blank" rel="noopener noreferrer">Песочница</a></li>
+            <li><a href="https://arena.projectset.ru/student" target="_blank" rel="noopener noreferrer">Студентам</a></li>
+            <li><a href="https://arena.projectset.ru/docs" target="_blank" rel="noopener noreferrer">Спецификации</a></li>
+          </ul>
+        </details>
+      </nav>
+    </div>
+    <div class="menu-art" aria-hidden="true">
+      <span class="art-caption">КРАСНЫЕ <b>×</b> СИНИЕ</span>
+      <svg class="art-board" viewBox="0 0 400 400" fill="none">
+        <defs>
+          <pattern id="art-grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40"/></pattern>
+          <linearGradient id="red-area" x1="120" y1="80" x2="300" y2="300" gradientUnits="userSpaceOnUse"><stop stop-color="#ff9e84" stop-opacity=".33"/><stop offset="1" stop-color="#d24655" stop-opacity=".11"/></linearGradient>
+          <linearGradient id="blue-area" x1="40" y1="220" x2="180" y2="380" gradientUnits="userSpaceOnUse"><stop stop-color="#b1d5ff" stop-opacity=".28"/><stop offset="1" stop-color="#4f79c4" stop-opacity=".09"/></linearGradient>
+        </defs>
+        <rect x="39.5" y="39.5" width="321" height="321" rx="4" class="art-border"/>
+        <rect x="40" y="40" width="320" height="320" fill="url(#art-grid)"/>
+        <path class="art-blue" fill="url(#blue-area)" d="M80 240 120 200 160 240V280L120 320H80L40 280Z"/>
+        <path class="art-red" fill="url(#red-area)" d="M160 120 200 80H240L280 120 320 160V200L280 240 240 280 200 240V200L160 160Z"/>
+        <g class="art-blue">
+          <circle cx="80" cy="240" r="6"/><circle cx="120" cy="200" r="6"/><circle cx="160" cy="240" r="6"/><circle cx="160" cy="280" r="6"/><circle cx="120" cy="320" r="6"/><circle cx="80" cy="320" r="6"/><circle cx="40" cy="280" r="6"/>
+          <circle cx="240" cy="160" r="6"/><circle cx="280" cy="160" r="6"/><circle cx="240" cy="200" r="6"/><circle cx="280" cy="200" r="6"/><circle cx="240" cy="240" r="6"/><circle cx="80" cy="160" r="6"/><circle cx="320" cy="320" r="6"/>
+        </g>
+        <g class="art-red">
+          <circle cx="160" cy="120" r="6"/><circle cx="200" cy="80" r="6"/><circle cx="240" cy="80" r="6"/><circle cx="280" cy="120" r="6"/><circle cx="320" cy="160" r="6"/><circle cx="320" cy="200" r="6"/><circle cx="280" cy="240" r="6"/><circle cx="240" cy="280" r="6"/><circle cx="200" cy="240" r="6"/><circle cx="200" cy="200" r="6"/><circle cx="160" cy="160" r="6"/>
+          <circle cx="120" cy="240" r="6"/><circle cx="80" cy="280" r="6"/><circle cx="120" cy="280" r="6"/><circle cx="280" cy="320" r="6"/><circle cx="320" cy="80" r="6"/>
+        </g>
+        <circle class="art-last" cx="280" cy="240" r="14"/>
+      </svg>
+      <span class="art-index">01 / КОНТУР</span>
+    </div>
   </main>
 </body>
 </html>
