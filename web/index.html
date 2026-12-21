@@ -82,7 +82,7 @@
     .menu-link:hover { border-color: var(--muted); }
     button.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
     button:disabled { opacity: .48; cursor: default; }
-    button[aria-pressed="true"], button:hover:enabled:not(.primary) { background: var(--paper); border-color: var(--muted); }
+    button[aria-pressed="true"]:not(.motion-switch), button:hover:enabled:not(.primary,.motion-switch) { background: var(--paper); border-color: var(--muted); }
     :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     input:not([type="range"], [type="checkbox"]), select { width: 100%; padding: 5px 8px; }
     label, .controls, summary { font-size: .91rem; }

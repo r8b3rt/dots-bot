@@ -165,6 +165,9 @@
   fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round;
 }
 .ambient-links { stroke-width: 1.38; opacity: .40; }
+[data-ambient-match] .ambient-links { stroke-width: 1.1; opacity: .55; }
+[data-ambient-match] .ambient-stones { fill-opacity: .64; }
+.ambient-match-claim { fill: currentColor; fill-opacity: .16; stroke: none; }
 .ambient-games[data-forming] .ambient-pulse { stroke-width: 2; animation-duration: .84s; }
 .ambient-dead { stroke-width: 1.18; opacity: .47; }
 .ambient-pulse {

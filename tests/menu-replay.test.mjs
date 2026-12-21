@@ -113,6 +113,37 @@ test('background keeps five finished figures and expires each independent queue 
   }
 });
 
+test('background mini-matches capture both colors in legal moves and rotate on both sides', () => {
+  for(const [width,height] of [[46,42],[58,58]]) {
+    const game=createBackdropGame({width,height,random:randomFrom(3712)});
+    const opening=primeBackdrop(game);
+    assert.equal(new Set(opening.figures.filter(f=>f.complete).map(f=>(f.box[0]+f.box[2])/2>=width/2)).size,2);
+    let previous=new Map(opening.matches.map(m=>[m.id,m])), retired=0;
+    const captured=new Set(), sites=new Set();
+    for(let i=0;i<760;i++) {
+      const frame=game.step(), following=new Map(frame.matches.map(m=>[m.id,m]));
+      assert.ok(following.size<=3);
+      for(const m of following.values()) {
+        const p=previous.get(m.id);
+        sites.add(m.x>=width/2);
+        if(p&&m.moves!==p.moves) {
+          assert.equal(m.moves,p.moves+1);
+          const index=m.board.findIndex((v,i)=>v&&!p.board[i]);
+          assert.ok(index>=0);
+          const color=1+(p.moves%2);
+          assert.deepEqual(m.board,applyMove(p.board,index,m.n,m.n,color,3-color,undefined,1).board);
+        }
+        for(const color of [1,2])if(m.score[color])captured.add(color);
+      }
+      for(const m of previous.values())if(!following.has(m.id)) {assert.notEqual(m.retireMs,null);retired++;}
+      previous=following;
+    }
+    assert.equal(captured.size,2);
+    assert.equal(sites.size,2);
+    assert.ok(retired>=4);
+  }
+});
+
 test('the first frame is already populated on narrow and wide screens', () => {
   for(const [width,height] of [[46,42],[58,58]]) {
     const frame=primeBackdrop(createBackdropGame({width,height,random:randomFrom(581)}));

@@ -41,6 +41,8 @@ test('панель и фавиконы доступны через GET и HEAD',
     assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
     assert.match(page.body, /class="ambient-games" aria-hidden="true"/);
     assert.equal(page.headers['cache-control'], 'no-store');
+    assert.match(page.headers['content-security-policy'], /frame-ancestors 'self'/);
+    assert.equal(page.headers['x-content-type-options'], 'nosniff');
     assert.equal(page.headers['access-control-allow-origin'], undefined);
     assert.match(page.body, /<title>Точки · Вход<\/title>/);
     assert.doesNotMatch(page.body, /id="(?:metrics-title|board|games|toggle-bot)"/);
@@ -81,6 +83,10 @@ test('главное меню и режим игрока открываются 
   const flow = await get(port, '/ink-flow.css');
   assert.equal(flow.status, 200);
   assert.match(flow.body, /\.ink-drift canvas/);
+  assert.equal(flow.headers['x-content-type-options'], 'nosniff');
+  const cached=await fetch('http://127.0.0.1:'+port+'/ink-flow.css',{headers:{'If-None-Match':flow.headers.etag}});
+  assert.equal(cached.status,304);
+  assert.equal(await cached.text(),'');
   const pointer = await get(port, '/ink-pointer.js');
   assert.equal(pointer.status, 200);
   assert.match(pointer.headers['content-type'], /^text\/javascript/);

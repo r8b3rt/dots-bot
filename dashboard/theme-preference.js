@@ -124,9 +124,10 @@
         if(!Array.isArray(row)||!['red','blue'].includes(row[0])||!Number.isFinite(row[1]))continue;
         const group=make('g','ambient-team ambient-'+row[0]);
         group.setAttribute('opacity',Math.min(1,Math.max(0,row[1])));
-        for(const [j,cls] of ['ambient-links','ambient-stones','ambient-dead'].entries()) {
+        if(row[6]===true)group.setAttribute('data-ambient-match','poster');
+        for(const [j,cls] of [[3,'ambient-match-claim'],[0,'ambient-links'],[1,'ambient-stones'],[2,'ambient-dead']]) {
           const d=row[j+2];
-          if(typeof d!=='string'||!d||d.length>300000||!/^[0-9eE+,. aLM-]+$/.test(d))continue;
+          if(typeof d!=='string'||!d||d.length>300000||!/^[0-9eE+,. ahvZLM-]+$/.test(d))continue;
           const path=make('path',cls);path.setAttribute('d',d);group.append(path);
         }
         svg.append(group);

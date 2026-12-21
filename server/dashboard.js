@@ -50,6 +50,16 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
   const file = path.resolve(root, filename);
   if (!file.startsWith(rootPrefix)) return false;
 
+  const headers = {
+    'Cache-Control': isPage ? 'no-store' : 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': isDeveloper ? 'same-origin' : 'strict-origin-when-cross-origin',
+  };
+  if (isPage) headers['Content-Security-Policy'] = "base-uri 'self'; object-src 'none'; form-action 'self'";
+  if (isDeveloper) {
+    headers['Content-Security-Policy'] += "; frame-ancestors 'self'";
+    headers['X-Frame-Options'] = 'SAMEORIGIN';
+  }
   let size;
   let body;
   try {
@@ -58,6 +68,15 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
     const info = await stat(target);
     if (!info.isFile()) return false;
     size = info.size;
+    if (!isPage) {
+      const etag = 'W/"'+info.size.toString(16)+'-'+Math.floor(info.mtimeMs).toString(16)+'"';
+      headers.ETag = etag;
+      if (req.headers['if-none-match']?.split(',').some(value => value.trim() === etag || value.trim() === '*')) {
+        res.writeHead(304, headers);
+        res.end();
+        return true;
+      }
+    }
     if (isLogin || isPlayer) {
       const html = await readFile(target, 'utf8');
       const bodyTag = isLogin
@@ -76,7 +95,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
   res.writeHead(200, {
     'Content-Type': type,
     'Content-Length': body?.length ?? size,
-    'Cache-Control': isPage ? 'no-store' : 'no-cache',
+    ...headers,
   });
   res.end(body);
   return true;
