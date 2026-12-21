@@ -102,12 +102,23 @@ test('background keeps drawing while old individual dots and completed figures f
       const occupied=f.board.reduce((sum,v)=>sum+Number(!!v),0);
       assert.ok(occupied<=Math.ceil(board.length*.37), 'the background keeps negative space');
       if(ply>70) assert.ok(occupied>=20,'retiring artwork never blanks the entire board');
-      board=f.board.slice(); ids=f.unitAt.slice(); lastFigures=figures; lastFadeDots=new Set(f.fadingDots);
+      board=f.board.slice(); ids=f.unitAt.slice(); lastFigures=figures; lastFadeDots=new Set(f.fadingDots.map(dot=>dot.id));
     }
     assert.ok(retiredDots>30 && retiredFigures>=5);
     assert.ok(visited[1].size>=3 && visited[2].size>=3);
     assert.ok(names.size>=8);
   }
+});
+
+test('background checkpoints resume mid-drawing and mid-fade without moving existing dots', () => {
+  const random=()=>.327;
+  const game=createBackdropGame({width:45,height:30,random});
+  for(let i=0;i<142;i++) game.step();
+  const snapshot=JSON.parse(JSON.stringify(game.checkpoint()));
+  const resumed=createBackdropGame({width:snapshot.width,height:snapshot.height,checkpoint:snapshot,random});
+  assert.deepEqual(resumed.frame(),game.frame());
+  assert.deepEqual(resumed.checkpoint(),snapshot);
+  for(let i=0;i<200;i++) assert.deepEqual(resumed.step(),game.step());
 });
 
 test('all 30 requested silhouettes plus the sun fit a live board', () => {

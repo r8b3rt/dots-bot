@@ -10,21 +10,27 @@ function page(storage, unavailable = false) {
   const root = { dataset: {} };
   const selects = [{ value: '' }, { value: '' }];
   const radios = ['auto', 'light', 'dark'].map(value => ({ value, type: 'radio', matches: () => true }));
-  let changes = 0;
+  const motionButton = { attributes: {}, setAttribute(name,value) { this.attributes[name]=value; } };
+  let changes = 0, motionChanges=0;
   const on = (name, callback) => { events[name] = callback; };
   const storageApi = {
     getItem(key) { if (unavailable) throw Error('blocked'); return storage.get(key); },
     setItem(key, value) { if (unavailable) throw Error('blocked'); storage.set(key, value); },
   };
-  const window = { addEventListener: on, dispatchEvent(event) { assert.equal(event.type, 'dots-theme-change'); changes++; } };
+  const window = { addEventListener: on, dispatchEvent(event) {
+    if(event.type==='dots-motion-change') motionChanges++;
+    else { assert.equal(event.type, 'dots-theme-change'); changes++; }
+  } };
   runInNewContext(source, {
     Event, window, localStorage: storageApi,
-    matchMedia: () => ({ addEventListener(_name, fn) { on('system', fn); } }),
-    document: { documentElement: root, addEventListener: on, querySelectorAll: () => [...selects, ...radios] },
+    matchMedia: query => ({ matches:false, addEventListener(_name, fn) { if(query.includes('color-scheme')) on('system',fn); } }),
+    document: { documentElement: root, addEventListener: on, querySelector: () => motionButton, querySelectorAll: () => [...selects, ...radios] },
   });
   return {
-    selects, radios, root, events, window,
+    selects, radios, root, events, window, motionButton,
     changes: () => changes,
+    motionChanges: () => motionChanges,
+    motionClick() { events.click({target:{closest:()=>motionButton}}); },
     select(value) { events.change({ target: { matches: () => true, value } }); },
   };
 }
@@ -63,4 +69,24 @@ test('без доступа к хранилищу тема работает до
   menu.select('light');
   menu.events.pageshow();
   assert.equal(menu.root.dataset.theme, 'light');
+});
+
+test('motion toggles in place and the preference survives arrival and another tab', ()=> {
+  const storage=new Map(), menu=page(storage);
+  assert.equal(menu.root.dataset.motion,'on');
+  menu.events.DOMContentLoaded();
+  menu.motionClick();
+  assert.equal(menu.motionButton.attributes['aria-pressed'],'false');
+  assert.equal(menu.root.dataset.motion,'off');
+  assert.equal(menu.motionChanges(),1);
+  assert.equal(menu.changes(),0);
+  const other=page(storage);
+  assert.equal(other.root.dataset.motion,'off');
+  menu.motionClick();
+  other.events.storage({key:'dots-motion'});
+  assert.equal(other.root.dataset.motion,'on');
+  assert.equal(other.motionChanges(),1);
+  const blocked=page(new Map(),true);
+  blocked.motionClick();blocked.events.pageshow();
+  assert.equal(blocked.root.dataset.motion,'off');
 });

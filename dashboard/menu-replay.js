@@ -197,14 +197,17 @@ const backdropOpening = 12;
 const backdropFadeIn = 860;
 const backdropFadeMoves = 7; // at least 3.36s, slightly longer than the SVG dissolve
 
-export function createBackdropGame({ width, height, random = Math.random }) {
+export function createBackdropGame({ width, height, random = Math.random, checkpoint }) {
   // Around the menu, not just left for red and right for blue. Give each zone
   // a turn before reusing one, with a little jitter within the chosen zone.
   const zones=[[.14,.20],[.49,.12],[.84,.20],[.91,.51],[.84,.79],[.50,.88],[.15,.80],[.09,.49]];
-  const used=zones.map(()=>-Infinity), jobs=[null,null,null], available=[0,5,17];
-  const unitAt=new Uint32Array(width*height), units=new Map();
-  let board=new Uint8Array(width*height), ply=0, serial=0;
-  let design=Math.floor(random()*motifs.length);
+  const used=checkpoint?.used.slice()??zones.map(()=>-1), available=checkpoint?.available.slice()??[0,5,17];
+  const unitAt=checkpoint?Uint32Array.from(checkpoint.unitAt):new Uint32Array(width*height);
+  const units=new Map(checkpoint?.units.map(unit=>[unit.id,{...unit,fadeAt:unit.fadeAt??Infinity}]));
+  const jobs=checkpoint?.jobIds.map(id=>units.get(id)??null)??[null,null,null];
+  let board=checkpoint?Uint8Array.from(checkpoint.board):new Uint8Array(width*height);
+  let ply=checkpoint?.ply??0, serial=checkpoint?.serial??0;
+  let design=checkpoint?.design??Math.floor(random()*motifs.length);
   const activeShapes=()=>[...units.values()].filter(unit=>unit.name);
   const insideBox=(x,y,[l,t,r,b],pad=0)=>x>=l-pad&&x<=r+pad&&y>=t-pad&&y<=b+pad;
   const create=(unit)=>{unit.id=++serial;units.set(unit.id,unit);return unit;};
@@ -219,7 +222,19 @@ export function createBackdropGame({ width, height, random = Math.random }) {
     used[draft.zone]=ply;
     return create({...draft,color,cursor:0,fadeAt:Infinity});
   }
+  function frame(index=-1,color=1+(ply+1)%2,captured=0,formation="") {
+    const fading=fadeAt=>ply>=fadeAt?Math.min(2800,(ply-fadeAt)*480):null;
+    return {width,height,index,color,board,ply,unitAt,captured,formation,
+      figures:activeShapes().map(({id,name,color,zone,box,links,cursor,cells,fadeAt})=>({id,name,color,zone,box,links,complete:cursor===cells.length,fading:ply>=fadeAt,retireMs:fading(fadeAt)})),
+      fadingDots:[...units.values()].filter(unit=>!unit.name&&ply>=unit.fadeAt).map(({id,fadeAt})=>({id,retireMs:fading(fadeAt)})),
+    };
+  }
   return {
+    frame,
+    checkpoint:()=>({width,height,ply,serial,design,used:[...used],available:[...available],
+      board:[...board],unitAt:[...unitAt],jobIds:jobs.map(job=>job?.id??0),
+      units:[...units.values()].map(unit=>({...unit,fadeAt:Number.isFinite(unit.fadeAt)?unit.fadeAt:null})),
+    }),
     step() {
       ply++;
       // Retire only the artwork that has already dissolved. Existing stones
@@ -282,11 +297,7 @@ export function createBackdropGame({ width, height, random = Math.random }) {
         }
       }
       board=next;
-      return {width,height,index,color,board,ply,unitAt,
-        captured:Math.max(0,count(board)[color]-before[color]), formation:intended===undefined?"":job.name,
-        figures:shapes.map(({id,name,color,zone,box,links,cursor,cells,fadeAt})=>({id,name,color,zone,box,links,complete:cursor===cells.length,fading:ply>=fadeAt})),
-        fadingDots:[...units.values()].filter(unit=>!unit.name&&ply>=unit.fadeAt).map(({id})=>id),
-      };
+      return frame(index,color,Math.max(0,count(board)[color]-before[color]),intended===undefined?"":job.name);
     },
   };
 }
@@ -304,7 +315,7 @@ function mountBackdrop(host) {
   const scene=create('g','ambient-scene');
   display.append(scene);
   const layers=new Map();
-  function layer(key,color,fading,figure) {
+  function layer(key,color,retireMs,figure) {
     if(!layers.has(key)) {
       const group=create('g','ambient-team ambient-'+colors[color]);
       const links=create('path','ambient-links'), stones=create('path','ambient-stones'), dead=create('path','ambient-dead');
@@ -313,9 +324,12 @@ function mountBackdrop(host) {
       layers.set(key,{group,links,stones,dead});
     }
     const node=layers.get(key);
-    node.group.toggleAttribute('data-fading',fading);
+    if (retireMs!=null&&!node.group.hasAttribute('data-fading')) {
+      node.group.style.setProperty('--retire-offset',-retireMs+'ms');
+      node.group.setAttribute('data-fading','');
+    }
     if(figure) node.group.dataset.figure=figure.name;
-    else if(fading) node.group.dataset.fadingDot='';
+    else if(retireMs!=null) node.group.dataset.fadingDot='';
     return node;
   }
   const drops = create('g','ambient-pulses');
@@ -323,7 +337,17 @@ function mountBackdrop(host) {
   host.append(display);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(forced-colors: active)');
-  let stopped = false, worker, workerTried=false, pending=false, timer, round=0, game, current, action;
+  const storageKey='dots-backdrop-v1';
+  let stopped = false, worker, workerTried=false, pending=false, timer, game, current, action, saved, epoch=0;
+  const read=()=>{
+    try {
+      const s=JSON.parse(sessionStorage.getItem(storageKey));
+      if(s && Number.isInteger(s.width) && s.width>=16 && s.width<=58 && Number.isInteger(s.height) && s.height>=30 && s.height<=46 &&
+          Number.isSafeInteger(s.ply) && s.ply>=backdropOpening && s.board?.length===s.width*s.height && s.unitAt?.length===s.board.length &&
+          s.used?.length===8 && s.available?.length===3 && s.jobIds?.length===3 && Array.isArray(s.units)) return s;
+    } catch {}
+  };
+  const save=()=>{try {if(saved)sessionStorage.setItem(storageKey,JSON.stringify(saved));} catch {}};
   let delay = 0, due = 0, bounds;
   const navigating = () => document.documentElement.hasAttribute('data-dots-navigating');
   const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.dataset.motion==='off';
@@ -337,7 +361,7 @@ function mountBackdrop(host) {
     const [w,h]=bounds, cw=w/frame.width, ch=h/frame.height, board=frame.board, n=frame.width;
     const r=limit(Math.min(cw,ch)*.26,4.2,12.2);
     const coord = i => [((i%n+.5)*cw).toFixed(1),((Math.floor(i/n)+.5)*ch).toFixed(1)].map(Number);
-    const paths=new Map(), figures=new Map(frame.figures.map(f=>[f.id,f])), fadingDots=new Set(frame.fadingDots);
+    const paths=new Map(), figures=new Map(frame.figures.map(f=>[f.id,f])), fadingDots=new Map(frame.fadingDots.map(dot=>[dot.id,dot.retireMs]));
     const circle = (x,y,r) => 'M'+(x-r)+' '+y+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';
     const path=(color,id)=>{
       const own=figures.has(id)||fadingDots.has(id), key=own?id:'base-'+color;
@@ -366,7 +390,7 @@ function mountBackdrop(host) {
       path(color,id)[0]+='M'+x+' '+y+'L'+xx+' '+yy;
     }
     for(const [key,{color,id,lines}] of paths) {
-      const figure=figures.get(id), node=layer(key,color,!!figure?.fading||fadingDots.has(id),figure);
+      const figure=figures.get(id), node=layer(key,color,figure?.retireMs??fadingDots.get(id),figure);
       node.links.setAttribute('d',lines[0]);node.stones.setAttribute('d',lines[1]);node.dead.setAttribute('d',lines[2]);
     }
     for(const [key,node] of layers) if(!paths.has(key)) {node.group.remove();layers.delete(key);}
@@ -379,6 +403,7 @@ function mountBackdrop(host) {
     host.dataset.ply=String(frame.ply);
     host.toggleAttribute('data-forming',!!frame.formation);
     if(frame.formation)host.dataset.motif=frame.formation;
+    else delete host.dataset.motif;
   };
   function arm() {
     clearTimeout(timer); timer=undefined;
@@ -387,41 +412,59 @@ function mountBackdrop(host) {
     timer=setTimeout(()=>{timer=undefined;action();},delay);
   }
   function schedule(ms, callback) {delay=ms;action=callback;arm();}
-  function apply(frame) {
+  function apply(frame,snapshot,restored=false) {
     current=frame;
-    const opening=frame.ply===backdropOpening;
+    saved=snapshot;
+    const opening=!restored&&frame.ply===backdropOpening;
     host.dataset.phase=opening?'opening':'playing';
-    draw(frame,!opening);
-    if (opening) drops.replaceChildren();
+    host.dataset.round='1';
+    draw(frame,!opening&&!restored);
+    if (opening||restored) drops.replaceChildren();
     schedule(opening?backdropFadeIn:frame.captured?635:480,step);
   }
-  function reset() {
+  function restore(snapshot) {
+    pending=false;
+    if(!snapshot)return false;
+    try {
+      game=createBackdropGame({...snapshot,checkpoint:snapshot});
+      size();
+      for(const node of layers.values())node.group.remove();
+      layers.clear();
+      apply(game.frame(),snapshot,true);
+      return true;
+    } catch {return false;}
+  }
+  function start() {
     size();
-    if (!bounds[0]||!bounds[1]) {schedule(180,reset);return;}
+    if (!bounds[0]||!bounds[1]) {schedule(180,start);return;}
     const [w,h]=bounds, width=limit(Math.round(w/31),16,58), height=limit(Math.round(h/36),30,46);
-    host.dataset.round=String(++round);
     if (typeof Worker==='function'&&!workerTried) {
       workerTried=true;
       try {
-        worker=connectWorker(({frame})=>{
+        worker=connectWorker(({frame,snapshot,epoch:replyEpoch})=>{
+          if(replyEpoch!==epoch)return;
           pending=false;
-          if (frame) schedule(0,()=>apply(frame));
-        },()=>{worker=undefined;pending=false;schedule(0,reset);});
+          if (frame) schedule(0,()=>apply(frame,snapshot));
+        },()=>{worker=undefined;pending=false;if(!restore(saved))schedule(0,start);});
       } catch {}
     }
     if (worker) {
       pending=true;
-      worker.postMessage({type:'backdrop-reset',width,height});
+      worker.postMessage({type:'backdrop-open',width,height,epoch,snapshot:saved});
       return;
     }
+    if (game&&saved) {apply(game.step(),game.checkpoint());return;}
     game=createBackdropGame({width,height});
-    let initial;
-    for (let i=0;i<backdropOpening;i++) initial=game.step();
-    apply(initial);
+    for (let i=0;i<backdropOpening;i++) game.step();
+    apply(game.frame(),game.checkpoint());
   }
   function step() {
-    if (worker) {pending=true;worker.postMessage({type:'step'});}
-    else apply(game.step());
+    if (worker) {
+      pending=true;
+      worker.postMessage({type:'backdrop-next',epoch,snapshot:game?saved:undefined});
+      game=undefined;
+    } else if (game) apply(game.step(),game.checkpoint());
+    else schedule(0,start);
   }
   function sync() {
     if (off()) {
@@ -439,7 +482,20 @@ function mountBackdrop(host) {
   window.addEventListener('dots-navigation-change',sync);
   window.addEventListener('dots-motion-change',sync);
   reduce.addEventListener('change',sync); contrast.addEventListener('change',sync);
-  schedule(220,reset);
+  window.addEventListener('pageswap',save);
+  window.addEventListener('pagehide',save);
+  window.addEventListener('pageshow',event=>{
+    if(!event.persisted)return;
+    epoch++;
+    if(!restore(read()??saved)) schedule(220,start);
+    sync();
+  });
+  if(restore(read())) {
+    // Connect lazily once the saved drawing has already been painted. It
+    // must not wait on a worker or jump a move during the navigation fade.
+    if(typeof Worker==='function') schedule(480,start);
+  } else schedule(220,start);
+  sync();
 }
 
 let sharedWorker, workerUnavailable = false, channelId = 0;
@@ -465,11 +521,9 @@ function connectWorker(receive, failed) {
 
 const slow = { initial: 540, move: 490, capture: 1130, resume: 560, finish: 2300, fade: 280 };
 const art = typeof document === 'undefined' ? null : document.querySelector('.menu-art');
-if (art) {
-  startReplay(art);
-  const background = document.querySelector('.ambient-games');
-  if (background) mountBackdrop(background);
-}
+if (art) startReplay(art);
+const background = typeof document === 'undefined' ? null : document.querySelector('.ambient-games');
+if (background) mountBackdrop(background);
 
 // One worker serves all demonstrations, with separate board states.
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
@@ -477,12 +531,17 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   self.addEventListener('message', ({ data }) => {
     const { channel, type } = data;
     if (type === 'reset') games.set(channel, createExhibition({ size: data.size, lastOpening: data.lastOpening }));
-    if (type === 'backdrop-reset') {
-      const game = createBackdropGame({ width:data.width,height:data.height });
-      games.set(channel,game);
-      let frame;
-      for (let i=0;i<backdropOpening;i++) frame=game.step();
-      self.postMessage({channel,frame});
+    if (type === 'backdrop-open' || type === 'backdrop-next') {
+      const s=data.snapshot;
+      let game=games.get(channel);
+      if(type==='backdrop-open'||s||!game) {
+        game=createBackdropGame(s?{width:s.width,height:s.height,checkpoint:s}:{width:data.width,height:data.height});
+        games.set(channel,game);
+      }
+      if(type==='backdrop-open'&&!s) for (let i=0;i<backdropOpening;i++) game.step();
+      const frame=type==='backdrop-open'&&!s?game.frame():game.step();
+      self.postMessage({channel,frame,snapshot:game.checkpoint(),epoch:data.epoch});
+      return;
     }
     const exhibition = games.get(channel);
     if (type === 'step' && exhibition) {

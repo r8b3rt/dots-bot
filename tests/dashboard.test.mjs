@@ -39,6 +39,7 @@ test('панель и фавиконы доступны через GET и HEAD',
     const page = await get(port, route);
     assert.equal(page.status, 200);
     assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
+    assert.match(page.body, /class="ambient-games" aria-hidden="true"/);
     assert.equal(page.headers['cache-control'], 'no-store');
     assert.equal(page.headers['access-control-allow-origin'], undefined);
     assert.match(page.body, /<title>Точки · Вход<\/title>/);
@@ -105,10 +106,13 @@ test('главное меню и режим игрока открываются 
   const player = await get(port, '/play');
   assert.equal(player.status, 200);
   assert.doesNotMatch(player.body, /\b(?:data-dots-motion|id="motion")/);
+  assert.match(player.body, /class="ambient-games" aria-hidden="true"/);
+  assert.match(player.body, /src="\/menu-replay\.js"/);
   assert.equal(player.body, web.replace('<body>', '<body data-hosted-player>')
     .replaceAll('../dashboard/theme-preference.js', '/theme-preference.js')
     .replaceAll('../dashboard/ink-flow.css', '/ink-flow.css')
-    .replaceAll('../dashboard/ink-pointer.js', '/ink-pointer.js'));
+    .replaceAll('../dashboard/ink-pointer.js', '/ink-pointer.js')
+    .replaceAll('../dashboard/menu-replay.js', '/menu-replay.js'));
   assert.match(player.body, /href="\/">В главное меню/);
   for (const [route, page] of [['/', menu], ['/play', player]]) {
     assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
