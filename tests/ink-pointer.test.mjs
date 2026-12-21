@@ -8,7 +8,7 @@ const get = (a, x, y) => Array.from(a.slice((y * w + x) * 4, (y * w + x) * 4 + 4
 test('local refraction does not move the rest of the pigment', () => {
   const base = new Uint8ClampedArray(w*h*4);
   const output = base.slice();
-  paintPigment(base,w,h,'page',false,2,makeDropLayout('page',()=>.5));
+  paintPigment(base,w,h,'page',false,2,makeDropLayout('page',()=>.7,3));
   ripplePatch(base,output,w,h,119,27,19,1.2,2.1,{ left: 0, top: 0, width: w, height: h }, .9,.1);
   let changed = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -19,24 +19,27 @@ test('local refraction does not move the rest of the pigment', () => {
   assert.ok(changed > 100, 'the colour itself deforms near the pointer');
 });
 
-test('each new scene uses a different drop count and keeps the larger drops', () => {
-  for (const [kind, min] of [['page',3],['preview',2],['board',2]]) {
-    let count;
-    for (const r of [.01,.88,.36,.95,.1,.79]) {
-      const drops = makeDropLayout(kind,()=>r,count);
-      assert.notEqual(drops.length,count);
-      assert.ok(drops.length >= min && drops.length <= min+1);
-      assert.ok(drops.every(([, , a, b]) => a >= .35 && b >= .35));
-      count = drops.length;
+test('two or three edge pools stay separated and leave the middle clear', () => {
+  let count;
+  for (const r of [.01,.88,.36,.95,.1,.79]) {
+    const drops = makeDropLayout('page',()=>r,count);
+    assert.notEqual(drops.length,count);
+    assert.ok(drops.length===2||drops.length===3);
+    assert.ok(drops.some(([x])=>x<.2) && drops.some(([x])=>x>.8));
+    assert.ok(drops.some(([,y])=>y<.25) && drops.some(([,y])=>y>.75));
+    for (const a of drops) for (const b of drops) {
+      if (a!==b) assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])>.35);
     }
+    const base = new Uint8ClampedArray(w*h*4);
+    for (const t of [0,4,9,14]) {
+      paintPigment(base,w,h,'page',false,t,drops);
+      for (const [x,y] of [[.43,.44],[.50,.50],[.57,.56]]) {
+        assert.ok(get(base,Math.floor(w*x),Math.floor(h*y))[3]<9);
+      }
+    }
+    count=drops.length;
   }
-  const base = new Uint8ClampedArray(w*h*4);
-  const drops = makeDropLayout('page',()=>.5);
-  paintPigment(base,w,h,'page',false,0,drops);
-  for (const [x,y] of drops) {
-    const [red,green,blue,alpha] = get(base,Math.floor(w*x),Math.floor(h*y));
-    assert.ok(alpha > 75 && red > green && red > blue);
-  }
+  for (const kind of ['preview','board']) assert.equal(makeDropLayout(kind,()=>.5).length,1);
 });
 
 test('an opposite swipe pulls from the opposite side of the original drop', () => {

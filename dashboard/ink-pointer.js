@@ -1,23 +1,26 @@
 // Low-resolution pigment map, smoothly enlarged by the browser. Pointer motion
 // refracts a small rectangle of the existing map; it never translates a layer.
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
-// Separate corner anchors leave negative space around the card and the board.
-const anchors = [[.13,.23],[.81,.22],[.20,.79],[.86,.75],[.50,.08],[.55,.94]];
-const sparseLayouts = [[0,3,4],[1,2,5],[0,2,3],[0,1,5],[1,3,4]];
-const fullLayouts = [[0,1,2,3],[0,1,3,5],[0,2,3,4],[0,2,4,5],[1,2,3,4]];
+// Deliberate negative space: every page layout has pigment on both sides
+// and at opposite heights. The preview and playing surface get one pool each.
+const anchors = [[.12,.18],[.88,.18],[.12,.82],[.88,.82],[.50,.99],[.50,.01]];
+const diagonal = [[0,3],[1,2]];
+const threeSides = [[0,1,4],[2,3,5]];
 
 export function makeDropLayout(kind = 'page',random = Math.random,previous) {
-  const lower = kind === 'page' ? 3 : 2;
-  const count = previous === lower ? lower+1 : previous === lower+1 ? lower : lower+Number(random()>=.5);
-  const variants = kind === 'page' ? count===3?sparseLayouts:fullLayouts
-    : count===2?[[0,3],[1,2],[0,1],[2,3]]:sparseLayouts;
-  const slots = variants[Math.floor(random()*variants.length)];
-  return slots.map(i => {
-    const [x,y] = anchors[i];
-    const spread = kind === 'page' ? 1 : .98;
+  if (kind !== 'page') {
+    const right = random() >= .5;
+    return [[(right ? .72 : .28) + (random()-.5)*.045, .58+(random()-.5)*.14,
+      .33+random()*.045,.35+random()*.05,.87+random()*.09]];
+  }
+  const count = previous===2 ? 3 : previous===3 ? 2 : 2+Number(random()>=.5);
+  const variants = count===2 ? diagonal : threeSides;
+  return variants[Math.floor(random()*variants.length)].map(i=>{
+    const [x,y] = anchors[i], edgeCenter = i>=4;
     return [
-      x + (random()-.5)*.11, y + (random()-.5)*.12,
-      (.40+random()*.078)*spread, (.39+random()*.093)*spread, .78+random()*.22,
+      x+(random()-.5)*.05, y+(random()-.5)*.05,
+      (edgeCenter?.255:.29)+random()*.04, (edgeCenter?.27:.34)+random()*.042,
+      (edgeCenter?.64:.83)+random()*.10,
     ];
   });
 }
@@ -26,14 +29,14 @@ function sceneDropCount() {
   const key = 'dots-water-count:' + location.pathname;
   let previous;
   try { previous = Number(sessionStorage.getItem(key)); } catch {}
-  const count = previous === 3 ? 4 : previous === 4 ? 3 : 3 + Number(Math.random() >= .5);
+  const count = previous===2 ? 3 : previous===3 ? 2 : 2+Number(Math.random()>=.5);
   try { sessionStorage.setItem(key,String(count)); } catch {}
   return count;
 }
 const palette = {
-  dark: [[221,52,80],[230,82,96],.72],
-  light: [[181,51,95],[231,94,105],.48],
-  preview: [[231,74,107],[247,110,115],.72],
+  dark: [[207,48,76],[219,70,91],.59],
+  light: [[181,51,95],[224,83,104],.39],
+  preview: [[222,66,100],[236,99,114],.60],
 };
 
 export function paintPigment(out, w, h, kind = 'page', light = false, t = 0, drops = makeDropLayout(kind)) {
@@ -159,8 +162,7 @@ function startWater() {
     const context = canvas.getContext('2d', { alpha: true });
     if (!layer || !context) continue;
     layer.append(canvas);
-    // Coordinate both surfaces so the combined count also changes: 5, then 7.
-    const drops = makeDropLayout(kind,Math.random,kind === 'page' ? 7-pageCount : 6-pageCount);
+    const drops = makeDropLayout(kind,Math.random,kind === 'page' ? 5-pageCount : undefined);
     layer.dataset.pools = String(drops.length);
     surfaces.push({ host, layer, canvas, context, kind, drops, visible: true, base: null, old: null, wake: null });
   }

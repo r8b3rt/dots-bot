@@ -36,10 +36,11 @@
 .ink-drift { position: absolute; z-index: -1; pointer-events: none; inset: 0; contain: paint; }
 .ink-drift canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
 .ink-drift:not([data-rendered]) {
-  background:
-    radial-gradient(ellipse at 82% 25%, var(--ink-core), transparent 49%),
-    radial-gradient(ellipse at 21% 76%, var(--ink-wake), transparent 44%),
-    radial-gradient(ellipse at 16% 17%, var(--ink-cool), transparent 42%);
+  background: radial-gradient(ellipse 32% 38% at 73% 58%, var(--ink-core), transparent);
+}
+.ink-backdrop > .ink-drift:not([data-rendered]) {
+  background: radial-gradient(ellipse 31% 37% at 10% 18%, var(--ink-core), transparent),
+    radial-gradient(ellipse 31% 37% at 90% 82%, var(--ink-wake), transparent);
 }
 .board-shell:has(#board[hidden]) > .ink-drift { display: none; }
 
