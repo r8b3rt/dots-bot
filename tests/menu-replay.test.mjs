@@ -65,11 +65,12 @@ test('same random seed can reproduce a game for debugging, never repeats its imm
   assert.notEqual(createExhibition({ lastOpening: a.opening }).n, a.n);
 });
 
-test('fullscreen exhibition spreads out and completes one long legal rectangular match', () => {
+test('fullscreen exhibition spreads out with legal moves and ends before the drawings get crowded', () => {
   const width=30,height=23, game=createBackdropGame({width,height,random:randomFrom(3712)});
   let board=new Uint8Array(width*height), frame, ply=0;
   const sectors=new Set();
   const motifs=new Map();
+  let ended=false;
   while ((frame=game.step())) {
     assert.equal(board[frame.index],0);
     const color=ply%2+1;
@@ -83,12 +84,38 @@ test('fullscreen exhibition spreads out and completes one long legal rectangular
       sectors.add(Math.floor(frame.index%width/(width/3))+3*Math.floor(Math.floor(frame.index/width)/(height/3)));
     }
     board=frame.board;
-    assert.equal(frame.ended,++ply===width*height);
+    assert.ok(!ended,'the terminal frame is last');
+    ended=frame.ended;
+    assert.equal(frame.ply,++ply);
   }
-  assert.equal(ply,690);
+  assert.ok(ended);
+  assert.ok(ply>=60 && ply<=Math.floor(width*height*.28),String(ply));
   assert.ok(sectors.size >= 7);
-  assert.ok(motifs.size>=4,'the same game includes several different silhouettes');
+  assert.ok(motifs.size>=2,'the same game includes several different silhouettes');
   assert.ok(frame===null);
+});
+
+test('early reset never abandons a silhouette already being drawn, on desktop or phone', () => {
+    for (const [width,height] of [[16,30],[30,30],[58,30],[58,46]]) for (let seed=0;seed<8;seed++) {
+      const game=createBackdropGame({width,height,random:randomFrom(seed*9173+4)});
+      const group=[null,new Set(),new Set()];
+      let frame, last;
+      while ((frame=game.step())) {
+        if (frame.formation) group[frame.color].add(frame.index);
+        last=frame;
+      }
+      assert.ok(last.ended);
+      assert.ok(last.ply<=Math.min(Math.floor(width*height*.28),200),width+'x'+height+' seed '+seed+': '+last.ply);
+      for (const color of [1,2]) {
+        assert.ok(group[color].size>=12,'both sides completed a figure');
+        let activeEdges=0;
+        for (const [a,b,c] of last.motifLinks) if (c===color && (group[c].has(a)||group[c].has(b))) {
+          assert.ok(group[c].has(a)&&group[c].has(b),'started outline has all its points');
+          activeEdges++;
+        }
+        assert.ok(activeEdges>=10);
+      }
+    }
 });
 
 test('all 30 requested silhouettes plus the sun fit a live board', () => {

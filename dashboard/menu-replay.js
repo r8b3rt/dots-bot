@@ -191,6 +191,11 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
   return {name:'',cells:[],links:[]};
 }
 
+const backdropOpening = 24;
+const backdropFinishHold = 2300;
+const backdropDissolve = 1250;
+const backdropFadeIn = 860;
+
 export function createBackdropGame({ width, height, random = Math.random }) {
   const fronts = [];
   for (let y=0;y<3;y++) for (let x=0;x<4;x++) {
@@ -201,7 +206,10 @@ export function createBackdropGame({ width, height, random = Math.random }) {
     [fronts[i],fronts[j]] = [fronts[j],fronts[i]];
   }
   let board = new Uint8Array(width*height), ply = 0;
-  let plans=[null,null,null], upcoming, reserved=new Set(), stamp=0,nextPlan=72;
+  let plans, upcoming, reserved=new Set(), stamp=0, nextPlan=0, finished=false;
+  // Cheaper to keep a readable composition than to cover the whole grid.
+  const inkBudget=Math.min(Math.floor(board.length*.28),200);
+  const planCost=pair=>2*Math.max(pair[1].cells.length,pair[2].cells.length);
   const opening=Math.floor(random()*motifs.length);
   const motifCells=new Uint8Array(board.length), motifLinks=[];
   const prepare=()=>{
@@ -215,19 +223,23 @@ export function createBackdropGame({ width, height, random = Math.random }) {
     stamp+=2;
     return pair;
   };
-  const replan=()=>{plans=upcoming??prepare();upcoming=prepare();};
-  replan();
+  plans=prepare();
+  upcoming=prepare();
   const empty = Array.from({length:board.length},(_,i)=>i);
   const slot = Int32Array.from(empty);
   const sample = () => empty[Math.floor(random()*empty.length)];
   return {
     step() {
-      if (!empty.length) return null;
+      if (finished) return null;
       const color = 1 + (ply % 2);
-      const [fx,fy] = fronts[(ply < 24 ? Math.floor(ply/2) : Math.floor((ply-24)/6))%fronts.length];
-      if (ply>=nextPlan && empty.length>84 && plans.every(p=>!p?.cells.length)) {replan();nextPlan=ply+72;}
+      const [fx,fy] = fronts[(ply < backdropOpening ? Math.floor(ply/2) : Math.floor((ply-backdropOpening)/6))%fronts.length];
+      if (nextPlan && ply>=nextPlan) {
+        plans=upcoming;
+        upcoming=prepare();
+        nextPlan=0;
+      }
       let intended;
-      if(ply>=24) while(plans[color].cells.length) {
+      if(ply>=backdropOpening) while(plans[color].cells.length) {
         const move=plans[color].cells.shift(); reserved.delete(move);
         if(!board[move]) {intended=move;break;}
       }
@@ -256,7 +268,15 @@ export function createBackdropGame({ width, height, random = Math.random }) {
       if (from<empty.length) { empty[from]=last;slot[last]=from; }
       const after = count(next);
       board=next;
-      return { width,height,index:winner,color,board,ply:++ply,ended:!empty.length,
+      ply++;
+      if (ply>=backdropOpening && !nextPlan && !planCost(plans)) {
+        // Never start an outline that would have to be cut short by the reset.
+        const cost=planCost(upcoming), breathingRoom=8;
+        if (cost && ply+breathingRoom+cost<=inkBudget) nextPlan=ply+breathingRoom;
+        else finished=true;
+      }
+      finished ||= !empty.length;
+      return { width,height,index:winner,color,board,ply,ended:finished,
         captured:Math.max(0,after[color]-before[color]), motifCells,motifLinks,
         formation:intended===undefined ? "" : plans[color].name };
     },
@@ -273,6 +293,8 @@ function mountBackdrop(host) {
   };
   const display = create('svg','ambient-board');
   display.setAttribute('focusable','false');
+  display.style.setProperty('--ambient-dissolve',backdropDissolve+'ms');
+  display.style.setProperty('--ambient-fade-in',backdropFadeIn+'ms');
   const red = ['red','blue'].map(color => {
     const group=create('g','ambient-team ambient-'+color);
     const links=create('path','ambient-links'), stones=create('path','ambient-stones'), dead=create('path','ambient-dead');
@@ -346,12 +368,15 @@ function mountBackdrop(host) {
   function schedule(ms, callback) {delay=ms;action=callback;arm();}
   function apply(frame) {
     current=frame;
-    host.dataset.phase=frame.ended?'finished':'playing';
-    draw(frame);
-    if (!frame.ended) schedule(frame.captured?635:480,step);
-    else schedule(3600,()=>{
+    const opening=frame.ply===backdropOpening;
+    host.dataset.phase=frame.ended?'finished':opening?'opening':'playing';
+    draw(frame,!opening);
+    if (opening) drops.replaceChildren();
+    if (!frame.ended) schedule(opening?backdropFadeIn:frame.captured?635:480,step);
+    else schedule(backdropFinishHold,()=>{
       host.dataset.phase='resetting';
-      schedule(980,reset);
+      drops.replaceChildren();
+      schedule(backdropDissolve,reset);
     });
   }
   function reset() {
@@ -375,7 +400,7 @@ function mountBackdrop(host) {
     }
     game=createBackdropGame({width,height});
     let initial;
-    for (let i=0;i<24;i++) initial=game.step();
+    for (let i=0;i<backdropOpening;i++) initial=game.step();
     apply(initial);
   }
   function step() {
@@ -438,7 +463,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       const game = createBackdropGame({ width:data.width,height:data.height });
       games.set(channel,game);
       let frame;
-      for (let i=0;i<24;i++) frame=game.step();
+      for (let i=0;i<backdropOpening;i++) frame=game.step();
       self.postMessage({channel,frame});
     }
     const exhibition = games.get(channel);
