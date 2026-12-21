@@ -20,7 +20,7 @@ test('local refraction does not move the rest of the pigment', () => {
 });
 
 test('each new scene uses a different drop count and keeps the larger drops', () => {
-  for (const [kind, min] of [['page',2],['preview',1],['board',1]]) {
+  for (const [kind, min] of [['page',3],['preview',2],['board',2]]) {
     let count;
     for (const r of [.01,.88,.36,.95,.1,.79]) {
       const drops = makeDropLayout(kind,()=>r,count);
@@ -51,4 +51,14 @@ test('an opposite swipe pulls from the opposite side of the original drop', () =
   assert.ok(output[0] < 70);
   ripplePatch(base,output,w,h,80,50,24,1,0,center,-1,0);
   assert.ok(output[0] > 90);
+});
+
+test('a contact first expands the pigment, then pulls it back and settles', () => {
+  const base = new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)base.set([x,y,0,180],(y*w+x)*4);
+  const out = new Uint8ClampedArray(4), patch={left:91,top:50,width:1,height:1};
+  const paint = p => { ripplePatch(base,out,w,h,80,50,21,0,0,patch,0,0,p); return out[0]; };
+  assert.ok(paint(.42)<91);
+  assert.ok(paint(.87)>91);
+  assert.equal(paint(1),91);
 });

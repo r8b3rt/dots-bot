@@ -281,35 +281,33 @@ body::after {
 }
 
 
-/* Side exhibitions are behind the opaque menu, not part of its hit area. */
+/* A single rectangular match mapped to the entire viewport, behind the menu.
+   The page's original dotted wallpaper is its only visible grid. */
 .ambient-games {
   pointer-events: none; position: fixed; inset: 0; z-index: -1;
   overflow: hidden; contain: paint;
 }
-.ambient-round {
-  position: absolute; width: clamp(350px, 42vw, 740px); aspect-ratio: 1;
-  opacity: .76;
+.ambient-board { width: 100%; height: 100%; display: block; opacity: .76; transition: opacity .94s ease; }
+.ambient-games[data-phase="resetting"] .ambient-board { opacity: 0; }
+.ambient-red { color: light-dark(#a63844, #ff907a); }
+.ambient-blue { color: light-dark(#275fae, #a5bfff); }
+.ambient-stones { fill: currentColor; stroke: light-dark(#fff0ee, #152032); stroke-width: 1.1; }
+.ambient-links, .ambient-dead, .ambient-pulse {
+  fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round;
 }
-.ambient-round:first-child { left: clamp(-145px, -7vw, -36px); top: 3vh; rotate: -10deg; }
-.ambient-round:last-child { right: clamp(-125px, -5vw, -24px); bottom: -5vh; rotate: 9deg; }
-.ambient-round .art-board {
-  width: 100%; max-width: none; height: auto; position: static; transform: none;
-  transition: opacity .32s ease; mask-image: radial-gradient(ellipse at center, #000 45%, #0009 73%, transparent 92%);
+.ambient-links { stroke-width: 1.5; opacity: .44; }
+.ambient-dead { stroke-width: 1.6; opacity: .68; }
+.ambient-pulse {
+  stroke-width: 1.7; transform-box: fill-box; transform-origin: center;
+  animation: ambient-pop .74s cubic-bezier(.15,.55,.3,1) both;
 }
-.ambient-round .art-board.art-resetting { opacity: 0; }
-.ambient-round .art-red { color: light-dark(#a73642, #ff917a); }
-.ambient-round .art-blue { color: light-dark(#255da5, #9fbaff); }
-.ambient-round .art-board pattern path, .ambient-round .art-border { stroke: light-dark(#4e699138, #a4baff35); }
-.ambient-round .art-demo-point .art-stone { stroke: light-dark(#ffefee, #152032); stroke-width: 1.2; }
-.ambient-round .art-stone.is-new { animation-duration: .235s; }
-.ambient-round .art-demo-halo { animation-duration: .48s; }
-.ambient-round .art-demo .is-capture .art-demo-fill { animation-duration: .36s; }
-.ambient-round .art-demo .is-capture .art-demo-outline { animation-duration: .30s; }
-.ambient-round[data-paused="true"] .art-demo * { animation-play-state: paused; }
-@media (max-width: 850px) {
-  .ambient-round:first-child { width: min(112vw, 610px); left: -21vw; top: -18vh; opacity: .60; }
-  .ambient-round:last-child { display: none; }
+.ambient-pulse.is-capture { stroke-width: 2.4; animation-duration: .9s; }
+.ambient-games[data-paused] .ambient-pulse { animation-play-state: paused; }
+@keyframes ambient-pop {
+  0% { transform: scale(.4); opacity: 1; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
+@media (max-width: 560px) { .ambient-board { opacity: .64; } }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .ambient-games { display: none; }
 }

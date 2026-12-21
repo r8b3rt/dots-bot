@@ -1,11 +1,11 @@
 // Lightweight, independent demo opponents. No match data, server calls or arena strategy code.
 const colors = ['', 'red', 'blue'];
-const neighbors = (i, n) => {
+const neighbors = (i, n, h = n) => {
   const x = i % n, y = Math.floor(i / n);
-  return [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, y ? i - n : -1, y < n - 1 ? i + n : -1];
+  return [x ? i - 1 : -1, x < n - 1 ? i + 1 : -1, y ? i - n : -1, y < h - 1 ? i + n : -1];
 };
 
-function outside(board, n, color) {
+function outside(board, n, color, h = n) {
   const mask = new Uint8Array(board.length);
   const stack = [];
   const visit = i => {
@@ -14,20 +14,21 @@ function outside(board, n, color) {
     stack.push(i);
   };
   for (let i = 0; i < n; i++) {
-    visit(i); visit(board.length - n + i); visit(i * n); visit(i * n + n - 1);
+    visit(i); visit(board.length - n + i);
   }
-  while (stack.length) for (const i of neighbors(stack.pop(), n)) visit(i);
+  for (let y=0;y<h;y++) {visit(y*n);visit(y*n+n-1);}
+  while (stack.length) for (const i of neighbors(stack.pop(), n, h)) visit(i);
   return mask;
 }
 
-function simulate(board, n, index, color) {
+function simulate(board, n, index, color, h = n) {
   const next = board.slice();
   next[index] = color;
   for (let pass = 0; pass < 20; pass++) {
     let changed = false;
     for (const wall of [1, 2]) {
       const victim = 3 - wall;
-      const open = outside(next, n, wall);
+      const open = outside(next, n, wall, h);
       for (let i = 0; i < next.length; i++) {
         if (next[i] !== victim && next[i] !== victim + 2) continue;
         const after = open[i] ? victim : victim + 2;
@@ -66,16 +67,16 @@ const tactics = [
   { hunt: 1.85, defend: 2.5, connect: .9, noise: 2.25 },
 ];
 
-function localValue(board, n, index, color, profile, random) {
+function localValue(board, n, index, color, profile, random, h = n) {
   const foe = 3 - color;
   const x = index % n, y = Math.floor(index / n);
-  const rim = Math.min(x, y, n - 1 - x, n - 1 - y);
+  const rim = Math.min(x, y, n - 1 - x, h - 1 - y);
   let value = -Math.abs(rim - 1.7) * .16 + random() * profile.noise;
-  for (const i of neighbors(index, n)) {
+  for (const i of neighbors(index, n, h)) {
     if (i < 0) continue;
     if (board[i] === color) value += profile.connect;
     if (board[i] === foe) value += .42;
-    const around = neighbors(i, n);
+    const around = neighbors(i, n, h);
     if (around.includes(-1)) continue;
     if (board[i] === foe) {
       const own = around.filter(k => board[k] === color).length;
@@ -90,7 +91,7 @@ function localValue(board, n, index, color, profile, random) {
   }
   for (const [dx,dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
     const xx = x+dx, yy = y+dy;
-    if (xx >= 0 && xx < n && yy >= 0 && yy < n && board[yy*n+xx] === color) value += .6 * profile.connect;
+    if (xx >= 0 && xx < n && yy >= 0 && yy < h && board[yy*n+xx] === color) value += .6 * profile.connect;
   }
   return value;
 }
@@ -149,6 +150,179 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
   };
 }
 
+
+export function createBackdropGame({ width, height, random = Math.random }) {
+  const fronts = [];
+  for (let y=0;y<3;y++) for (let x=0;x<4;x++) {
+    fronts.push([Math.round((x+.5)*width/4),Math.round((y+.5)*height/3)]);
+  }
+  for (let i=fronts.length-1;i>0;i--) {
+    const j = Math.floor(random()*(i+1));
+    [fronts[i],fronts[j]] = [fronts[j],fronts[i]];
+  }
+  let board = new Uint8Array(width*height), ply = 0;
+  const empty = Array.from({length:board.length},(_,i)=>i);
+  const slot = Int32Array.from(empty);
+  const sample = () => empty[Math.floor(random()*empty.length)];
+  return {
+    step() {
+      if (!empty.length) return null;
+      const color = 1 + (ply % 2);
+      const [fx,fy] = fronts[(ply < 24 ? Math.floor(ply/2) : Math.floor((ply-24)/6))%fronts.length];
+      const candidates = new Set([sample(),sample(),sample()]);
+      const radius = 3 + Math.floor(ply/96);
+      for (let j=0;j<20;j++) {
+        const x = fx+Math.floor(random()*(2*radius+1))-radius;
+        const y = fy+Math.floor(random()*(2*radius+1))-radius;
+        if (x>=0&&x<width&&y>=0&&y<height&&!board[y*width+x]) candidates.add(y*width+x);
+      }
+      const ranked = [...candidates].map(index => ({
+        index, value: localValue(board,width,index,color,tactics[color-1],random,height)
+          - .17*Math.hypot(index%width-fx,Math.floor(index/width)-fy),
+      })).sort((a,b)=>b.value-a.value);
+      let winner, best=-Infinity, next;
+      const before = count(board);
+      for (const candidate of ranked.slice(0,4)) {
+        const result = simulate(board,width,candidate.index,color,height);
+        const after = count(result), foe=3-color;
+        const value = candidate.value + 20*(after[color]-before[color]) - 25*(after[foe]-before[foe]);
+        if (value>best) { winner=candidate.index;best=value;next=result; }
+      }
+      const from = slot[winner], last = empty.pop();
+      if (from<empty.length) { empty[from]=last;slot[last]=from; }
+      const after = count(next);
+      board=next;
+      return { width,height,index:winner,color,board,ply:++ply,ended:!empty.length,
+        captured: Math.max(0,after[color]-before[color]) };
+    },
+  };
+}
+
+function mountBackdrop(host) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const create = (tag, cls) => {
+    const node = document.createElementNS(ns,tag);
+    node.setAttribute('class',cls);
+    return node;
+  };
+  const display = create('svg','ambient-board');
+  display.setAttribute('focusable','false');
+  const red = ['red','blue'].map(color => {
+    const group=create('g','ambient-team ambient-'+color);
+    const links=create('path','ambient-links'), stones=create('path','ambient-stones'), dead=create('path','ambient-dead');
+    group.append(links,stones,dead);
+    display.append(group);
+    return { links,stones,dead };
+  });
+  const drops = create('g','ambient-pulses');
+  display.append(drops);
+  host.append(display);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const contrast = matchMedia('(forced-colors: active)');
+  let stopped = false, worker, workerTried=false, pending=false, timer, round=0, game, current, action;
+  let delay = 0, due = 0, bounds;
+  const off = () => stopped || reduce.matches || contrast.matches || document.hidden;
+  const limit = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
+  const size = () => {
+    bounds = [host.clientWidth,host.clientHeight];
+    if (bounds[0]&&bounds[1]) display.setAttribute('viewBox','0 0 '+bounds.join(' '));
+  };
+  const draw = (frame, animate = true) => {
+    if (!bounds?.[0] || !bounds?.[1]) return;
+    const [w,h]=bounds, cw=w/frame.width, ch=h/frame.height, board=frame.board, n=frame.width;
+    const r=limit(Math.min(cw,ch)*.26,4.2,12.2);
+    const coord = i => [((i%n+.5)*cw).toFixed(1),((Math.floor(i/n)+.5)*ch).toFixed(1)].map(Number);
+    const path = [null,['','',''],['','','']];
+    for (let i=0;i<board.length;i++) {
+      const value=board[i];
+      if (!value) continue;
+      const [x,y]=coord(i), c=value>2?value-2:value, small=r*.56;
+      if (value>2) {
+        path[c][2] += 'M'+(x-small)+' '+(y-small)+'l'+(small*2)+' '+(small*2)+'m0 '+(-small*2)+'l'+(-small*2)+' '+(small*2);
+        continue;
+      }
+      path[c][1] += 'M'+(x-r)+' '+y+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';
+      for (const [dx,dy] of [[1,0],[-1,1],[0,1],[1,1]]) {
+        const xx=i%n+dx, j=i+dy*n+dx;
+        if (xx<0||xx>=n||j>=board.length||board[j]!==c) continue;
+        const [xxp,yyp]=coord(j);
+        path[c][0]+='M'+x+' '+y+'L'+xxp+' '+yyp;
+      }
+    }
+    for (let i=0;i<2;i++) {
+      const p=path[i+1];
+      red[i].links.setAttribute('d',p[0]);red[i].stones.setAttribute('d',p[1]);red[i].dead.setAttribute('d',p[2]);
+    }
+    if (animate) {
+      const [x,y]=coord(frame.index), color=colors[frame.color];
+      const pulse=create('circle','ambient-pulse ambient-'+color+(frame.captured?' is-capture':''));
+      pulse.setAttribute('cx',x);pulse.setAttribute('cy',y);pulse.setAttribute('r',r*1.35);
+      drops.replaceChildren(pulse);
+    }
+    host.dataset.ply=String(frame.ply);
+  };
+  function arm() {
+    clearTimeout(timer); timer=undefined;
+    if (off()||pending||!action) return;
+    due=performance.now()+delay;
+    timer=setTimeout(()=>{timer=undefined;action();},delay);
+  }
+  function schedule(ms, callback) {delay=ms;action=callback;arm();}
+  function apply(frame) {
+    current=frame;
+    host.dataset.phase=frame.ended?'finished':'playing';
+    draw(frame);
+    if (!frame.ended) schedule(frame.captured?635:480,step);
+    else schedule(3600,()=>{
+      host.dataset.phase='resetting';
+      schedule(980,reset);
+    });
+  }
+  function reset() {
+    size();
+    if (!bounds[0]||!bounds[1]) {schedule(180,reset);return;}
+    const [w,h]=bounds, width=limit(Math.round(w/42),16,48), height=limit(Math.round(h/40),30,44);
+    host.dataset.round=String(++round);
+    if (typeof Worker==='function'&&!workerTried) {
+      workerTried=true;
+      try {
+        worker=connectWorker(({frame})=>{
+          pending=false;
+          if (frame) schedule(0,()=>apply(frame));
+        },()=>{worker=undefined;pending=false;schedule(0,reset);});
+      } catch {}
+    }
+    if (worker) {
+      pending=true;
+      worker.postMessage({type:'backdrop-reset',width,height});
+      return;
+    }
+    game=createBackdropGame({width,height});
+    let initial;
+    for (let i=0;i<24;i++) initial=game.step();
+    apply(initial);
+  }
+  function step() {
+    if (worker) {pending=true;worker.postMessage({type:'step'});}
+    else apply(game.step());
+  }
+  function sync() {
+    if (off()) {
+      if (timer!==undefined) delay=Math.max(0,due-performance.now());
+      clearTimeout(timer);timer=undefined;
+    } else if (timer===undefined) arm();
+    host.toggleAttribute('data-paused',off());
+  }
+  new ResizeObserver(()=>{
+    size();
+    if (current) draw(current,false);
+  }).observe(host);
+  document.addEventListener('dots-exhibition-pause',event=>{stopped=event.detail;sync();});
+  document.addEventListener('visibilitychange',sync);
+  reduce.addEventListener('change',sync); contrast.addEventListener('change',sync);
+  schedule(220,reset);
+}
+
 let sharedWorker, workerUnavailable = false, channelId = 0;
 const channels = new Map();
 
@@ -171,28 +345,11 @@ function connectWorker(receive, failed) {
 }
 
 const slow = { initial: 540, move: 490, capture: 1130, resume: 560, finish: 2300, fade: 280 };
-const quick = { initial: 210, move: 170, capture: 395, resume: 305, finish: 670, fade: 320 };
-
 const art = typeof document === 'undefined' ? null : document.querySelector('.menu-art');
 if (art) {
   startReplay(art);
   const background = document.querySelector('.ambient-games');
-  if (background) {
-    for (let i=0;i<2;i++) {
-      const field = document.createElement('div');
-      field.className = 'ambient-round';
-      // Local decorative markup; field geometry, captures and moves use the
-      // very same rules and renderer as the live mini-game.
-      field.innerHTML = '<svg class="art-board" viewBox="0 0 360 360" fill="none" focusable="false">'
-        + '<defs><pattern id="ambient-grid-' + i + '" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40"/></pattern></defs>'
-        + '<rect x="39.5" y="39.5" class="art-border art-board-grid" width="281" height="281" rx="4"/>'
-        + '<rect x="40" y="40" class="art-board-grid" width="280" height="280" fill="url(#ambient-grid-' + i + ')"/>'
-        + '<g class="art-fallback"/><g class="art-demo" display="none"><g class="art-demo-land"/><g class="art-demo-links"/><g class="art-demo-pieces"/><g class="art-demo-pulse"/></g></svg>'
-        + '<span hidden><b class="art-red-score"></b><b class="art-blue-score"></b><span class="art-status"></span></span>';
-      background.append(field);
-      startReplay(field, { ...quick, initial: quick.initial + i*1150 });
-    }
-  }
+  if (background) mountBackdrop(background);
 }
 
 // One worker serves all demonstrations, with separate board states.
@@ -201,6 +358,13 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   self.addEventListener('message', ({ data }) => {
     const { channel, type } = data;
     if (type === 'reset') games.set(channel, createExhibition({ size: data.size, lastOpening: data.lastOpening }));
+    if (type === 'backdrop-reset') {
+      const game = createBackdropGame({ width:data.width,height:data.height });
+      games.set(channel,game);
+      let frame;
+      for (let i=0;i<24;i++) frame=game.step();
+      self.postMessage({channel,frame});
+    }
     const exhibition = games.get(channel);
     if (type === 'step' && exhibition) {
       const frame = exhibition.step();

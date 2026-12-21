@@ -2,24 +2,22 @@
 // refracts a small rectangle of the existing map; it never translates a layer.
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 // Separate corner anchors leave negative space around the card and the board.
-const anchors = [[.15,.22],[.80,.24],[.24,.81],[.85,.78]];
-const layouts = [
-  [0,3], [1,2], [0,2,3], [0,1,3], [0,1,2], [1,2,3],
-];
+const anchors = [[.13,.23],[.81,.22],[.20,.79],[.86,.75],[.50,.08],[.55,.94]];
+const sparseLayouts = [[0,3,4],[1,2,5],[0,2,3],[0,1,5],[1,3,4]];
+const fullLayouts = [[0,1,2,3],[0,1,3,5],[0,2,3,4],[0,2,4,5],[1,2,3,4]];
 
-export function makeDropLayout(kind = 'page', random = Math.random, previous) {
-  const lower = kind === 'page' ? 2 : 1;
-  const count = previous === lower ? lower+1 : previous === lower+1 ? lower : lower+Number(random() >= .5);
-  const variants = kind === 'page'
-    ? layouts.filter(slots => slots.length === count)
-    : count === 1 ? [[0],[1],[2],[3]] : layouts.slice(0,2);
+export function makeDropLayout(kind = 'page',random = Math.random,previous) {
+  const lower = kind === 'page' ? 3 : 2;
+  const count = previous === lower ? lower+1 : previous === lower+1 ? lower : lower+Number(random()>=.5);
+  const variants = kind === 'page' ? count===3?sparseLayouts:fullLayouts
+    : count===2?[[0,3],[1,2],[0,1],[2,3]]:sparseLayouts;
   const slots = variants[Math.floor(random()*variants.length)];
   return slots.map(i => {
     const [x,y] = anchors[i];
     const spread = kind === 'page' ? 1 : .98;
     return [
       x + (random()-.5)*.11, y + (random()-.5)*.12,
-      (.36+random()*.085)*spread, (.36+random()*.105)*spread, .78+random()*.22,
+      (.40+random()*.078)*spread, (.39+random()*.093)*spread, .78+random()*.22,
     ];
   });
 }
@@ -28,7 +26,7 @@ function sceneDropCount() {
   const key = 'dots-water-count:' + location.pathname;
   let previous;
   try { previous = Number(sessionStorage.getItem(key)); } catch {}
-  const count = previous === 2 ? 3 : previous === 3 ? 2 : 2 + Number(Math.random() >= .5);
+  const count = previous === 3 ? 4 : previous === 4 ? 3 : 3 + Number(Math.random() >= .5);
   try { sessionStorage.setItem(key,String(count)); } catch {}
   return count;
 }
@@ -71,9 +69,12 @@ export function paintPigment(out, w, h, kind = 'page', light = false, t = 0, dro
   }
 }
 
-export function ripplePatch(base, out, w, h, x, y, radius, strength, phase, patch, vx = 0, vy = 0) {
+export function ripplePatch(base, out, w, h, x, y, radius, strength, phase, patch, vx = 0, vy = 0, splash = null) {
   const { left, top, width, height } = patch;
   const limit = radius * radius;
+  const life = splash ?? 0;
+  const spread = life < .45 ? Math.sin(life/.45*Math.PI/2) : Math.cos((life-.45)/.55*Math.PI*1.52)*(1-(life-.45)/.55);
+  const crest = .08 + life*.80;
   for (let py = 0; py < height; py++) for (let px = 0; px < width; px++) {
     const gx = px+left, gy = py+top;
     const dx = gx-x, dy = gy-y, dist = dx*dx+dy*dy;
@@ -93,8 +94,12 @@ export function ripplePatch(base, out, w, h, x, y, radius, strength, phase, patc
     const weight = fade * (1 + 2*r) * strength;
     const pull = radius * .55 * weight * (1 + .55*along);
     const pinch = radius * cross * weight * .18;
-    const dxStep = dx * ring * .78 - dy * curl * .42 - vx * pull + vy * pinch;
-    const dyStep = dy * ring * .78 + dx * curl * .42 - vy * pull - vx * pinch;
+    // A tap pushes pigment outward, leaves a thin expanding crest, then
+    // reverses the flow before settling back exactly into the resting map.
+    const band = Math.max(0,1-Math.abs(r-crest)*7);
+    const pulse = splash === null ? 0 : (spread * (1-r) * 1.35 + band*(1-life)*.22);
+    const dxStep = dx * ring * .78 - dy * curl * .42 - vx * pull + vy * pinch - dx * pulse;
+    const dyStep = dy * ring * .78 + dx * curl * .42 - vy * pull - vx * pinch - dy * pulse;
     const sx = clamp(gx+dxStep, 0, w-1), sy = clamp(gy+dyStep, 0, h-1);
     const ix = Math.floor(sx), iy = Math.floor(sy);
     const i = (iy*w+ix)*4, right = ix < w-1 ? 4 : 0, below = iy < h-1 ? w*4 : 0;
@@ -105,7 +110,7 @@ export function ripplePatch(base, out, w, h, x, y, radius, strength, phase, patc
         +(base[a+below]*(1-fx)+base[a+below+right]*fx)*fy;
     }
     // Small curved highlights are visible only where there is pigment.
-    const tint = Math.max(0, ring) * out[dest+3] / 255;
+    const tint = (Math.max(0, ring) + (splash === null ? 0 : band*band*(1-life)*.65)) * out[dest+3] / 255;
     out[dest] += tint*92; out[dest+1] += tint*41; out[dest+2] += tint*32;
     out[dest+3] *= 1 + ring*.16;
   }
@@ -129,8 +134,8 @@ function startWater() {
     const context = canvas.getContext('2d', { alpha: true });
     if (!layer || !context) continue;
     layer.append(canvas);
-    // Coordinate both surfaces so the combined count also changes: 3, then 5.
-    const drops = makeDropLayout(kind,Math.random,kind === 'page' ? 5-pageCount : 4-pageCount);
+    // Coordinate both surfaces so the combined count also changes: 5, then 7.
+    const drops = makeDropLayout(kind,Math.random,kind === 'page' ? 7-pageCount : 6-pageCount);
     layer.dataset.pools = String(drops.length);
     surfaces.push({ host, layer, canvas, context, kind, drops, visible: true, base: null, old: null, wake: null });
   }
@@ -168,7 +173,8 @@ function startWater() {
     for (const s of surfaces) {
       const q = s.wake;
       if (!q) continue;
-      if (now-q.at > 900 || !s.visible) { restore(s); s.wake = null; continue; }
+      const lifetime = q.tap ? 1120 : 900;
+      if (now-q.at > lifetime || !s.visible) { restore(s); s.wake = null; continue; }
       active = true;
       restore(s);
       const { x, y, radius } = q;
@@ -177,8 +183,9 @@ function startWater() {
       if (width < 1 || height < 1) continue;
       if (!s.patch || s.patch.width !== width || s.patch.height !== height) s.patch = s.context.createImageData(width,height);
       const patch = { left, top, width, height };
-      const fall = Math.max(0, 1 - (now-q.at)/900) ** 1.65;
-      ripplePatch(s.base.data,s.patch.data,s.w,s.h,x,y,radius,fall*q.power,now*.011,patch,q.vx,q.vy);
+      const age = clamp((now-q.at)/lifetime,0,1);
+      const fall = (1-age) ** 1.65;
+      ripplePatch(s.base.data,s.patch.data,s.w,s.h,x,y,radius,fall*q.power,now*.011,patch,q.vx,q.vy,q.tap ? age : null);
       s.context.putImageData(s.patch,left,top);
       s.old = patch;
     }
@@ -196,9 +203,9 @@ function startWater() {
     }
   };
   const rects = () => { for (const s of surfaces) s.rect = null; };
-  window.addEventListener('pointermove', event => {
-    if (off() || (event.pointerType === 'touch' && event.target instanceof Element &&
-        event.target.closest('button, input, select, a, #board'))) return;
+  const pointEffect = (event,tap) => {
+    if (off() || (tap&&event.button!==0) || (event.target instanceof Element &&
+        event.target.closest('button, input, select, a')) || (!tap&&event.pointerType==='touch'&&event.target.id==='board')) return;
     let current, rect;
     for (let i=surfaces.length-1;i>=0;i--) {
       const s = surfaces[i];
@@ -217,15 +224,19 @@ function startWater() {
     const prior = hover?.s === s && now-hover.at < 125 ? hover : null;
     const dx = prior ? x-prior.x : 0, dy = prior ? y-prior.y : 0;
     const dist = Math.hypot(dx,dy);
+    if (!tap && s.wake?.tap && Math.hypot(x-s.wake.x,y-s.wake.y) < s.w*6/rect.width) return;
     const sweep = clamp(dist / (Math.max(14, now-(prior?.at ?? now)) * s.w/rect.width * .58),0,1.2);
     const vx = dist ? (dx/dist * sweep * .74 + (prior?.vx ?? 0) * .26) : 0;
     const vy = dist ? (dy/dist * sweep * .74 + (prior?.vy ?? 0) * .26) : 0;
     const power = .82 + sweep*.38;
-    const radius = (s.kind === 'page' ? 176 : 134) * s.w / rect.width;
-    hover = { s,x,y,vx,vy,at:now };
-    s.wake = { x:x-vx*radius*.19,y:y-vy*radius*.19,radius,power,vx,vy,at:now };
-    if (!frame) frame = requestAnimationFrame(sample);
-  }, { passive: true });
+    const radius = (s.kind === 'page' ? 184 : 139) * s.w / rect.width;
+    hover = {s,x,y,vx:tap?0:vx,vy:tap?0:vy,at:now};
+    s.wake = tap ? {x,y,radius,power:0,vx:0,vy:0,at:now,tap}
+      : {x:x-vx*radius*.19,y:y-vy*radius*.19,radius,power,vx,vy,at:now};
+    if (!frame) frame=requestAnimationFrame(sample);
+  };
+  window.addEventListener('pointermove',event=>pointEffect(event,false),{passive:true});
+  window.addEventListener('pointerdown',event=>pointEffect(event,true),{passive:true});
   const visibility = new IntersectionObserver(entries => {
     for (const entry of entries) {
       const s = surfaces.find(s => s.host === entry.target);

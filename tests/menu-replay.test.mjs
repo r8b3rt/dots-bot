@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMove } from '../bot/index.js';
-import { createExhibition } from '../dashboard/menu-replay.js';
+import { createBackdropGame, createExhibition } from '../dashboard/menu-replay.js';
 
 function randomFrom(seed) {
   return () => {
@@ -62,4 +62,23 @@ test('same random seed can reproduce a game for debugging, never repeats its imm
   assert.equal(a.step().index, b.step().index);
   assert.notEqual(make(a.opening).step().index, a.opening.index);
   assert.notEqual(createExhibition({ lastOpening: a.opening }).n, a.n);
+});
+
+test('fullscreen exhibition spreads out and completes one long legal rectangular match', () => {
+  const width=30,height=23, game=createBackdropGame({width,height,random:randomFrom(3712)});
+  let board=new Uint8Array(width*height), frame, ply=0;
+  const sectors=new Set();
+  while ((frame=game.step())) {
+    assert.equal(board[frame.index],0);
+    const color=ply%2+1;
+    assert.equal(frame.color,color);
+    if (ply<80 || ply%30===0) {
+      assert.deepEqual(frame.board,applyMove(board,frame.index,width,height,color,3-color,undefined,1).board);
+      sectors.add(Math.floor(frame.index%width/(width/3))+3*Math.floor(Math.floor(frame.index/width)/(height/3)));
+    }
+    board=frame.board;
+    assert.equal(frame.ended,++ply===width*height);
+  }
+  assert.equal(ply,690);
+  assert.ok(sectors.size >= 7);
 });
