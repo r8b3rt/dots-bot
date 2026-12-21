@@ -103,6 +103,44 @@
   });
   const canAnimate=()=>motion&&!reduced.matches&&!contrast.matches&&!document.hidden;
   let navigating, exit, intro;
+  // Repaint the source route's last decorative frame while modules load. Only
+  // known SVG elements and inert numeric path data are reconstructed here.
+  function bridgeBackdrop() {
+    if(typeof MutationObserver!=='function'||typeof document.createElementNS!=='function')return;
+    let picture;
+    try {picture=JSON.parse(sessionStorage.getItem('dots-backdrop-poster-v1'));} catch {return;}
+    if(!Array.isArray(picture?.bounds)||picture.bounds.length!==2||
+       !picture.bounds.every(n=>Number.isFinite(n)&&n>0&&n<=20000)||!Array.isArray(picture.groups)||picture.groups.length>120)return;
+    const paint=()=>{
+      const host=document.querySelector('.ambient-games');
+      if(!host)return false;
+      if(host.querySelector('.ambient-board'))return true;
+      const ns='http://www.w3.org/2000/svg', make=(tag,cls)=>{
+        const node=document.createElementNS(ns,tag);node.setAttribute('class',cls);return node;
+      };
+      const svg=make('svg','ambient-board ambient-bridge');
+      svg.setAttribute('viewBox','0 0 '+picture.bounds.join(' '));svg.setAttribute('preserveAspectRatio','none');
+      for(const row of picture.groups) {
+        if(!Array.isArray(row)||!['red','blue'].includes(row[0])||!Number.isFinite(row[1]))continue;
+        const group=make('g','ambient-team ambient-'+row[0]);
+        group.setAttribute('opacity',Math.min(1,Math.max(0,row[1])));
+        for(const [j,cls] of ['ambient-links','ambient-stones','ambient-dead'].entries()) {
+          const d=row[j+2];
+          if(typeof d!=='string'||!d||d.length>300000||!/^[0-9eE+,. aLM-]+$/.test(d))continue;
+          const path=make('path',cls);path.setAttribute('d',d);group.append(path);
+        }
+        svg.append(group);
+      }
+      if(svg.childElementCount)host.prepend(svg);
+      return true;
+    };
+    if(!paint()) {
+      const observer=new MutationObserver(()=>{if(paint())observer.disconnect();});
+      observer.observe(root,{childList:true,subtree:true});
+      document.addEventListener('DOMContentLoaded',()=>{paint();observer.disconnect();},{once:true});
+    }
+  }
+  bridgeBackdrop();
   const arrivalKey='dots-page-arrival';
   const activation=()=>globalThis.navigation?.activation;
   const navigationFrom=()=>activation()?.from?.url??document.referrer;
@@ -140,6 +178,8 @@
     const foreground=document.querySelector('.entry-card, .player-header, .masthead');
     foreground?.animate?.([{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],
       {duration:350,easing:'cubic-bezier(.22,.67,.26,1)',id:'dots-page-fallback'});
+    const content=document.querySelector('.layout, .masthead + main');
+    content?.animate?.([{opacity:.55},{opacity:1}],{duration:270,easing:'ease-out'});
   }
   function navigation(event) {
     if(event.type==='pageswap'&&event.activation?.entry?.url)noteArrival(event.activation.entry.url);

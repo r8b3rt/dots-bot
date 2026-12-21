@@ -170,6 +170,15 @@
     .game-link:hover { transform: translateX(2px); background: var(--paper); }
     .arena-menu[open] ul { animation: page-enter .2s var(--motion-ease) both; box-shadow: var(--shadow); }
     dialog[open] { animation: page-enter .24s var(--motion-ease) both; box-shadow: var(--shadow); }
+    #site-history-dialog { width: min(42rem, calc(100% - 1.5rem)); padding: clamp(.8rem, 3vw, 1.4rem); }
+    .site-history-heading, .site-history-pages, .site-history-row { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; justify-content: space-between; }
+    .site-history-heading h2 { margin: 0; }
+    .site-history-list { min-block-size: min(16rem, 42vh); max-block-size: 47vh; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; border: 1px solid var(--line); border-radius: .55rem; padding: 0 .65rem; margin-block: .6rem; list-style: none; }
+    .site-history-row { padding-block: .55rem; border-bottom: 1px solid var(--line); }
+    .site-history-row:last-child { border-bottom: 0; }
+    .site-history-row .caption { margin-top: .13rem; }
+    #site-history-status { min-block-size: 1.4em; }
+    #logout { color: var(--red); }
     dialog::backdrop { background: #10172280; backdrop-filter: blur(5px); }
     .table-shell, .tabs { scroll-behavior: smooth; scrollbar-gutter: stable; overscroll-behavior: contain; }
     #records tr:hover, #recent-rows tr:hover { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
@@ -240,6 +249,8 @@
           </button>
         </div>
         <a class="menu-link" href="/">В главное меню</a>
+        <button id="site-history" type="button" aria-haspopup="dialog">История игр с пользователями сайта</button>
+        <button id="logout" type="button">Выйти из панели</button>
         <button id="refresh" type="button" class="primary" hidden>Обновить</button>
         <button id="toggle-bot" type="button" hidden disabled>Выключить бота</button>
       </div>
@@ -254,6 +265,13 @@
       </div>
       <p id="restart-message" class="notice" role="status" hidden></p>
     </form>
+  </dialog>
+  <dialog id="site-history-dialog" aria-labelledby="site-history-title">
+    <header class="site-history-heading"><h2 id="site-history-title">История игр с пользователями сайта</h2><button id="site-history-close" type="button" autofocus>Закрыть</button></header>
+    <p class="caption">Только партии против нашего бота из режима игрока. Игры арены сюда не попадают.</p>
+    <p id="site-history-status" class="caption" role="status">Загружаем партии…</p>
+    <ul class="site-history-list" id="site-history-list" aria-label="Партии сайта" aria-busy="true"></ul>
+    <div class="site-history-pages"><button id="site-history-prev" type="button" disabled>Свежее</button><button id="site-history-next" type="button" disabled>Раньше</button></div>
   </dialog>
   <main class="wrap">
     <nav class="section-jumps" aria-label="Разделы панели">
@@ -338,7 +356,7 @@
         </div>
       </article>
       <aside class="box game-picker" id="games-panel" aria-labelledby="games-title">
-        <header class="box-head"><h2 id="games-title">Партии</h2><button id="logout" type="button">Выйти</button></header>
+        <header class="box-head"><h2 id="games-title">Партии</h2></header>
         <div class="box-body">
           <label id="follow-label" class="caption follow-session"><input id="follow-latest" type="checkbox" checked> Следить за последней</label>
           <div id="filters" class="filters">
@@ -1215,14 +1233,80 @@
     }
 
     window.addEventListener('dots-theme-change', updateTheme);
+    const siteHistoryDialog = byId('site-history-dialog');
+    const siteHistoryStatus = byId('site-history-status');
+    const siteHistoryList = byId('site-history-list');
+    const siteHistoryPrev = byId('site-history-prev');
+    const siteHistoryNext = byId('site-history-next');
+    const historyOffsets = [0];
+    let nextHistoryOffset = null;
+    let siteHistoryRequest;
+    async function showSiteHistory() {
+      siteHistoryRequest?.abort();
+      const request = new AbortController();
+      siteHistoryRequest = request;
+      siteHistoryStatus.textContent = 'Загружаем партии…';
+      siteHistoryList.setAttribute('aria-busy', 'true');
+      siteHistoryPrev.disabled = siteHistoryNext.disabled = true;
+      try {
+        const result = await fetchJson('/api/site-games?offset=' + historyOffsets.at(-1), { signal: request.signal });
+        if (request.signal.aborted) return;
+        const rows = document.createDocumentFragment();
+        const statuses = { active: 'Ещё идёт', left: 'Прервана', resigned: 'Сдача', finished: 'Завершена' };
+        for (const match of result.items) {
+          const row = document.createElement('li');
+          row.className = 'site-history-row';
+          const info = document.createElement('div');
+          const title = document.createElement('strong');
+          title.textContent = match.n + ' × ' + match.n + ' · ' + (statuses[match.state] ?? 'Без результата');
+          const detail = document.createElement('div');
+          detail.className = 'caption';
+          detail.textContent = date(match.startedAt) + ' · Ходов: ' + match.moves + ' · Игрок: ' + (match.human === 'red' ? 'красные' : 'синие');
+          info.append(title, detail);
+          const download = document.createElement('a');
+          download.className = 'menu-link';
+          download.href = '/api/site-games/' + encodeURIComponent(match.id) + '.json';
+          download.download = '';
+          download.textContent = 'Скачать JSON';
+          row.append(info, download);
+          rows.append(row);
+        }
+        siteHistoryList.replaceChildren(rows);
+        nextHistoryOffset = result.next;
+        siteHistoryStatus.textContent = result.items.length ? 'Показано партий: ' + result.items.length : 'Пока нет сохранённых партий.';
+      } catch {
+        if (request.signal.aborted) return;
+        nextHistoryOffset = null;
+        siteHistoryStatus.textContent = 'Архив не загрузился. Закройте окно и откройте его снова.';
+      } finally {
+        if (siteHistoryRequest === request) {
+          siteHistoryList.setAttribute('aria-busy', 'false');
+          siteHistoryPrev.disabled = historyOffsets.length < 2;
+          siteHistoryNext.disabled = nextHistoryOffset === null;
+          siteHistoryRequest = undefined;
+        }
+      }
+    }
+    byId('site-history').addEventListener('click', () => {
+      historyOffsets.length = 1;
+      nextHistoryOffset = null;
+      siteHistoryDialog.showModal();
+      showSiteHistory();
+    });
+    byId('site-history-close').addEventListener('click', () => siteHistoryDialog.close());
+    siteHistoryDialog.addEventListener('close', () => siteHistoryRequest?.abort());
+    siteHistoryPrev.addEventListener('click', () => { if (historyOffsets.length > 1) { historyOffsets.pop(); showSiteHistory(); } });
+    siteHistoryNext.addEventListener('click', () => { if (nextHistoryOffset !== null) { historyOffsets.push(nextHistoryOffset); showSiteHistory(); } });
     byId('logout').addEventListener('click', async () => {
+      byId('logout').disabled = true;
       try {
         await fetchJson('/api/dashboard-session/logout', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
         });
         location.replace('/');
       } catch {
-        notice('selection-message', 'Не удалось выйти. Попробуйте ещё раз.');
+        byId('logout').disabled = false;
+        notice('status-message', 'Не удалось выйти из панели. Попробуйте ещё раз.');
       }
     });
     byId('games').addEventListener('click', (event) => {

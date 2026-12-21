@@ -188,8 +188,9 @@
     .player-header-tools { align-items: stretch; }
     .player-header-tools > * { white-space: nowrap; }
     .player-header-tools .menu-preferences { align-self: center; }
-    .player-header-tools .theme-switch span { height: calc(var(--header-control) - 6px); }
-    .player-header-tools .motion-switch { width: var(--header-control); height: var(--header-control); }
+    .player-header-tools .theme-switch { height: var(--header-control); grid-template-rows: minmax(0, 1fr); }
+    .player-header-tools .theme-switch span { height: 100%; }
+    .player-header-tools .motion-switch { width: var(--header-control); height: var(--header-control); min-height: 0; }
     :is(#play-board, #play-settings, #play-journal, #play-replay):target {
       border-color: color-mix(in srgb, var(--red) 55%, var(--line));
     }
@@ -689,7 +690,10 @@
     }
     game?.remotes?.clear();
     if (game?.siteSession) {
-      void siteRequest('/end', { id: game.siteSession }, undefined, true).catch(() => {});
+      void siteRequest('/end', {
+        id: game.siteSession, ply: game.frames.length - 1, point: game.last,
+        resigned: game.end?.reason === 'Сдача',
+      }, undefined, true).catch(() => {});
       game.siteSession = null;
     }
   }
@@ -1222,30 +1226,44 @@
     setTimeout(scan, 0);
   }
 
+  // Each grid square contributes a piece of the same path. Include the live
+  // wall corners in a square that touches the enclosed region, so the fill
+  // reaches the actual diagonal edges instead of outlining separate cells.
+  function fillEnclosure(ctx, live, mask, value, wall, n, minX, maxX, minY, maxY, X, Y) {
+    ctx.beginPath();
+    const cornerX = [0, 1, 1, 0], cornerY = [0, 0, 1, 1];
+    for (let y = Math.max(0, minY - 1); y < Math.min(n - 1, maxY + 1); y++) {
+      for (let x = Math.max(0, minX - 1); x < Math.min(n - 1, maxX + 1); x++) {
+        const i = y * n + x;
+        if (mask[i] !== value && mask[i + 1] !== value && mask[i + n + 1] !== value && mask[i + n] !== value) continue;
+        const corners = [i, i + 1, i + n + 1, i + n];
+        const included = corners.map((j) => mask[j] === value || live[j] === wall);
+        let started = false;
+        const vertex = (dx, dy) => {
+          const px = X(x + dx), py = Y(y + dy);
+          if (started) ctx.lineTo(px, py);
+          else { ctx.moveTo(px, py); started = true; }
+        };
+        for (let p = 0; p < 4; p++) {
+          const next = (p + 1) & 3;
+          if (included[p]) vertex(cornerX[p], cornerY[p]);
+          if (included[p] !== included[next] && mask[corners[included[p] ? p : next]] === value) vertex((cornerX[p] + cornerX[next]) / 2, (cornerY[p] + cornerY[next]) / 2);
+        }
+        ctx.closePath();
+      }
+    }
+    ctx.fill();
+  }
+
   function paintTerritories(ctx, colors, view, minX, maxX, minY, maxY, X, Y) {
     const { n } = state;
     masks ??= [Rules.enclosed(view.live, n, 1), Rules.enclosed(view.live, n, 2)];
+    ctx.globalAlpha = .21;
     for (const [wall, mask] of masks.entries()) {
-      ctx.fillStyle = ctx.strokeStyle = colors[wall + 1];
-      ctx.lineWidth = Math.min(1.4, cell * .17);
-      ctx.beginPath();
-      for (let y = minY; y <= maxY; y++) {
-        for (let x = minX; x <= maxX; x++) {
-          const i = y * n + x;
-          if (!mask[i]) continue;
-          const l = X(x) - cell / 2, t = Y(y) - cell / 2, r = l + cell, b = t + cell;
-          ctx.globalAlpha = .13;
-          ctx.fillRect(l, t, cell, cell);
-          if (x === 0 || !mask[i - 1]) { ctx.moveTo(l, b); ctx.lineTo(l, t); }
-          if (x === n - 1 || !mask[i + 1]) { ctx.moveTo(r, t); ctx.lineTo(r, b); }
-          if (!mask[i - n]) { ctx.moveTo(l, t); ctx.lineTo(r, t); }
-          if (!mask[i + n]) { ctx.moveTo(r, b); ctx.lineTo(l, b); }
-        }
-      }
-      ctx.globalAlpha = .7;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.fillStyle = colors[wall + 1];
+      fillEnclosure(ctx, view.live, mask, 1, wall + 1, n, minX, maxX, minY, maxY, X, Y);
     }
+    ctx.globalAlpha = 1;
   }
 
   function captureAreas(captured) {
@@ -1308,13 +1326,9 @@
 
     if (anim?.areas) {
       ctx.globalAlpha = .38 * (1 - age);
-      for (let y = minY; y <= maxY; y++) {
-        for (let x = minX; x <= maxX; x++) {
-          const wall = anim.areas[y * n + x];
-          if (!wall) continue;
-          ctx.fillStyle = colors[wall];
-          ctx.fillRect(X(x) - cell / 2, Y(y) - cell / 2, cell, cell);
-        }
+      for (const wall of [1, 2]) {
+        ctx.fillStyle = colors[wall];
+        fillEnclosure(ctx, view.live, anim.areas, wall, wall, n, minX, maxX, minY, maxY, X, Y);
       }
       ctx.globalAlpha = 1;
     }

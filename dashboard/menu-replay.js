@@ -194,17 +194,24 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
 }
 
 const backdropOpening = 12;
+const backdropGallerySize = 5;
+const backdropMinWidth = 46, backdropMinHeight = 42;
+const backdropDotLimit = (width,height) => Math.min(93,Math.max(58,Math.round(width*height*.035)));
+const backdropPosterStorage = 'dots-backdrop-poster-v1';
 const backdropFadeIn = 860;
 const backdropDotFade = 2800;
-const backdropFigureFade = 5200;
+const backdropFigureFade = 6400;
 const backdropMoveInterval = 480;
 const backdropRetireMoves = duration => Math.ceil(duration/backdropMoveInterval)+1;
 
 export function createBackdropGame({ width, height, random = Math.random, checkpoint }) {
   // Around the menu, not just left for red and right for blue. Give each zone
   // a turn before reusing one, with a little jitter within the chosen zone.
-  const zones=[[.14,.20],[.49,.12],[.84,.20],[.91,.51],[.84,.79],[.50,.88],[.15,.80],[.09,.49]];
-  const used=checkpoint?.used.slice()??zones.map(()=>-1), available=checkpoint?.available.slice()??[0,5,17];
+  const zones=[[.135,.16],[.376,.16],[.624,.16],[.865,.16],[.865,.50],[.865,.84],[.624,.84],[.376,.84],[.135,.84],[.135,.50]];
+  const used=zones.map((_,i)=>checkpoint?.gallery===1?checkpoint.used[i]??-1:-1);
+  const available=checkpoint?.available.slice()??[0,5,17];
+  const dotLimit=backdropDotLimit(width,height);
+  const centers=zones.map(([x,y])=>[Math.round(x*(width-1)),Math.round(y*(height-1))]);
   const unitAt=checkpoint?.unitAt?Uint32Array.from(checkpoint.unitAt):new Uint32Array(width*height);
   const units=new Map(checkpoint?.units.map(unit=>[unit.id,{...unit,fadeAt:unit.fadeAt??Infinity}]));
   const jobs=checkpoint?.jobIds.map(id=>units.get(id)??null)??[null,null,null];
@@ -221,11 +228,14 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
   const activeShapes=()=>[...units.values()].filter(unit=>unit.name);
   const insideBox=(x,y,[l,t,r,b],pad=0)=>x>=l-pad&&x<=r+pad&&y>=t-pad&&y<=b+pad;
   const create=(unit)=>{unit.id=++serial;units.set(unit.id,unit);return unit;};
+  const complete=unit=>unit.cursor===unit.cells.length;
+  // Upgrading from the age-based policy must not blank an existing drawing.
+  if(checkpoint && checkpoint.gallery!==1) for(const unit of units.values()) {
+    if(ply<unit.fadeAt)unit.fadeAt=Infinity;
+  }
   function plan(color, shapes) {
-    const anchors=zones.map(([x,y],i)=>[
-      Math.round((x+(random()-.5)*.11)*(width-1)),Math.round((y+(random()-.5)*.10)*(height-1)),i,random(),
-    ]).sort((a,b)=>used[a[2]]-used[b[2]]||a[3]-b[3]);
-    const fits=([l,t,r,b])=>!shapes.some(({box:[x,y,xx,yy]})=>l<=xx+1&&r>=x-1&&t<=yy+1&&b>=y-1);
+    const anchors=centers.map(([x,y],i)=>[x,y,i,random()]).sort((a,b)=>used[a[2]]-used[b[2]]||a[3]-b[3]);
+    const fits=([l,t,r,b])=>!shapes.some(({box:[x,y,xx,yy]})=>l<=xx&&r>=x&&t<=yy&&b>=y);
     const draft=planBackdropMotif(board,width,height,color,random,new Set(),design,{anchors,fits});
     if (!draft.cells.length) return null;
     design=(design+1)%motifs.length;
@@ -235,6 +245,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
   function frame(index=-1,color=1+(ply+1)%2,captured=0,formation="") {
     const fading=(fadeAt,duration)=>ply>=fadeAt?Math.min(duration,(ply-fadeAt)*backdropMoveInterval):null;
     return {width,height,index,color,board,ply,unitAt,captured,formation,
+      scattered:[...units.values()].filter(unit=>!unit.name).length,
       figures:activeShapes().map(({id,name,color,zone,box,links,cursor,cells,fadeAt})=>({id,name,color,zone,box,links,complete:cursor===cells.length,fading:ply>=fadeAt,retireMs:fading(fadeAt,backdropFigureFade)})),
       fadingDots:[...units.values()].filter(unit=>!unit.name&&ply>=unit.fadeAt).map(({id,fadeAt})=>({id,retireMs:fading(fadeAt,backdropDotFade)})),
     };
@@ -244,7 +255,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
     checkpoint:()=>{
       const stones=[];
       for(let i=0;i<board.length;i++) if(board[i]) stones.push(i,board[i],unitAt[i]);
-      return {width,height,ply,serial,design,used:[...used],available:[...available],stones,
+      return {gallery:1,width,height,ply,serial,design,used:[...used],available:[...available],stones,
         jobIds:jobs.map(job=>job?.id??0),
         units:[...units.values()].map(unit=>({...unit,fadeAt:Number.isFinite(unit.fadeAt)?unit.fadeAt:null})),
       };
@@ -260,7 +271,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         units.delete(id);
       }
       const color=1+(ply+1)%2, shapes=activeShapes();
-      if (!jobs[color] && ply>=available[color]) {
+      if (!jobs[color] && ply>=available[color] && shapes.length<8) {
         const draft=plan(color,shapes);
         if(draft) {jobs[color]=draft;shapes.push(draft);}
         else available[color]=ply+8;
@@ -271,7 +282,11 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       let candidates;
       if(intended!==undefined) candidates=[{index:intended,value:0}];
       else {
-        const blocked=i=>board[i]||shapes.some(s=>insideBox(i%width,Math.floor(i/width),s.box,1));
+        const blocked=i=>{
+          if(board[i])return true;
+          const x=i%width,y=Math.floor(i/width);
+          return centers.some(([cx,cy])=>Math.abs(x-cx)<=6&&Math.abs(y-cy)<=7)||shapes.some(s=>insideBox(x,y,s.box,1));
+        };
         const [fx,fy]=zones[(Math.floor(ply/11)+Math.floor(ply/59))%zones.length];
         const indices=new Set();
         for(let j=0;j<20;j++) {
@@ -301,19 +316,56 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         if(intended!==undefined) {
           unitAt[index]=job.id;
           if(++job.cursor===job.cells.length) {
-            job.fadeAt=ply+48+Math.floor(random()*19);
-            available[color]=ply+14+Math.floor(random()*12);
+            available[color]=ply+4+Math.floor(random()*9);
             jobs[color]=null;
           }
         } else {
-          const dot=create({cells:[index],fadeAt:ply+20+Math.floor(random()*22)});
+          const dot=create({cells:[index],fadeAt:Infinity});
           unitAt[index]=dot.id;
         }
+      }
+      // Choose the oldest still-opaque member of each independent queue.
+      // A replacement is already finished before any of the five can fade.
+      const finished=shapes.filter(s=>complete(s)&&s.fadeAt===Infinity);
+      if(finished.length>backdropGallerySize && !shapes.some(s=>s.fadeAt!==Infinity)) {
+        const earliest=shapes.find(s=>s.fadeAt===Infinity);
+        if(earliest && complete(earliest))earliest.fadeAt=ply;
+      }
+      if(finished.length>=backdropGallerySize) {
+        const dots=[...units.values()].filter(u=>!u.name&&u.fadeAt===Infinity);
+        // Stagger a migrated backlog instead of fading many dots at once.
+        if(dots.length>dotLimit && (ply%2===0 || dots.length>dotLimit+8))dots[0].fadeAt=ply;
       }
       board=next;
       return frame(index,color,Math.max(0,count(board)[color]-before[color]),intended===undefined?"":job.name);
     },
   };
+}
+
+const readyGallery=frame=>frame.figures.filter(f=>f.complete&&!f.fading).length>=backdropGallerySize &&
+  frame.scattered>=backdropDotLimit(frame.width,frame.height)-6;
+
+export function primeBackdrop(game, count=720) {
+  let frame=game.frame();
+  for(let i=0;i<count;i++) {
+    if(readyGallery(frame))break;
+    frame=game.step();
+  }
+  return frame;
+}
+
+// Translate a pre-gallery save to the wider grid once, without discarding its points.
+function upgradeBackdrop(s) {
+  if(s.width>=backdropMinWidth && s.height>=backdropMinHeight)return s;
+  const width=Math.max(s.width,backdropMinWidth),height=Math.max(s.height,backdropMinHeight);
+  const x=i=>Math.round(i*(width-1)/(s.width-1)), y=i=>Math.round(i*(height-1)/(s.height-1));
+  const move=i=>y(Math.floor(i/s.width))*width+x(i%s.width);
+  const stones=[];
+  if(s.stones) for(let j=0;j<s.stones.length;j+=3)stones.push(move(s.stones[j]),s.stones[j+1],s.stones[j+2]);
+  else for(let j=0;j<s.board.length;j++) if(s.board[j])stones.push(move(j),s.board[j],s.unitAt[j]);
+  const units=s.units.map(u=>({ ...u,cells:u.cells.map(move),links:u.links?.map(([a,b])=>[move(a),move(b)]),
+    box:u.box?[x(u.box[0]),y(u.box[1]),x(u.box[2]),y(u.box[3])]:undefined }));
+  return {...s,width,height,stones,units,board:undefined,unitAt:undefined};
 }
 
 function mountBackdrop(host) {
@@ -353,18 +405,29 @@ function mountBackdrop(host) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(forced-colors: active)');
   const storageKey='dots-backdrop-v1';
-  let stopped = false, worker, workerTried=false, pending=false, timer, game, current, action, saved, epoch=0;
+  let stopped = false, worker, workerTried=false, pending=false, timer, game, current, action, saved, epoch=0, warmSteps=0;
   const read=()=>{
     try {
       const s=JSON.parse(sessionStorage.getItem(storageKey));
-      if(s && Number.isInteger(s.width) && s.width>=16 && s.width<=58 && Number.isInteger(s.height) && s.height>=30 && s.height<=46 &&
+      if(s && Number.isInteger(s.width) && s.width>=16 && s.width<=58 && Number.isInteger(s.height) && s.height>=30 && s.height<=58 &&
           Number.isSafeInteger(s.ply) && s.ply>=backdropOpening &&
           (s.board?.length===s.width*s.height && s.unitAt?.length===s.board.length ||
             Array.isArray(s.stones)&&s.stones.length%3===0&&s.stones.length<=s.width*s.height*3) &&
-          s.used?.length===8 && s.available?.length===3 && s.jobIds?.length===3 && Array.isArray(s.units)) return s;
+          (s.used?.length===8||s.used?.length===10) && s.available?.length===3 && s.jobIds?.length===3 && Array.isArray(s.units)) return upgradeBackdrop(s);
     } catch {}
   };
-  const save=()=>{try {if(saved)sessionStorage.setItem(storageKey,JSON.stringify(saved));} catch {}};
+  const save=()=>{
+    try {
+      if(!saved||!layers.size||!bounds?.[0]||!bounds?.[1])return;
+      sessionStorage.setItem(storageKey,JSON.stringify(saved));
+      const groups=[...layers.values()].map(({group,previous})=>[
+        group.classList.contains('ambient-red')?'red':'blue',
+        group.hasAttribute('data-fading')?Number(getComputedStyle(group).opacity):1,
+        ...previous,
+      ]);
+      sessionStorage.setItem(backdropPosterStorage,JSON.stringify({bounds,groups}));
+    } catch {}
+  };
   let delay = 0, due = 0, bounds;
   const navigating = () => document.documentElement.hasAttribute('data-dots-navigating');
   const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.dataset.motion==='off';
@@ -435,10 +498,11 @@ function mountBackdrop(host) {
   function apply(frame,snapshot,restored=false) {
     current=frame;
     saved=snapshot;
-    const opening=!restored&&frame.ply===backdropOpening;
+    const opening=!restored&&!host.dataset.ply&&!host.querySelector('.ambient-bridge');
     host.dataset.phase=opening?'opening':'playing';
     host.dataset.round='1';
     draw(frame,!opening&&!restored);
+    host.querySelector('.ambient-bridge')?.remove();
     if (opening||restored) drops.replaceChildren();
     schedule(opening?backdropFadeIn:frame.captured?635:backdropMoveInterval,step);
   }
@@ -457,7 +521,7 @@ function mountBackdrop(host) {
   function start() {
     size();
     if (!bounds[0]||!bounds[1]) {schedule(180,start);return;}
-    const [w,h]=bounds, width=limit(Math.round(w/31),16,58), height=limit(Math.round(h/36),30,46);
+    const [w,h]=bounds, width=limit(Math.round(w/31),backdropMinWidth,58), height=limit(Math.round(h/29),backdropMinHeight,58);
     if (typeof Worker==='function'&&!workerTried) {
       workerTried=true;
       try {
@@ -473,10 +537,16 @@ function mountBackdrop(host) {
       worker.postMessage({type:'backdrop-open',width,height,epoch,snapshot:saved});
       return;
     }
-    if (game&&saved) {apply(game.step(),game.checkpoint());return;}
-    game=createBackdropGame({width,height});
-    for (let i=0;i<backdropOpening;i++) game.step();
-    apply(game.frame(),game.checkpoint());
+    if (game&&saved?.gallery===1) {apply(game.step(),game.checkpoint());return;}
+    game??=createBackdropGame({width,height});
+    warmSteps=0;
+    warm();
+  }
+  function warm() {
+    const frame=primeBackdrop(game,24);
+    warmSteps+=24;
+    if(readyGallery(frame)||warmSteps>=720)apply(frame,game.checkpoint());
+    else schedule(0,warm);
   }
   function step() {
     if (worker) {
@@ -513,8 +583,8 @@ function mountBackdrop(host) {
   if(restore(read())) {
     // Connect lazily once the saved drawing has already been painted. It
     // must not wait on a worker or jump a move during the navigation fade.
-    if(typeof Worker==='function') schedule(480,start);
-  } else schedule(220,start);
+    if(typeof Worker==='function'||saved.gallery!==1) schedule(saved.gallery===1?480:0,start);
+  } else schedule(0,start);
   sync();
 }
 
@@ -558,8 +628,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
         game=createBackdropGame(s?{width:s.width,height:s.height,checkpoint:s}:{width:data.width,height:data.height});
         games.set(channel,game);
       }
-      if(type==='backdrop-open'&&!s) for (let i=0;i<backdropOpening;i++) game.step();
-      const frame=type==='backdrop-open'&&!s?game.frame():game.step();
+      const frame=type==='backdrop-open'&&s?.gallery!==1?primeBackdrop(game):game.step();
       self.postMessage({channel,frame,snapshot:game.checkpoint(),epoch:data.epoch});
       return;
     }

@@ -51,6 +51,7 @@
   stroke-linecap: round; stroke-linejoin: round;
 }
 .menu-preferences { display: flex; align-items: center; gap: 5px; }
+.menu-preferences > .motion-switch { min-height: 0; padding: 0; }
 .motion-switch {
   display: grid; place-items: center; width: 37px; height: 37px; flex: none;
   padding: 0; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
@@ -67,6 +68,9 @@
 }
 .login-mast .menu-kicker { color: var(--muted); margin: 0; }
 .login-mast .entry-brand { grid-column: 1 / -1; }
+@media (max-width: 360px) {
+  :is(.menu-mast, .login-mast) > :is(.menu-kicker, .menu-preferences) { grid-column: 1 / -1; }
+}
 .entry-page .entry-control.primary, .tools button.primary {
   background: var(--dots-action); border-color: var(--dots-action-line); color: var(--dots-action-ink);
 }
@@ -139,6 +143,7 @@
   pointer-events: none; position: fixed; inset: 0; z-index: -1;
   overflow: hidden; contain: paint;
 }
+.ambient-bridge { position: absolute; inset: 0; }
 .ambient-board { width: 100%; height: 100%; display: block; --ambient-opacity: .68; opacity: var(--ambient-opacity); }
 .ambient-team[data-fading] { animation: ambient-retire var(--retire-duration, 2800ms) ease-in-out both; animation-delay: var(--retire-offset, 0ms); }
 .ambient-games[data-phase="opening"] .ambient-board {
@@ -242,3 +247,9 @@
 @media (prefers-reduced-motion: reduce) {
   :is(.menu-disclosure,.arena-menu)::details-content { transition: none; }
 }
+
+/* Viewport-space click feedback remains visible over opaque cards and controls. */
+.ink-click-layer { position: fixed; inset: 0; z-index: 99; pointer-events: none; overflow: clip; }
+.ink-click-layer .ink-contact { --skin: light-dark(#68619e70, #b3bffc99); }
+.ink-click-layer .ink-contact-film { box-shadow: inset 0 0 14px var(--skin), 0 0 8px var(--skin); }
+dialog > .ink-click-layer { position: absolute; }

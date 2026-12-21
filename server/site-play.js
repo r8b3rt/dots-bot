@@ -21,13 +21,13 @@ function playerCookie(req) {
   return match?.[1];
 }
 
-function move(game, index) {
+function move(game, index, elapsed = null) {
   const previous = game.board;
   const color = game.moves.length % 2 + 1;
   const next = applyMove(previous, index, game.n, game.n, color, 3 - color, undefined, 1).board;
   const undo = [];
   for (let i = 0; i < next.length; i++) if (next[i] !== previous[i]) undo.push(i, previous[i]);
-  game.moves.push({ index, undo: Uint16Array.from(undo) });
+  game.moves.push({ index, elapsed, undo: Uint16Array.from(undo) });
   game.board = next;
 }
 
@@ -69,9 +69,40 @@ function position(game) {
   };
 }
 
-export function createSitePlay({ readJson, sendJson, sendError }) {
+export function createSitePlay({ readJson, sendJson, sendError, history }) {
   const sessions = new Map();
   let activeWorkers = 0;
+
+  function finished(game) {
+    if (game.moves.length !== game.board.length) return undefined;
+    const { red, blue } = position(game).score;
+    return { state: "finished", end: { reason: "Поле заполнено", winner: red === blue ? null : red > blue ? "red" : "blue" } };
+  }
+  async function archive(game, from, terminal) {
+    if (!history || !game.usedBot) return;
+    try {
+      await history.record(game, Math.min(from, game.archivedPly), terminal);
+      game.archivedPly = game.moves.length;
+    } catch (error) {
+      console.error("Не удалось сохранить историю игры сайта:", error.code ?? error.name);
+    }
+  }
+  async function closeGame(game, data) {
+    sessions.delete(game.id);
+    const { ply, point, resigned } = data;
+    const from = Math.min(game.archivedPly, game.moves.length);
+    const last = indexAt(game, point);
+    // The browser may finish with one human move, or resign after undoing. A
+    // final bot move never comes from the browser and cannot be forged here.
+    if (Number.isInteger(ply) && ply >= 0 && ply <= game.board.length) {
+      if (ply === game.moves.length + 1 && ply % 2 === (game.human === "red" ? 1 : 0) && last >= 0 && !game.board[last]) move(game, last);
+      else if (ply < game.moves.length && (ply === 0 || game.moves[ply-1].index === last)) rewind(game, ply);
+    }
+    const result = finished(game) ?? (resigned === true
+      ? { state: "resigned", end: { reason: "Сдача", winner: game.human === "red" ? "blue" : "red" } }
+      : { state: "left" });
+    await archive(game, Math.min(from,game.moves.length), result);
+  }
 
   return async function handleSitePlay(req, res, pathname) {
     const fail = (status, code, message) => sendError(res, status, code, message);
@@ -101,7 +132,7 @@ export function createSitePlay({ readJson, sendJson, sendError }) {
       }
       if (sessions.size >= MAX_SESSIONS) return fail(429, 'busy', 'Сейчас слишком много партий. Попробуйте позже.');
       const id = randomUUID();
-      sessions.set(id, { id, owner, n, human, board: new Uint8Array(n * n), moves: [], expires: now + TTL });
+      sessions.set(id, { id, owner, n, human, board: new Uint8Array(n * n), moves: [], startedAt: now, archivedPly: 0, expires: now + TTL });
       if (!browser) {
         const secure = req.headers.origin.startsWith('https://') ? '; Secure' : '';
         res.setHeader('Set-Cookie', COOKIE + '=' + owner + '; Path=/play/; HttpOnly; SameSite=Strict' + secure);
@@ -112,11 +143,12 @@ export function createSitePlay({ readJson, sendJson, sendError }) {
     if (!browser || !game || game.owner !== browser || game.expires <= now) {
       return fail(410, 'game_expired', 'Партия больше не доступна. Начните новую игру.');
     }
-    if (game.busy) return fail(409, 'busy', 'Бот уже рассчитывает ход.');
     if (pathname === '/play/session/end') {
-      sessions.delete(game.id);
+      if (game.busy) game.closeRequest ??= body;
+      else await closeGame(game, body);
       return sendJson(res, 200, { ok: true });
     }
+    if (game.busy) return fail(409, 'busy', 'Бот уже рассчитывает ход.');
 
     const { ply, point } = body;
     const botRed = game.human === 'blue';
@@ -130,7 +162,12 @@ export function createSitePlay({ readJson, sendJson, sendError }) {
       return fail(400, 'invalid_turn', 'Проверьте свой последний ход.');
     }
     if (game.moves.length > ply && (ply === 0 || game.moves[base].index === humanIndex)) {
-      rewind(game, ply + 1);
+      if (game.moves.length > ply + 1) {
+        rewind(game, ply + 1);
+        game.busy = true;
+        try { await archive(game, ply + 1); }
+        finally { game.busy = false; if (game.closeRequest) await closeGame(game, game.closeRequest); }
+      }
       const [x, y] = coordinate(game, game.moves[ply].index);
       return sendJson(res, 200, { x, y });
     }
@@ -148,19 +185,23 @@ export function createSitePlay({ readJson, sendJson, sendError }) {
     const cancel = () => abort.abort();
     res.once('close', cancel);
     try {
+      const computedAt = Date.now();
       const result = await computeMove(position(game), abort.signal);
       if (abort.signal.aborted) return;
       const i = indexAt(game, [result?.x, result?.y]);
       if (i < 0 || game.board[i]) return fail(503, 'unavailable', 'Не удалось получить допустимый ход. Повторите попытку.');
-      move(game, i);
+      move(game, i, Date.now() - computedAt);
+      game.usedBot = true;
       game.expires = Date.now() + TTL;
-      sendJson(res, 200, result);
+      await archive(game, base, finished(game));
+      if (!abort.signal.aborted) sendJson(res, 200, result);
     } catch {
       if (!abort.signal.aborted) fail(503, 'unavailable', 'Бот не успел ответить. Повторите попытку.');
     } finally {
       res.removeListener('close', cancel);
       game.busy = false;
       activeWorkers--;
+      if (game.closeRequest) await closeGame(game, game.closeRequest);
     }
   };
 }

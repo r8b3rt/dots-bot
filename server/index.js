@@ -7,6 +7,7 @@ import { infiniteFallback } from '../bot/field-profile.js';
 import { responseLimit } from '../bot/time-budget.js';
 import { computeMove } from './compute-move.js';
 import { createSitePlay } from './site-play.js';
+import { createSiteHistory } from './site-history.js';
 import { openArenaState } from './arena-state.js';
 import { createDashboard, serveDashboardFile } from './dashboard.js';
 import { DASHBOARD_SCHEMA_VERSION } from './dashboard-analysis.js';
@@ -213,6 +214,7 @@ export function createBotServer({
   dashboard = createDashboard(),
   restart,
   arenaState,
+  siteHistory = createSiteHistory(),
   gameLogs = createGameLogs({ directory: process.env.GAME_LOG_DIR, botVersion: BOT_VERSION }),
 } = {}) {
   const games = new Map();
@@ -230,7 +232,7 @@ export function createBotServer({
   let exportPending = false;
   let botEnabled = arenaState?.enabled ?? true;
   let botStateRevision = 0;
-  const sitePlay = createSitePlay({ readJson, sendJson, sendError });
+  const sitePlay = createSitePlay({ readJson, sendJson, sendError, history: siteHistory });
 
   function gameMetadata(record) {
     const snapshot = record.snapshot;
@@ -371,6 +373,26 @@ export function createBotServer({
         if (status === 200) sendJson(res, 200, { ok: true });
         else if (status === 429) sendError(res, 429, 'too_many_attempts', 'Слишком много попыток');
         else sendError(res, 401, 'unauthorized', 'Неверный пароль');
+        return;
+      }
+      if (serveDashboard && req.method === 'GET' && (rawPath === '/api/site-games' || rawPath.startsWith('/api/site-games/'))) {
+        if (!requireDashboardAccess(req, res)) return;
+        try {
+          if (rawPath === '/api/site-games') {
+            const parsed = Number(new URL(req.url, 'http://localhost').searchParams.get('offset'));
+            const offset = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+            sendJson(res, 200, await siteHistory.list(offset));
+          } else {
+            const id = rawPath.slice('/api/site-games/'.length).replace(/\.json$/, '');
+            const match = await siteHistory.get(id);
+            if (!match) sendError(res, 404, 'not_found', 'Партия не найдена');
+            else {
+              res.setHeader('Content-Disposition', 'attachment; filename="dots-site-' + id + '.json"');
+              res.setHeader('X-Content-Type-Options', 'nosniff');
+              sendJson(res, 200, match);
+            }
+          }
+        } catch { sendError(res, 500, 'history_unavailable', 'История игр сайта пока недоступна'); }
         return;
       }
       if (serveDashboard && req.method === 'GET' && rawPath === '/api/team-addresses') {
@@ -780,6 +802,7 @@ if (isMainModule) {
   let shuttingDown = false;
   const server = createBotServer({
     dashboard,
+    siteHistory: createSiteHistory(path.join(path.dirname(historyFile), 'site-player-history')),
     arenaState: openArenaState(path.join(path.dirname(historyFile), 'arena-state.json')),
     restart: process.env.DOTS_SUPERVISED === '1' ? () => shutdown(75) : undefined,
   });

@@ -115,3 +115,24 @@ test('эталон арены: занятая клетка отклоняетс�
   assert.equal(game.play(3, 3, BLUE).ok, false);
   assert.deepEqual(game.snapshot(), before);
 });
+
+test('enclosure renders a diamond as one fill reaching the diagonal wall points', () => {
+  const raw = runWeb(`
+    (() => {
+      const n = 7, live = new Uint8Array(n * n);
+      for (const [x, y] of [[3, 2], [2, 3], [4, 3], [3, 4]]) live[y * n + x] = 2;
+      const mask = Rules.enclosed(live, n, 2), polygons = [];
+      let fills = 0;
+      const ctx = { beginPath() {}, closePath() {}, fill() { fills++; },
+        moveTo(x, y) { polygons.push([[x, y]]); }, lineTo(x, y) { polygons.at(-1).push([x, y]); } };
+      fillEnclosure(ctx, live, mask, 1, 2, n, 0, 6, 0, 6, (x) => x, (y) => y);
+      return JSON.stringify({ fills, polygons });
+    })()
+  `);
+  const { fills, polygons } = JSON.parse(raw);
+  assert.equal(fills, 1);
+  assert.deepEqual(polygons, [
+    [[3, 2], [3, 3], [2, 3]], [[3, 2], [4, 3], [3, 3]],
+    [[2, 3], [3, 3], [3, 4]], [[3, 3], [4, 3], [3, 4]],
+  ]);
+});

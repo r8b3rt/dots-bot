@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMove } from '../bot/index.js';
-import { createBackdropGame, createExhibition, planBackdropMotif } from '../dashboard/menu-replay.js';
+import { createBackdropGame, createExhibition, planBackdropMotif, primeBackdrop } from '../dashboard/menu-replay.js';
 import { backdropMotifs } from '../dashboard/backdrop-motifs.js';
 
 function randomFrom(seed) {
@@ -65,36 +65,37 @@ test('same random seed can reproduce a game for debugging, never repeats its imm
   assert.notEqual(createExhibition({ lastOpening: a.opening }).n, a.n);
 });
 
-test('background keeps drawing while old individual dots and completed figures fade independently', () => {
-  for (const [width,height] of [[16,30],[46,30],[58,46]]) {
+test('background keeps five finished figures and expires each independent queue in appearance order', () => {
+  for (const [width,height] of [[46,42],[46,58],[58,58]]) {
     const game=createBackdropGame({width,height,random:randomFrom(3712)});
-    let board=new Uint8Array(width*height), ids=new Uint32Array(board.length), lastPid=0;
+    let board=new Uint8Array(width*height), ids=new Uint32Array(board.length);
     let lastFigures=new Map(), lastFadeDots=new Set(), retiredDots=0, retiredFigures=0;
-    const visited=[null,new Set(),new Set()], drawn=new Map(), names=new Set(), completedAt=new Map(), fadingAt=new Map();
-    for(let ply=1;ply<=650;ply++) {
+    let highFigure=0, highDot=0, primeAt=0;
+    const visited=[null,new Set(),new Set()], drawn=new Map(), fadingAt=new Map(), names=new Set();
+    for(let ply=1;ply<=1100;ply++) {
       const f=game.step(), color=1+(ply+1)%2;
-      assert.equal(f.ply,++lastPid);
-      assert.equal(f.color,color);
+      assert.equal(f.ply,ply); assert.equal(f.color,color);
       const figures=new Map(f.figures.map(s=>[s.id,s]));
+      const visible=f.figures.filter(s=>s.complete&&!s.fading).length;
+      if(visible>=5&&!primeAt)primeAt=ply;
+      if(primeAt)assert.ok(visible>=5,'five complete figures survive each retirement');
+      else assert.equal(f.fadingDots.length+f.figures.filter(s=>s.fading).length,0);
       for(const s of figures.values()) {
         visited[s.color].add(s.zone); names.add(s.name);
-        if(s.complete&&!completedAt.has(s.id)) completedAt.set(s.id,ply);
         if(s.fading) {
-          if(!fadingAt.has(s.id)) fadingAt.set(s.id,ply);
-          assert.ok(fadingAt.get(s.id)-completedAt.get(s.id)>=48,'keep completed art visible before dissolving');
-          assert.ok(s.complete,'a drawing must be complete before it fades');
+          assert.ok(s.complete);
           assert.ok(s.links.every(([a,b])=>drawn.get(s.id)?.has(a)&&drawn.get(s.id)?.has(b)));
+          if(!fadingAt.has(s.id)) {assert.ok(s.id>highFigure);highFigure=s.id;fadingAt.set(s.id,ply);}
         }
       }
+      for(const dot of f.fadingDots) if(!lastFadeDots.has(dot.id)) {assert.ok(dot.id>highDot);highDot=dot.id;}
       const gone=new Set();
-      for(let i=0;i<ids.length;i++) if(ids[i]&&ids[i]!==f.unitAt[i]) {
-        gone.add(ids[i]); board[i]=0;
-      }
+      for(let i=0;i<ids.length;i++) if(ids[i]&&ids[i]!==f.unitAt[i]) {gone.add(ids[i]);board[i]=0;}
       for(const id of gone) {
-        if(lastFigures.has(id)) { assert.ok(lastFigures.get(id).fading); assert.ok(!figures.has(id)); assert.equal(ply-fadingAt.get(id),12); retiredFigures++; }
+        if(lastFigures.has(id)) { assert.ok(lastFigures.get(id).fading); assert.ok(!figures.has(id)); assert.equal(ply-fadingAt.get(id),15); retiredFigures++; }
         else { assert.ok(lastFadeDots.has(id)); retiredDots++; }
       }
-      assert.ok(f.index>=0, 'a visible move normally fits');
+      assert.ok(f.index>=0);
       assert.equal(board[f.index],0);
       if(ply%9===0) assert.deepEqual(f.board,applyMove(board,f.index,width,height,color,3-color,undefined,1).board);
       if(f.formation) {
@@ -102,14 +103,21 @@ test('background keeps drawing while old individual dots and completed figures f
         if(!drawn.has(id)) drawn.set(id,new Set());
         drawn.get(id).add(f.index);
       }
-      const occupied=f.board.reduce((sum,v)=>sum+Number(!!v),0);
-      assert.ok(occupied<=Math.ceil(board.length*.37), 'the background keeps negative space');
-      if(ply>70) assert.ok(occupied>=20,'retiring artwork never blanks the entire board');
+      assert.ok(f.board.reduce((sum,v)=>sum+Number(!!v),0)<=Math.ceil(board.length*.30));
       board=f.board.slice(); ids=f.unitAt.slice(); lastFigures=figures; lastFadeDots=new Set(f.fadingDots.map(dot=>dot.id));
     }
-    assert.ok(retiredDots>30 && retiredFigures>=5);
-    assert.ok(visited[1].size>=3 && visited[2].size>=3);
-    assert.ok(names.size>=8);
+    assert.ok(primeAt>0&&primeAt<440);
+    assert.ok(retiredDots>55 && retiredFigures>=5);
+    assert.ok(visited[1].size>=4 && visited[2].size>=4);
+    assert.ok(names.size>=12);
+  }
+});
+
+test('the first frame is already populated on narrow and wide screens', () => {
+  for(const [width,height] of [[46,42],[58,58]]) {
+    const frame=primeBackdrop(createBackdropGame({width,height,random:randomFrom(581)}));
+    assert.ok(frame.figures.filter(s=>s.complete&&!s.fading).length>=5);
+    assert.ok(frame.scattered>=52);
   }
 });
 

@@ -157,8 +157,8 @@ export function paintWakePatch(base,out,w,h,field) {
   }
 }
 
-function paintContact(s,rx,ry,scale) {
-  s.contact?.remove();
+function paintContact(layer,rx,ry,scale) {
+  while(layer.childElementCount>=4) layer.firstElementChild.remove();
   const bead = document.createElement('span');
   bead.className = 'ink-contact';
   bead.style.left = rx+'px';
@@ -176,9 +176,73 @@ function paintContact(s,rx,ry,scale) {
     drop.style.setProperty('--bead',(4+(i%3)*2)+'px');
     bead.append(drop);
   }
-  s.contact=bead;
-  s.layer.append(bead);
-  film.addEventListener('animationend',()=>{bead.remove();if(s.contact===bead)s.contact=null;},{once:true});
+  layer.append(bead);
+  const cleanup=setTimeout(()=>bead.remove(),1300);
+  film.addEventListener('animationend',()=>{clearTimeout(cleanup);bead.remove();},{once:true});
+}
+
+const clickEffectKey='dots-click-effect';
+
+function installClickEffect(off) {
+  const buildLayer=host=>{
+    const node=document.createElement('div');
+    node.className='ink-click-layer';
+    node.setAttribute('aria-hidden','true');
+    host.append(node);
+    return node;
+  };
+  const layer=buildLayer(document.body), dialogLayers=new WeakMap();
+  function show(target,x,y,scale) {
+    const dialog=target.closest?.('dialog[open]');
+    if(dialog) {
+      const rect=dialog.getBoundingClientRect();
+      if(x>=rect.left&&x<rect.right&&y>=rect.top&&y<rect.bottom){
+        let local=dialogLayers.get(dialog);
+        if(!local){local=buildLayer(dialog);dialogLayers.set(dialog,local);}
+        paintContact(local,x-rect.left-dialog.clientLeft+dialog.scrollLeft,y-rect.top-dialog.clientTop+dialog.scrollTop,scale);
+        return;
+      }
+    }
+    paintContact(layer,x,y,scale);
+  }
+  const clear=()=>document.querySelectorAll('.ink-click-layer').forEach(node=>node.replaceChildren());
+  const read=()=>{try{return localStorage.getItem(clickEffectKey)!=='off';}catch{return true;}};
+  let enabled=read();
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='motion-switch click-effect-switch';
+  button.dataset.dotsClickEffect='';
+  button.setAttribute('aria-label','Эффект нажатия');
+  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5m-9.5 9.5a9.5 9.5 0 0 1-9.5-9.5"/><path class="motion-slash" d="M4 20 20 4"/></svg>';
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(enabled));
+    button.title=enabled?'Эффект нажатия включён':'Эффект нажатия выключен';
+    if(!enabled||off()) clear();
+  };
+  button.addEventListener('click',()=>{
+    enabled=!enabled;
+    try{localStorage.setItem(clickEffectKey,enabled?'on':'off');}catch{}
+    sync();
+  });
+  document.querySelector('[data-dots-motion]')?.after(button);
+  sync();
+  const canPlay=()=>enabled&&!off()&&!document.hidden;
+  window.addEventListener('pointerdown',event=>{
+    if(!canPlay()||event.button!==0||event.isPrimary===false||event.target.closest?.('[data-dots-click-effect]'))return;
+    show(event.target,event.clientX,event.clientY,event.pointerType==='touch'?100:126);
+  },{capture:true,passive:true});
+  window.addEventListener('click',event=>{
+    if(!canPlay()||event.detail!==0)return;
+    const control=event.target.closest?.('button, a[href], input, select, summary, [role="button"]');
+    if(!control||control===button)return;
+    const box=control.getBoundingClientRect();
+    if(box.width&&box.height)show(control,box.left+box.width/2,box.top+box.height/2,100);
+  },{capture:true,passive:true});
+  window.addEventListener('storage',event=>{if(event.key===clickEffectKey||event.key===null){enabled=read();sync();}});
+  window.addEventListener('pageshow',event=>{if(event.persisted){enabled=read();sync();}});
+  window.addEventListener('dots-motion-change',sync);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();});
+  return ()=>enabled;
 }
 
 function startWater() {
@@ -190,6 +254,7 @@ function startWater() {
   const pageKind=document.body.classList.contains('menu-page')?'page':'section';
   let hover = null, frame = 0, ambient = 0, last = -Infinity;
   const off = () => motion.matches || contrast.matches || root.dataset.motion === 'off';
+  const clickEffectEnabled=installClickEffect(off);
   const light = () => root.dataset.theme === 'light' || (root.dataset.theme !== 'dark' && !dark.matches);
   for (const [selector, kind] of [['.ink-backdrop',pageKind],['.menu-art','preview'],['#viewport','board'],['.board-shell','board']]) {
     const host = document.querySelector(selector);
@@ -251,6 +316,7 @@ function startWater() {
       }
       const q = s.wake;
       if (!q) continue;
+      if(q.tap&&!clickEffectEnabled()){restore(s);s.wake=null;continue;}
       const lifetime = 1120;
       if (now-q.at > lifetime) { restore(s); s.wake = null; continue; }
       active = true;
@@ -275,7 +341,7 @@ function startWater() {
     clearInterval(ambient); ambient = 0;
     hover = null;
     const then=performance.now();
-    for (const s of surfaces) { s.wake=null; s.ambientAt=then; s.contact?.remove(); s.contact=null; if(repaint) size(s,true); else restore(s); }
+    for (const s of surfaces) { s.wake=null; s.ambientAt=then; if(repaint) size(s,true); else restore(s); }
     if (!off() && !document.hidden && !restarting()) {
       ambient=setInterval(()=>{
         const now=performance.now();
@@ -292,7 +358,7 @@ function startWater() {
   };
   const rects = () => { for (const s of surfaces) s.rect = null; };
   const pointEffect = (event,tap) => {
-    if (off() || restarting() || (tap&&event.button!==0) || (event.target instanceof Element &&
+    if (off() || restarting() || (tap&&(!clickEffectEnabled()||event.button!==0||event.isPrimary===false)) || (event.target instanceof Element &&
         event.target.closest('button, input, select, a')) || (!tap&&event.pointerType==='touch'&&event.target.id==='board')) return;
     let current, rect;
     for (let i=surfaces.length-1;i>=0;i--) {
@@ -318,8 +384,6 @@ function startWater() {
     if(tap){
       s.waves=[];
       s.wake={x,y,radius:(s.host.classList.contains('ink-backdrop')?184:139)*density,power:0,vx:0,vy:0,at:now,tap};
-      const at=(clamp(Math.round(y),0,s.h-1)*s.w+clamp(Math.round(x),0,s.w-1))*4+3;
-      if(s.base.data[at]>=7)paintContact(s,event.clientX-rect.left,event.clientY-rect.top,s.host.classList.contains('ink-backdrop')?142:112);
     }else{
       if(!prior||dist<1.6*density||dist>145*density)return;
       s.wake=null;
