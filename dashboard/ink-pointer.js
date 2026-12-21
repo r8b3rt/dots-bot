@@ -38,9 +38,9 @@ function sceneDropCount(min) {
   return count;
 }
 const palette = {
-  dark: [[216,43,73],[228,67,86],.73],
-  light: [[187,47,83],[227,80,103],.49],
-  preview: [[226,63,94],[241,94,105],.73],
+  dark: [[216,43,73],[228,67,86],.66],
+  light: [[187,47,83],[227,80,103],.45],
+  preview: [[226,63,94],[241,94,105],.66],
 };
 
 export function paintPigment(out, w, h, kind = 'page', light = false, t = 0, drops = makeDropLayout(kind)) {

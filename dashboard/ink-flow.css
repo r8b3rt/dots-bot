@@ -2,9 +2,9 @@
 .ink-backdrop {
   position: fixed; inset: 0; z-index: -2; overflow: hidden;
   pointer-events: none; isolation: isolate;
-  --ink-core: light-dark(#cf4b668c, #c5445d99);
+  --ink-core: light-dark(#cf4b6680, #c5445d8a);
   --ink-edge: light-dark(#e8907a40, #96334b51);
-  --ink-wake: light-dark(#d25b6d59, #a63b574f);
+  --ink-wake: light-dark(#d25b6d51, #a63b5748);
   --ink-cool: light-dark(#7597ce58, #3e60966b);
   --ink-center: 70% 33%;
   --ink-distant: 28% 69%;
@@ -15,13 +15,13 @@
   --ink-distant: 36% 24%;
 }
 .menu-art {
-  --ink-core: #e85a6b96;
+  --ink-core: #e85a6b88;
   --ink-edge: #b535663e;
   --ink-wake: transparent;
   --ink-cool: #647ab83d;
 }
 :where(#viewport, .board-shell) {
-  --ink-core: light-dark(#df667732, #b048602f);
+  --ink-core: light-dark(#df66772d, #b048602a);
   --ink-edge: light-dark(#dd74631a, #9d37541b);
   --ink-wake: transparent;
   --ink-cool: light-dark(#577db822, #5769b428);
