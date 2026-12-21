@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeDropLayout, paintPigment, ripplePatch } from '../dashboard/ink-pointer.js';
+import { makeDropLayout, paintPigment, ripplePatch, wakeField, paintWakePatch } from '../dashboard/ink-pointer.js';
 
 const w = 160, h = 100;
 const get = (a, x, y) => Array.from(a.slice((y * w + x) * 4, (y * w + x) * 4 + 4));
@@ -75,4 +75,24 @@ test('role pages have more pigment, and the pools change shape as they drift', (
   let moved=0;
   for(let i=3;i<a.length;i+=4) if(Math.abs(a[i]-b[i])>6)moved++;
   assert.ok(moved>700);
+});
+
+test('a water wake travels outward, survives the next stroke, and settles', () => {
+  const first={x:35,y:40,vx:1,vy:0,radius:14,force:4,at:0};
+  const second={x:105,y:43,vx:0,vy:1,radius:12,force:4,at:360};
+  const start=wakeField([first],80,w,h);
+  const later=wakeField([first],430,w,h);
+  const both=wakeField([first,second],430,w,h);
+  assert.ok(later.waves[0].crest>start.waves[0].crest);
+  assert.ok(later.waves[0].force<start.waves[0].force);
+  assert.deepEqual(both.waves[0],later.waves[0]);
+  assert.equal(wakeField([first,second],1341,w,h).waves.length,0);
+
+  const base=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)base.set([x,y,60,175],(y*w+x)*4);
+  const out=base.slice();
+  paintWakePatch(base,out,w,h,{...both,left:0,top:0,width:w,height:h});
+  assert.deepEqual(get(out,75,43),get(base,75,43));
+  assert.deepEqual(get(out,140,80),get(base,140,80));
+  assert.ok(!out.every((v,i)=>v===base[i]));
 });

@@ -125,6 +125,65 @@ export function ripplePatch(base, out, w, h, x, y, radius, strength, phase, patc
 }
 
 
+// A swipe leaves several independent wakes. A crest moves outward from each
+// point where it was made; moving the pointer cannot relocate an older crest.
+export function wakeField(wakes, now, w, h) {
+  const waves=[];
+  let left=w, top=h, right=0, bottom=0;
+  for (const q of wakes) {
+    const age=(now-q.at)/980;
+    if (age<0 || age>=1) continue;
+    const crest=q.radius*(.22+.79*age);
+    const thickness=q.radius*(.13+.045*age);
+    const reach=crest+2.25*thickness;
+    const wave={...q,crest,thickness,reach,force:q.force*(1-age)**1.85};
+    waves.push(wave);
+    left=Math.min(left,Math.floor(q.x-reach));right=Math.max(right,Math.ceil(q.x+reach));
+    top=Math.min(top,Math.floor(q.y-reach));bottom=Math.max(bottom,Math.ceil(q.y+reach));
+  }
+  left=Math.max(0,left);top=Math.max(0,top);
+  return {waves,left,top,width:Math.max(0,Math.min(w,right)-left),height:Math.max(0,Math.min(h,bottom)-top)};
+}
+
+export function paintWakePatch(base,out,w,h,field) {
+  const {waves,left,top,width,height}=field;
+  for (let py=0;py<height;py++) for(let px=0;px<width;px++) {
+    const x=left+px,y=top+py,dest=(py*width+px)*4;
+    let bendX=0,bendY=0,glint=0;
+    for(const q of waves) {
+      const dx=x-q.x,dy=y-q.y;
+      if(Math.abs(dx)>=q.reach||Math.abs(dy)>=q.reach) continue;
+      const d=Math.hypot(dx,dy);
+      if(d<.1||d>=q.reach) continue;
+      const nx=dx/d,ny=dy/d;
+      const u=(d-q.crest)/q.thickness;
+      if(Math.abs(u)>=2.25)continue;
+      // The signed slope makes one bright crest and a darker trough, not
+      // a copy of the whole stain. Momentum favors the sides of the wake.
+      const window=(1-(u/2.25)**2)**2;
+      const along=nx*q.vx+ny*q.vy;
+      const cross=nx*q.vy-ny*q.vx;
+      const slope=u*window*q.force*(.69+.31*cross*cross);
+      const turn=window*q.force*along*.19;
+      bendX+=nx*slope-ny*turn;
+      bendY+=ny*slope+nx*turn;
+      glint+=slope;
+    }
+    const sx=clamp(x+clamp(bendX,-7,7),0,w-1), sy=clamp(y+clamp(bendY,-7,7),0,h-1);
+    const ix=Math.floor(sx),iy=Math.floor(sy),i=(iy*w+ix)*4;
+    const right=ix+1<w?4:0,below=iy+1<h?w*4:0,fx=sx-ix,fy=sy-iy;
+    for(let k=0;k<4;k++){
+      const a=i+k;
+      out[dest+k]=(base[a]*(1-fx)+base[a+right]*fx)*(1-fy)
+        +(base[a+below]*(1-fx)+base[a+below+right]*fx)*fy;
+    }
+    const light=clamp(glint*.019,-.14,.20)*out[dest+3]/255;
+    out[dest]+=light*100;
+    out[dest+1]+=light*42;
+    out[dest+2]+=light*40;
+  }
+}
+
 function paintContact(s,rx,ry,scale) {
   s.contact?.remove();
   const bead = document.createElement('span');
@@ -181,7 +240,8 @@ function startWater() {
     if (!force && s.base && s.w === w && s.h === h) return;
     s.w = s.canvas.width = w; s.h = s.canvas.height = h;
     s.base = s.context.createImageData(w,h);
-    s.old = s.wake = null;
+    s.old=s.wake=null;
+    s.waves=[];
     baseline(s, performance.now());
     s.layer.dataset.rendered = '';
   };
@@ -204,10 +264,24 @@ function startWater() {
     last = now;
     let active = false;
     for (const s of surfaces) {
+      if(!s.visible){restore(s);s.wake=null;s.waves=[];continue;}
+      if(s.waves?.length){
+        s.waves=s.waves.filter(q=>now-q.at<980);
+        restore(s);
+        if(!s.waves.length)continue;
+        active=true;
+        const field=wakeField(s.waves,now,s.w,s.h);
+        if(!field.width||!field.height)continue;
+        if(!s.patch||s.patch.width!==field.width||s.patch.height!==field.height)s.patch=s.context.createImageData(field.width,field.height);
+        paintWakePatch(s.base.data,s.patch.data,s.w,s.h,field);
+        s.context.putImageData(s.patch,field.left,field.top);
+        s.old=field;
+        continue;
+      }
       const q = s.wake;
       if (!q) continue;
-      const lifetime = q.tap ? 1120 : 900;
-      if (now-q.at > lifetime || !s.visible) { restore(s); s.wake = null; continue; }
+      const lifetime = 1120;
+      if (now-q.at > lifetime) { restore(s); s.wake = null; continue; }
       active = true;
       restore(s);
       const { x, y, radius } = q;
@@ -231,7 +305,7 @@ function startWater() {
     for (const s of surfaces) { s.wake = null; s.contact?.remove(); s.contact=null; size(s,true); }
     if (!off() && !document.hidden) {
       ambient = setInterval(() => {
-        for (const s of surfaces) if (s.visible && !s.wake) baseline(s,performance.now());
+        for (const s of surfaces) if (s.visible && !s.wake && !s.waves?.length) baseline(s,performance.now());
       }, 64);
     }
   };
@@ -258,17 +332,26 @@ function startWater() {
     const dx = prior ? x-prior.x : 0, dy = prior ? y-prior.y : 0;
     const dist = Math.hypot(dx,dy);
     if (!tap && s.wake?.tap && Math.hypot(x-s.wake.x,y-s.wake.y) < s.w*6/rect.width) return;
-    const sweep = clamp(dist / (Math.max(14, now-(prior?.at ?? now)) * s.w/rect.width * .58),0,1.2);
-    const vx = dist ? (dx/dist * sweep * .74 + (prior?.vx ?? 0) * .26) : 0;
-    const vy = dist ? (dy/dist * sweep * .74 + (prior?.vy ?? 0) * .26) : 0;
-    const power = .82 + sweep*.38;
-    const radius = (s.kind === 'page' ? 184 : 139) * s.w / rect.width;
-    hover = {s,x,y,vx:tap?0:vx,vy:tap?0:vy,at:now};
-    s.wake = tap ? {x,y,radius,power:0,vx:0,vy:0,at:now,tap}
-      : {x:x-vx*radius*.19,y:y-vy*radius*.19,radius,power,vx,vy,at:now};
-    if (tap) {
-      const at = (clamp(Math.round(y),0,s.h-1)*s.w+clamp(Math.round(x),0,s.w-1))*4+3;
-      if (s.base.data[at]>=7) paintContact(s,event.clientX-rect.left,event.clientY-rect.top,s.kind==='page'?142:112);
+    hover={s,x,y,at:now};
+    const density=s.w/rect.width;
+    if(tap){
+      s.waves=[];
+      s.wake={x,y,radius:(s.host.classList.contains('ink-backdrop')?184:139)*density,power:0,vx:0,vy:0,at:now,tap};
+      const at=(clamp(Math.round(y),0,s.h-1)*s.w+clamp(Math.round(x),0,s.w-1))*4+3;
+      if(s.base.data[at]>=7)paintContact(s,event.clientX-rect.left,event.clientY-rect.top,s.host.classList.contains('ink-backdrop')?142:112);
+    }else{
+      if(!prior||dist<1.6*density||dist>145*density)return;
+      s.wake=null;
+      const lastWave=s.waves.at(-1);
+      if(lastWave&&Math.hypot(x-lastWave.x,y-lastWave.y)<8*density&&now-lastWave.at<28)return;
+      const speed=clamp(dist/(Math.max(14,now-prior.at)*density*.7),.12,1);
+      const segments=clamp(Math.ceil(dist/(33*density)),1,3);
+      for(let j=1;j<=segments;j++){
+        const p=j/segments;
+        s.waves.push({x:prior.x+dx*p,y:prior.y+dy*p,vx:dx/dist,vy:dy/dist,
+          radius:Math.max(5,(68+speed*37)*density),force:2.6+speed*3.2,at:now-(segments-j)*9});
+      }
+      s.waves=s.waves.slice(-9);
     }
     if (!frame) frame=requestAnimationFrame(sample);
   };
@@ -278,7 +361,7 @@ function startWater() {
     for (const entry of entries) {
       const s = surfaces.find(s => s.host === entry.target);
       s.visible = entry.isIntersecting;
-      if (!s.visible) { restore(s); s.wake = null; }
+      if (!s.visible) { restore(s); s.wake=null; s.waves=[]; }
     }
   });
   const resized = new ResizeObserver(entries => {
