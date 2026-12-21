@@ -65,7 +65,7 @@ test('same random seed can reproduce a game for debugging, never repeats its imm
   assert.notEqual(createExhibition({ lastOpening: a.opening }).n, a.n);
 });
 
-test('background keeps five finished figures and expires each independent queue in appearance order', () => {
+test('background keeps seven finished figures and expires each independent queue in appearance order', () => {
   for (const [width,height] of [[46,42],[46,58],[58,58]]) {
     const game=createBackdropGame({width,height,random:randomFrom(3712)});
     let board=new Uint8Array(width*height), ids=new Uint32Array(board.length);
@@ -77,8 +77,8 @@ test('background keeps five finished figures and expires each independent queue 
       assert.equal(f.ply,ply); assert.equal(f.color,color);
       const figures=new Map(f.figures.map(s=>[s.id,s]));
       const visible=f.figures.filter(s=>s.complete&&!s.fading).length;
-      if(visible>=5&&!primeAt)primeAt=ply;
-      if(primeAt)assert.ok(visible>=5,'five complete figures survive each retirement');
+      if(visible>=7&&!primeAt)primeAt=ply;
+      if(primeAt)assert.ok(visible>=7,'seven complete figures survive each retirement');
       else assert.equal(f.fadingDots.length+f.figures.filter(s=>s.fading).length,0);
       for(const s of figures.values()) {
         visited[s.color].add(s.zone); names.add(s.name);
@@ -106,7 +106,7 @@ test('background keeps five finished figures and expires each independent queue 
       assert.ok(f.board.reduce((sum,v)=>sum+Number(!!v),0)<=Math.ceil(board.length*.30));
       board=f.board.slice(); ids=f.unitAt.slice(); lastFigures=figures; lastFadeDots=new Set(f.fadingDots.map(dot=>dot.id));
     }
-    assert.ok(primeAt>0&&primeAt<440);
+    assert.ok(primeAt>0&&primeAt<570);
     assert.ok(retiredDots>55 && retiredFigures>=5);
     assert.ok(visited[1].size>=4 && visited[2].size>=4);
     assert.ok(names.size>=12);
@@ -147,8 +147,8 @@ test('background mini-matches capture both colors in legal moves and rotate on b
 test('the first frame is already populated on narrow and wide screens', () => {
   for(const [width,height] of [[46,42],[58,58]]) {
     const frame=primeBackdrop(createBackdropGame({width,height,random:randomFrom(581)}));
-    assert.ok(frame.figures.filter(s=>s.complete&&!s.fading).length>=5);
-    assert.ok(frame.scattered>=52);
+    assert.ok(frame.figures.filter(s=>s.complete&&!s.fading).length>=7);
+    assert.ok(frame.scattered>=62);
   }
 });
 
@@ -169,10 +169,10 @@ test('background checkpoints resume mid-drawing and mid-fade without moving exis
   for(let i=0;i<200;i++) assert.deepEqual(resumed.step(),game.step());
 });
 
-test('all 143 silhouettes are distinct, compact figures made from legal dot links', () => {
-  assert.equal(backdropMotifs.length,143);
-  assert.equal(new Set(backdropMotifs.map(m=>m.name)).size,143);
-  assert.equal(new Set(backdropMotifs.map(m=>JSON.stringify(m.walks))).size,143);
+test('all 163 silhouettes are distinct, compact figures made from legal dot links', () => {
+  assert.equal(backdropMotifs.length,163);
+  assert.equal(new Set(backdropMotifs.map(m=>m.name)).size,163);
+  assert.equal(new Set(backdropMotifs.map(m=>JSON.stringify(m.walks))).size,163);
   for(const [w,h] of [[16,30],[46,30],[58,46]])for(let i=0;i<backdropMotifs.length;i++){
     const motif=backdropMotifs[i], board=new Uint8Array(w*h);
     assert.ok(motif.bounds.right-motif.bounds.left<=14 && motif.bounds.bottom-motif.bounds.top<=13,motif.name);

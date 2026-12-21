@@ -334,9 +334,9 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
 }
 
 const backdropOpening = 12;
-const backdropGallerySize = 5;
+const backdropGallerySize = 7;
 const backdropMinWidth = 46, backdropMinHeight = 42;
-const backdropDotLimit = (width,height) => Math.min(93,Math.max(58,Math.round(width*height*.035)));
+const backdropDotLimit = (width,height) => Math.min(110,Math.max(68,Math.round(width*height*.043)));
 const backdropPosterStorage = 'dots-backdrop-poster-v1';
 const backdropFadeIn = 860;
 const backdropDotFade = 2800;
@@ -495,7 +495,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         units.delete(id);
       }
       const color=1+(ply+1)%2, shapes=activeShapes();
-      if (!jobs[color] && ply>=available[color] && shapes.length<8) {
+      if (!jobs[color] && ply>=available[color] && shapes.length<backdropGallerySize+3) {
         const draft=plan(color,shapes);
         if(draft) {jobs[color]=draft;shapes.push(draft);}
         else available[color]=ply+8;
@@ -553,7 +553,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         }
       }
       // Choose the oldest still-opaque member of each independent queue.
-      // A replacement is already finished before any of the five can fade.
+      // A replacement is already finished before any of the gallery can fade.
       const finished=shapes.filter(s=>complete(s)&&s.fadeAt===Infinity);
       if(finished.length>backdropGallerySize && !shapes.some(s=>s.fadeAt!==Infinity)) {
         const earliest=shapes.find(s=>s.fadeAt===Infinity);

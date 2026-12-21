@@ -87,3 +87,17 @@ test('a water wake travels outward, survives the next stroke, and settles', () =
   assert.deepEqual(get(out,140,80),get(base,140,80));
   assert.ok(!out.every((v,i)=>v===base[i]));
 });
+
+test('the warm lower corner stays on the edge but keeps drifting',()=>{
+  const a=new Uint8ClampedArray(w*h*4), rightEdge=new Set();
+  for(let t=0;t<42;t+=.5){
+    paintPigment(a,w,h,'page',false,t);
+    for(const y of [86,94,98]){
+      assert.ok(get(a,126,y)[3]<75&&get(a,112,y)[3]<52,'no heavy warm pool away from the lower edge');
+      const edge=get(a,157,y);
+      assert.ok(edge[0]>edge[2]&&edge[3]>25,'the warm edge remains visible');
+      rightEdge.add(edge[3]);
+    }
+  }
+  assert.ok(rightEdge.size>14);
+});

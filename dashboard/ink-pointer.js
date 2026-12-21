@@ -20,9 +20,13 @@ export function paintPigment(out, w, h, kind = 'page', light = false, t = 0) {
   const opacity=light?(kind==='preview'?.30:.33):.56;
   for(let y=0;y<h;y++){
     const ny=(y+.5)/h;
-    const warmAngle=ny*.15-.075+Math.sin(ny*4.6-t*.47)*.053+Math.cos(ny*9.2+t*.31)*.016;
+    // Keep the landing-page warm band against the bottom-right edge
+    // without flattening its drift farther up the screen.
+    const lowerWarm=kind==='page'?smooth(.43,.98,ny):0;
+    const warmAngle=ny*.15-.075+Math.sin(ny*4.6-t*.47)*.053+Math.cos(ny*9.2+t*.31)*.016
+      -lowerWarm*(.057+.012*Math.sin(ny*5+t*.35));
     const coolAngle=ny*.15-.075+Math.sin(ny*5.2+t*.38+1.6)*.060;
-    const warmStrength=.78+.15*Math.cos(ny*4.15-t*.37);
+    const warmStrength=(.78+.15*Math.cos(ny*4.15-t*.37))*(1-.18*lowerWarm);
     const coolStrength=.80+.13*Math.cos(ny*3.65+t*.29+1);
     // These fold amplitudes depend on scanline and time, never on x.
     const warmRidge=.47+.25*Math.sin(ny*5+t*.30);
