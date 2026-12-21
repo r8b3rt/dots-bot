@@ -73,11 +73,11 @@ test('главное меню и режим игрока открываются 
   assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');
   const flow = await get(port, '/ink-flow.css');
   assert.equal(flow.status, 200);
-  assert.match(flow.body, /@keyframes ink-spread/);
+  assert.match(flow.body, /\.ink-drift canvas/);
   const pointer = await get(port, '/ink-pointer.js');
   assert.equal(pointer.status, 200);
   assert.match(pointer.headers['content-type'], /^text\/javascript/);
-  assert.match(pointer.body, /pointermove/);
+  assert.match(pointer.body, /ripplePatch/);
   const preference = await get(port, '/theme-preference.js');
   assert.equal(preference.status, 200);
   assert.match(preference.headers['content-type'], /^text\/javascript/);

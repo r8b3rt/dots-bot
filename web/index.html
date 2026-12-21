@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <script src="../dashboard/theme-preference.js"></script>
   <link rel="stylesheet" href="../dashboard/ink-flow.css">
-  <script defer src="../dashboard/ink-pointer.js"></script>
+  <script type="module" src="../dashboard/ink-pointer.js"></script>
   <title>Точки</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23191918'/%3E%3Cpath d='M24 8 40 24 24 40 8 24Z' fill='none' stroke='%23ff796c' stroke-width='2'/%3E%3Cg fill='%23ff796c'%3E%3Ccircle cx='24' cy='8' r='4'/%3E%3Ccircle cx='40' cy='24' r='4'/%3E%3Ccircle cx='24' cy='40' r='4'/%3E%3Ccircle cx='8' cy='24' r='4'/%3E%3C/g%3E%3Ccircle cx='24' cy='24' r='7' fill='%2384b6ff'/%3E%3Cpath d='m21 21 6 6m0-6-6 6' stroke='%23191918' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <style>
@@ -178,7 +178,7 @@
       justify-self: center; gap: 0; min-width: 0; border-radius: 9px;
       background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
     }
-    .player-header :is(.section-jumps a, .player-header-tools > *) {
+    .player-header :is(.section-jumps a, .player-header-tools > :not(.theme-switch)) {
       height: var(--header-control); font-size: .86rem; line-height: 1.2;
     }
     .section-jumps a {
@@ -189,6 +189,7 @@
     .section-jumps a:is(:hover, :focus-visible) { color: var(--focus); background: var(--paper); }
     .player-header-tools { align-items: stretch; }
     .player-header-tools > * { white-space: nowrap; }
+    .player-header-tools .theme-switch { align-self: center; }
     :is(#play-board, #play-settings, #play-journal, #play-replay):target {
       border-color: color-mix(in srgb, var(--red) 55%, var(--line));
     }
@@ -235,10 +236,10 @@
     .match-actions button, .file-actions button { min-width: 0; min-height: 38px; overflow-wrap: anywhere; }
     .match-actions .primary, .match-actions #retry, .file-actions #fileStatus { grid-column: 1 / -1; }
     .match-actions button.primary {
-      min-height: 42px; font-weight: 720; color: #381a23; border-color: #ffbcac;
-      background: linear-gradient(114deg, #ffe8de, #ffab99);
+      min-height: 42px; font-weight: 720; color: var(--dots-action-ink); border-color: var(--dots-action-line);
+      background: var(--dots-action);
     }
-    .match-actions button.primary:hover { background: linear-gradient(114deg, #fff2ec, #ffbfad); }
+    .match-actions button.primary:hover { background: var(--dots-action-hover); }
     .match-actions #resign { grid-column: 1 / -1; color: var(--red); background: transparent; }
     #charts summary {
       display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .6rem; list-style: none;
@@ -288,11 +289,11 @@
       .section-jumps a { font-size: .875rem; }
       .player-header-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
       .player-header-tools :is(button, a) { white-space: normal; }
-      .player-header-tools .theme-picker { grid-column: span 2; }
+      .player-header-tools .theme-switch { grid-column: span 2; justify-self: end; }
       .player-header-tools #motion { grid-column: 1 / 4; }
       .player-header-tools .menu-link { grid-column: span 2; }
       .player-header-tools #keys { grid-column: 4; }
-      body:not([data-hosted-player]) .player-header .theme-picker { grid-column: 1 / -1; }
+      body:not([data-hosted-player]) .player-header .theme-switch { grid-column: 1 / -1; justify-self: start; }
       .layout > .stack, .layout > aside > * { animation: none; }
       .board-card .heading { padding: 8px 10px; align-items: flex-start; }
       .side-score { min-height: 53px; }
@@ -332,7 +333,20 @@
     </nav>
     <nav class="player-header-tools" aria-label="Главное меню и настройки отображения">
       <a class="menu-link" href="/">В главное меню</a>
-      <label class="theme-picker" title="Цветовая тема"><span>Тема</span><select data-dots-theme aria-label="Цветовая тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+      <div class="theme-switch" role="group" aria-label="Цветовая тема">
+          <label title="Как в системе">
+            <input type="radio" name="menu-theme" data-dots-theme value="auto" aria-label="Авто" checked>
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 21h6m-3-4v4"/></svg></span>
+          </label>
+          <label title="Светлая тема">
+            <input type="radio" name="menu-theme" data-dots-theme value="light" aria-label="Светлая">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.5v2m0 15v2m9.5-9.5h-2m-15 0h-2m16.2-6.7-1.4 1.4m-10.6 10.6-1.4 1.4m13.4 0-1.4-1.4M6.7 6.7 5.3 5.3"/></svg></span>
+          </label>
+          <label title="Тёмная тема">
+            <input type="radio" name="menu-theme" data-dots-theme value="dark" aria-label="Тёмная">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8a8.6 8.6 0 1 0 11.3 11.3Z"/></svg></span>
+          </label>
+        </div>
       <button id="motion" type="button" aria-pressed="true">Анимация</button>
       <button id="keys" type="button" aria-label="Горячие клавиши">?</button>
     </nav>

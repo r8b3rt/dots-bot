@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <script src="/theme-preference.js"></script>
   <link rel="stylesheet" href="/ink-flow.css">
-  <script defer src="/ink-pointer.js"></script>
+  <script type="module" src="/ink-pointer.js"></script>
   <title>Dots Bot · панель</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/theme.css">
@@ -218,7 +218,20 @@
       </div>
       <div class="tools">
         <div class="meta"><span id="health" data-state="pending">Проверяем связь</span><span id="version"></span><span id="uptime"></span></div>
-        <label class="theme-picker" title="Цветовая тема"><span>Тема</span><select data-dots-theme aria-label="Цветовая тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+        <div class="theme-switch" role="group" aria-label="Цветовая тема">
+          <label title="Как в системе">
+            <input type="radio" name="menu-theme" data-dots-theme value="auto" aria-label="Авто" checked>
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 21h6m-3-4v4"/></svg></span>
+          </label>
+          <label title="Светлая тема">
+            <input type="radio" name="menu-theme" data-dots-theme value="light" aria-label="Светлая">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.5v2m0 15v2m9.5-9.5h-2m-15 0h-2m16.2-6.7-1.4 1.4m-10.6 10.6-1.4 1.4m13.4 0-1.4-1.4M6.7 6.7 5.3 5.3"/></svg></span>
+          </label>
+          <label title="Тёмная тема">
+            <input type="radio" name="menu-theme" data-dots-theme value="dark" aria-label="Тёмная">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8a8.6 8.6 0 1 0 11.3 11.3Z"/></svg></span>
+          </label>
+        </div>
         <a class="menu-link" href="/">В главное меню</a>
         <button id="refresh" type="button" class="primary" hidden>Обновить</button>
         <button id="toggle-bot" type="button" hidden disabled>Выключить бота</button>

@@ -1,5 +1,4 @@
-/* One warm plume per surface. The opaque exhibition panel separates it
-   from the two distant areas of color on the page behind the card. */
+/* Shared surfaces, theme controls and a lightweight pigment canvas. */
 .ink-backdrop {
   position: fixed; inset: 0; z-index: -2; overflow: hidden;
   pointer-events: none; isolation: isolate;
@@ -27,63 +26,63 @@
   --ink-wake: transparent;
   --ink-cool: light-dark(#577db822, #5769b428);
 }
-.ink-drift {
-  position: absolute; z-index: -1; pointer-events: none; inset: 0;
-  contain: layout style;
-  transition: translate .42s cubic-bezier(.15,.55,.3,1), scale .82s cubic-bezier(.2,.6,.35,1);
+
+:root {
+  --dots-action: linear-gradient(113deg, #ffe9e0, #ffae9a);
+  --dots-action-hover: linear-gradient(113deg, #fff2ec, #ffc4b3);
+  --dots-action-line: #ffc0ad;
+  --dots-action-ink: #381a23;
 }
-.ink-drift::before, .ink-drift::after {
-  content: ""; position: absolute; pointer-events: none; inset: -14%;
-}
-.ink-drift::before {
-  background: radial-gradient(ellipse 29% 27% at var(--ink-center),
-    var(--ink-core) 5%, var(--ink-edge) 55%, transparent 100%);
-  transform-origin: var(--ink-center);
-  animation: ink-spread 12s ease-in-out infinite;
-}
-.ink-drift::after {
+.ink-drift { position: absolute; z-index: -1; pointer-events: none; inset: 0; contain: paint; }
+.ink-drift canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.ink-drift:not([data-rendered]) {
   background:
-    radial-gradient(ellipse 25% 25% at var(--ink-distant), var(--ink-wake), transparent 100%),
-    radial-gradient(ellipse 27% 28% at 32% 31%, var(--ink-cool), transparent 100%);
-  transform-origin: 32% 45%;
-  animation: ink-flow 17s ease-in-out -5s infinite;
+    radial-gradient(ellipse at 82% 25%, var(--ink-core), transparent 49%),
+    radial-gradient(ellipse at 21% 76%, var(--ink-wake), transparent 44%),
+    radial-gradient(ellipse at 16% 17%, var(--ink-cool), transparent 42%);
 }
-.ink-drift[data-offscreen]::before, .ink-drift[data-offscreen]::after { animation-play-state: paused; }
-.board-shell:has(canvas[hidden]) > .ink-drift { display: none; }
-@keyframes ink-spread {
-  0%, 100% { transform: translate(-5%, -4%) rotate(-18deg) scale(.86, 1.04); opacity: .8; }
-  29% { transform: translate(1%, 4%) rotate(9deg) scale(1.13, .86); opacity: 1; }
-  57% { transform: translate(7%, -5%) rotate(22deg) scale(1.16, 1.03); opacity: .93; }
-  81% { transform: translate(-1%, 5%) rotate(-4deg) scale(.94, 1.19); opacity: .91; }
+.board-shell:has(#board[hidden]) > .ink-drift { display: none; }
+
+.theme-switch {
+  display: grid; grid-template-columns: repeat(3, 32px); padding: 2px; gap: 1px;
+  min-width: 0; flex: none; width: max-content;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: light-dark(#e9edf7, #131c2c);
 }
-@keyframes ink-flow {
-  0%, 100% { transform: translate(7%, 4%) rotate(9deg) scale(.95, 1.05); opacity: .7; }
-  32% { transform: translate(-4%, 1%) rotate(-15deg) scale(1.14, .87); opacity: .94; }
-  64% { transform: translate(-2%, -7%) rotate(16deg) scale(.92, 1.15); opacity: .75; }
+.theme-switch label { display: grid; position: relative; cursor: pointer; }
+.theme-switch input {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0;
+  opacity: 0; margin: 0; cursor: inherit;
 }
-.theme-picker {
-  display: inline-flex; min-width: 0; gap: .45rem; align-items: center;
-  font-size: .88rem; font-weight: 600;
+.theme-switch span {
+  display: grid; place-items: center; height: 31px; border-radius: 7px;
+  color: var(--muted); border: 1px solid transparent; pointer-events: none;
 }
-.theme-picker span { color: var(--muted); }
-.theme-picker select {
-  min-width: 0; width: auto; min-height: 36px; border: 1px solid var(--line); border-radius: 8px;
-  padding: .35rem .45rem; background: var(--panel); color: var(--ink); font: inherit; cursor: pointer;
+.theme-switch label:hover span { color: var(--ink); }
+.theme-switch input:checked + span {
+  color: light-dark(#a33f49, #ffab99);
+  background: light-dark(#fff9f8, #352c3b);
+  border-color: light-dark(#e8bdba, #664950);
 }
-.theme-picker select:hover { border-color: var(--accent, var(--focus)); }
-.theme-picker.menu-theme {
-  display: grid; grid-template-columns: auto minmax(0, 1fr);
-  width: 100%; gap: .8rem; align-items: center;
+.theme-switch input:focus-visible + span { outline: 2px solid var(--accent, var(--focus)); outline-offset: -2px; }
+.theme-switch svg {
+  width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65;
+  stroke-linecap: round; stroke-linejoin: round;
 }
-.theme-picker.menu-theme select { width: 100%; }
-@media (max-width: 560px) {
-  .theme-picker select { min-height: 44px; font-size: 16px; }
-  .player-header .theme-picker select { flex: 1; min-width: 0; }
+.login-mast {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  column-gap: .55rem; row-gap: 13px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .ink-drift { translate: none !important; scale: none !important; transition: none; }
-  .ink-drift::before, .ink-drift::after { animation: none; }
+.login-mast .menu-kicker { color: var(--muted); margin: 0; }
+.login-mast .entry-brand { grid-column: 1 / -1; }
+.entry-page .entry-control.primary, .tools button.primary {
+  background: var(--dots-action); border-color: var(--dots-action-line); color: var(--dots-action-ink);
 }
+.entry-page .entry-control.primary:hover, .tools button.primary:hover {
+  background: var(--dots-action-hover); border-color: var(--dots-action-line); color: var(--dots-action-ink);
+}
+@media (max-width: 720px) { .theme-switch { grid-template-columns: repeat(3, 44px); } .theme-switch span { height: 44px; } }
 @media (forced-colors: active) {
   .ink-drift { display: none; }
+  .theme-switch input:checked + span { outline: 2px solid Highlight; outline-offset: -2px; }
 }

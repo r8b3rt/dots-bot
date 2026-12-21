@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <script src="/theme-preference.js"></script>
   <link rel="stylesheet" href="/ink-flow.css">
-  <script defer src="/ink-pointer.js"></script>
+  <script type="module" src="/ink-pointer.js"></script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Точки · Вход</title>
   <link rel="stylesheet" href="/theme.css">
   <style>
+    .login-back { display: flex; align-items: center; justify-content: center; margin-top: .75rem; min-height: 44px; }
     nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
-    nav button { flex: 1 1 9rem; }
+    nav:not(:has(button:not([hidden]))) { display: none; }
+    nav button { flex: 1 1 9rem; min-height: 44px; }
+    form button { min-height: 44px; }
+    @media (max-width: 720px) { input { font-size: 16px; } }
     label { display: block; font-size: .91rem; }
     input, form button { width: 100%; }
     input { margin: .35rem 0 .8rem; min-height: 46px; }
@@ -25,7 +29,24 @@
 <body>
   <div class="ink-backdrop" aria-hidden="true"><div class="ink-drift" aria-hidden="true"></div></div>
   <main class="entry-card" aria-labelledby="title">
-    <header class="entry-brand"><img src="/favicon.svg" width="34" height="34" alt=""><h1 id="title">Вход в панель</h1></header>
+    <header class="login-mast">
+      <p class="menu-kicker">Панель разработчика</p>
+      <div class="theme-switch" role="group" aria-label="Цветовая тема">
+          <label title="Как в системе">
+            <input type="radio" name="menu-theme" data-dots-theme value="auto" aria-label="Авто" checked>
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 21h6m-3-4v4"/></svg></span>
+          </label>
+          <label title="Светлая тема">
+            <input type="radio" name="menu-theme" data-dots-theme value="light" aria-label="Светлая">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.5v2m0 15v2m9.5-9.5h-2m-15 0h-2m16.2-6.7-1.4 1.4m-10.6 10.6-1.4 1.4m13.4 0-1.4-1.4M6.7 6.7 5.3 5.3"/></svg></span>
+          </label>
+          <label title="Тёмная тема">
+            <input type="radio" name="menu-theme" data-dots-theme value="dark" aria-label="Тёмная">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8a8.6 8.6 0 1 0 11.3 11.3Z"/></svg></span>
+          </label>
+        </div>
+      <div class="entry-brand"><img src="/favicon.svg" width="34" height="34" alt=""><h1 id="title">Вход в панель</h1></div>
+    </header>
     <nav aria-label="Способ входа">
       <button class="entry-control" id="project-access" type="button" hidden>Наш токен</button>
       <button class="entry-control" id="manual-access" type="button" hidden>Токен панели</button>
@@ -35,9 +56,8 @@
       <input class="entry-control" id="credential" type="password" autocomplete="current-password" required>
       <button class="entry-control primary" id="submit" type="submit">Войти</button>
     </form>
-    <label class="theme-picker menu-theme"><span>Тема</span><select data-dots-theme aria-label="Цветовая тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
     <p id="message" role="status" hidden></p>
-    <p><a href="/">В главное меню</a></p>
+    <p><a class="entry-control login-back" href="/">В главное меню</a></p>
     <noscript><p>Для входа включите JavaScript.</p></noscript>
   </main>
   <script>

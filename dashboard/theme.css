@@ -125,32 +125,7 @@ body::after {
 .menu-mast { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: .55rem; row-gap: 12px; }
 .menu-mast .menu-kicker { margin: 0; }
 .menu-mast .menu-brand { grid-column: 1 / -1; }
-.theme-switch {
-  display: grid; grid-template-columns: repeat(3, 32px); padding: 2px; gap: 1px;
-  min-width: 0; border: 1px solid var(--line); border-radius: 10px;
-  background: light-dark(#e9edf7, #131c2c);
-}
-.theme-switch label { display: grid; position: relative; cursor: pointer; }
-.theme-switch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: inherit; }
-.theme-switch span {
-  display: grid; place-items: center; height: 31px; border-radius: 7px;
-  color: var(--muted); border: 1px solid transparent; pointer-events: none;
-
-}
-.theme-switch label:hover span { color: var(--ink); }
-.theme-switch input:checked + span {
-  color: light-dark(#a33f49, #ffab99);
-  background: light-dark(#fff9f8, #352c3b);
-  border-color: light-dark(#e8bdba, #664950);
-}
-.theme-switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
-.theme-switch svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
-@media (max-width: 720px) {
-  .theme-switch { grid-template-columns: repeat(3, 44px); }
-  .theme-switch span { height: 44px; }
-  .menu-mast .menu-kicker { font-size: .66rem; letter-spacing: .095em; }
-}
-
+@media (max-width: 720px) { .menu-mast .menu-kicker, .login-mast .menu-kicker { font-size: .66rem; letter-spacing: .095em; } }
 .menu-brand h1 { font-size: clamp(3.35rem, 8vw, 5rem); line-height: .96; }
 .menu-brand img { width: 48px; height: 48px; }
 .menu-kicker, .art-caption, .art-index {
@@ -170,10 +145,10 @@ body::after {
 .menu-choice strong { font-size: .99rem; font-weight: 700; }
 .menu-choice small { font-size: .78rem; opacity: .8; }
 .menu-choice-main {
-  background: linear-gradient(114deg, #ffe8de, #ffab99);
-  border-color: #ffbcac; color: #381a23;
+  background: var(--dots-action);
+  border-color: var(--dots-action-line); color: var(--dots-action-ink);
 }
-.menu-choice-main:hover { background: linear-gradient(114deg, #fff2ec, #ffbfad); border-color: #ffcbbb; }
+.menu-choice-main:hover { background: var(--dots-action-hover); border-color: var(--dots-action-line); }
 .menu-choice svg, .menu-resource svg {
   width: 1.2rem; height: 1.2rem; justify-self: center;
   fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
