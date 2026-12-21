@@ -198,6 +198,79 @@ export function createBackdropGame({ width, height, random = Math.random }) {
   };
 }
 
+
+const doodlePairs = [
+  [
+    ['M10 44 Q44 12 86 43 Q49 73 10 44 M86 43L112 22L112 65L86 43 M32 41h1 M45 58Q48 68 60 65','Рыба. Не ловушка.'],
+    ['M22 44a34 27 0 1 1 68 0a34 27 0 1 1-68 0 M13 63C-9 58 34 31 79 23S133 30 100 48 M105 18v12m-6-6h12','Орбита замкнулась.'],
+  ],
+  [
+    ['M17 53l28 -10 8 -25 10 25 27 10 -27 8 -10 25 -8 -25Z M88 28l10 -4 5 -10 4 10 10 4 -10 4 -4 10 -5 -10Z','Теперь ход звезды.'],
+    ['M18 45C18 23 43 15 56 34C71 12 99 23 99 46C99 61 74 77 57 86C40 75 18 61 18 45Z','Мир, дружба, точки.'],
+  ],
+  [
+    ['M12 72Q24 47 45 52Q57 54 68 39Q79 23 104 31 M77 27Q94 7 110 21Q123 35 108 49Q88 62 77 44Z','Комета за синих.'],
+    ['M15 68Q22 36 42 39Q63 43 60 60Q57 79 39 71Q33 64 42 58 M58 69Q79 74 90 53Q99 36 113 40','План был круглый.'],
+  ],
+];
+
+function mountBackdropDoodles(svg, create, host) {
+  let round = -1, timer, enabled = false;
+  const doodles = create('g','ambient-doodles');
+  svg.append(doodles);
+  function show() {
+    if (!enabled) return;
+    const rect=host.getBoundingClientRect(), card=document.querySelector('.menu-shell')?.getBoundingClientRect();
+    if (!rect.width||!rect.height) return;
+    const left=card ? card.left-rect.left : rect.width*.25;
+    const right=card ? rect.right-card.right : rect.width*.25;
+    const wide = Math.min(left,right)>145;
+    const topSpace = card ? card.top-rect.top : 120;
+    const lowSpace = card ? rect.bottom-card.bottom : 100;
+    const gap = Math.max(topSpace,lowSpace);
+    const scale=wide?Math.min(1.13,Math.min(left,right)/165):Math.min(.78,Math.max(.35,gap/120));
+    if (!wide && gap<48) { doodles.replaceChildren();timer=setTimeout(show,10000);return; }
+    round=(round+1)%doodlePairs.length;
+    const pair=doodlePairs[round];
+    const pens=[];
+    for (let i=0;i<2;i++) {
+      const group=create('g','ambient-doodle ambient-'+colors[i+1]);
+      const x=wide?(i===0?left*.35-52*scale:rect.width-right*.43-52*scale):(i===0?rect.width*.12:rect.width*.62);
+      const y=wide?(i===0?rect.height*.62:rect.height*.22):(topSpace>=lowSpace?Math.max(3,topSpace*.2):rect.height-lowSpace+5);
+      group.setAttribute('transform','translate('+Math.max(8,x)+' '+y+') scale('+scale+')');
+      const [path,phrase]=pair[i];
+      const stroke=create('path','ambient-doodle-stroke');
+      stroke.setAttribute('d',path);
+      stroke.setAttribute('pathLength','1');
+      const tip=create('circle','ambient-doodle-tip');
+      tip.setAttribute('r','3.7');
+      const move=document.createElementNS('http://www.w3.org/2000/svg','animateMotion');
+      move.setAttribute('path',path);
+      move.setAttribute('begin','indefinite');
+      move.setAttribute('dur',i===0?'3.25s':'3.8s');
+      move.setAttribute('fill','freeze');
+      tip.append(move);
+      pens.push(move);
+      const label=create('text','ambient-doodle-note');
+      label.setAttribute('x','6');
+      label.setAttribute('y','106');
+      label.textContent=phrase;
+      group.append(stroke,tip,label);
+      doodles.append(group);
+    }
+    while (doodles.children.length>2) doodles.firstElementChild.remove();
+    for (const move of pens) move.beginElement?.();
+    timer=setTimeout(show,12300);
+  }
+  return (on)=>{
+    if (enabled===on) return;
+    enabled=on;
+    clearTimeout(timer);
+    if (enabled) {svg.unpauseAnimations?.();timer=setTimeout(show,1300);}
+    else svg.pauseAnimations?.();
+  };
+}
+
 function mountBackdrop(host) {
   const ns = 'http://www.w3.org/2000/svg';
   const create = (tag, cls) => {
@@ -217,6 +290,7 @@ function mountBackdrop(host) {
   const drops = create('g','ambient-pulses');
   display.append(drops);
   host.append(display);
+  const doodles=mountBackdropDoodles(display,create,host);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(forced-colors: active)');
   let stopped = false, worker, workerTried=false, pending=false, timer, round=0, game, current, action;
@@ -312,6 +386,7 @@ function mountBackdrop(host) {
       clearTimeout(timer);timer=undefined;
     } else if (timer===undefined) arm();
     host.toggleAttribute('data-paused',off());
+    doodles(!off());
   }
   new ResizeObserver(()=>{
     size();
@@ -321,6 +396,7 @@ function mountBackdrop(host) {
   document.addEventListener('visibilitychange',sync);
   reduce.addEventListener('change',sync); contrast.addEventListener('change',sync);
   schedule(220,reset);
+  doodles(!off());
 }
 
 let sharedWorker, workerUnavailable = false, channelId = 0;

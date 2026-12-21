@@ -97,7 +97,7 @@ export function ripplePatch(base, out, w, h, x, y, radius, strength, phase, patc
     // A tap pushes pigment outward, leaves a thin expanding crest, then
     // reverses the flow before settling back exactly into the resting map.
     const band = Math.max(0,1-Math.abs(r-crest)*7);
-    const pulse = splash === null ? 0 : (spread * (1-r) * 1.35 + band*(1-life)*.22);
+    const pulse = splash === null ? 0 : (spread * (1-r) * 2.00 + band*(1-life)*.40);
     const dxStep = dx * ring * .78 - dy * curl * .42 - vx * pull + vy * pinch - dx * pulse;
     const dyStep = dy * ring * .78 + dx * curl * .42 - vy * pull - vx * pinch - dy * pulse;
     const sx = clamp(gx+dxStep, 0, w-1), sy = clamp(gy+dyStep, 0, h-1);
@@ -112,8 +112,33 @@ export function ripplePatch(base, out, w, h, x, y, radius, strength, phase, patc
     // Small curved highlights are visible only where there is pigment.
     const tint = (Math.max(0, ring) + (splash === null ? 0 : band*band*(1-life)*.65)) * out[dest+3] / 255;
     out[dest] += tint*92; out[dest+1] += tint*41; out[dest+2] += tint*32;
-    out[dest+3] *= 1 + ring*.16;
+    out[dest+3] *= 1 + ring*.16 + (splash === null ? 0 : (band*.34 - Math.max(0,spread)*fade*.33)*(1-life));
   }
+}
+
+
+function paintContact(s,rx,ry,scale) {
+  s.contact?.remove();
+  const bead = document.createElement('span');
+  bead.className = 'ink-contact';
+  bead.style.left = rx+'px';
+  bead.style.top = ry+'px';
+  bead.style.setProperty('--splash-size',scale+'px');
+  const film = document.createElement('i');
+  film.className = 'ink-contact-film';
+  bead.append(film);
+  for (let i=0;i<8;i++) {
+    const drop = document.createElement('i');
+    const angle=(Math.PI*2/8)*(i+.2), reach=scale*(.48+(i%3)*.10);
+    drop.className = 'ink-contact-bead';
+    drop.style.setProperty('--sx',(Math.cos(angle)*reach).toFixed(1)+'px');
+    drop.style.setProperty('--sy',(Math.sin(angle)*reach*.78).toFixed(1)+'px');
+    drop.style.setProperty('--bead',(4+(i%3)*2)+'px');
+    bead.append(drop);
+  }
+  s.contact=bead;
+  s.layer.append(bead);
+  film.addEventListener('animationend',()=>{bead.remove();if(s.contact===bead)s.contact=null;},{once:true});
 }
 
 function startWater() {
@@ -195,7 +220,7 @@ function startWater() {
     cancelAnimationFrame(frame); frame = 0;
     clearInterval(ambient); ambient = 0;
     hover = null;
-    for (const s of surfaces) { s.wake = null; size(s,true); }
+    for (const s of surfaces) { s.wake = null; s.contact?.remove(); s.contact=null; size(s,true); }
     if (!off() && !document.hidden) {
       ambient = setInterval(() => {
         for (const s of surfaces) if (s.visible && !s.wake) baseline(s,performance.now());
@@ -233,6 +258,10 @@ function startWater() {
     hover = {s,x,y,vx:tap?0:vx,vy:tap?0:vy,at:now};
     s.wake = tap ? {x,y,radius,power:0,vx:0,vy:0,at:now,tap}
       : {x:x-vx*radius*.19,y:y-vy*radius*.19,radius,power,vx,vy,at:now};
+    if (tap) {
+      const at = (clamp(Math.round(y),0,s.h-1)*s.w+clamp(Math.round(x),0,s.w-1))*4+3;
+      if (s.base.data[at]>=7) paintContact(s,event.clientX-rect.left,event.clientY-rect.top,s.kind==='page'?142:112);
+    }
     if (!frame) frame=requestAnimationFrame(sample);
   };
   window.addEventListener('pointermove',event=>pointEffect(event,false),{passive:true});

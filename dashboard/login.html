@@ -123,6 +123,15 @@
         });
         if (response.ok) {
           signedIn = true;
+          const card = document.querySelector('.entry-card');
+          if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden && card.animate) {
+            try {
+              await card.animate([
+                { transform: 'scale(1)', opacity: 1 },
+                { transform: 'scale(1.045,1.055)', opacity: .96 },
+              ], { duration: 205, easing: 'cubic-bezier(.22,.72,.23,1)', fill: 'forwards' }).finished;
+            } catch {}
+          }
           location.replace('/developer');
         } else if (response.status === 401) {
           showMessage(passwordMode ? 'Неверный пароль.' : 'Неверный токен.');
