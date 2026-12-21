@@ -107,25 +107,10 @@ body {
     radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
   background-attachment: fixed;
 }
-body::before, body::after {
-  content: ""; position: fixed; pointer-events: none;
-}
-body::before {
-  inset: -10%; z-index: -2;
-  background: url("atlas.svg") center / 100% 100% no-repeat;
-  animation: field-drift 29s ease-in-out infinite;
-}
 body::after {
-  inset: 0; z-index: -1;
+  content: ""; position: fixed; pointer-events: none; inset: 0; z-index: -1;
   background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / var(--field-size) var(--field-size);
 }
-@keyframes field-drift {
-  0%, 100% { transform: translate(-2.2%, 1.6%) scale(1.02) rotate(-1.5deg); opacity: .84; }
-  26%      { transform: translate(2.4%, -1.6%) scale(1.075) rotate(.6deg); opacity: 1; }
-  54%      { transform: translate(3%, 2.2%) scale(1.045) rotate(1.5deg); opacity: .88; }
-  78%      { transform: translate(-1.9%, -2.1%) scale(1.09) rotate(-.5deg); opacity: .98; }
-}
-.menu-page:has(.menu-art[data-paused="true"])::before { animation-play-state: paused; }
 .menu-page { --field-red: light-dark(#f08f8790, #b4414c98); --field-blue: light-dark(#8eb4e677, #42609980); }
 .menu-shell {
   width: min(100%, 58rem);
@@ -207,16 +192,6 @@ body::after {
     radial-gradient(ellipse at 75% 30%, #a44147bd, transparent 72%),
     linear-gradient(154deg, #302333 0%, #622d3d 56%, #271e33 100%);
 }
-.menu-art::before {
-  content: ""; z-index: -1; position: absolute; inset: -42%;
-  background: radial-gradient(ellipse at center, #ff7b6552 4%, #d54d572f 35%, transparent 64%);
-  animation: art-light 11s ease-in-out infinite alternate;
-  pointer-events: none;
-}
-@keyframes art-light {
-  from { transform: translate(-13%, 7%); opacity: .53; }
-  to { transform: translate(17%, -14%); opacity: 1; }
-}
 .art-caption, .art-index { position: absolute; margin: 0; z-index: 1; }
 .art-caption { top: 24px; left: 26px; }
 .art-caption b { color: #ffafa1; padding-inline: .35rem; }
@@ -275,7 +250,7 @@ body::after {
 .art-board { transition: opacity .25s ease; }
 .art-board.art-resetting { opacity: .16; }
 .menu-art[data-paused="true"] .art-board { opacity: 1; }
-.menu-art[data-paused="true"]::before, .menu-art[data-paused="true"] .art-demo * { animation-play-state: paused; }
+.menu-art[data-paused="true"] .art-demo * { animation-play-state: paused; }
 @keyframes art-place { from { opacity: .3; transform: scale(.2); } 62% { transform: scale(1.25); } }
 @keyframes art-ripple { from { opacity: .85; transform: scale(.72); } to { opacity: 0; transform: scale(1.75); } }
 @keyframes art-fill { from { opacity: 0; } 60% { opacity: 1; fill-opacity: .45; } }
@@ -304,4 +279,19 @@ body::after {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
+
+.menu-theme { margin-top: .9rem; }
+.menu-theme + .menu-resources { margin-top: .9rem; }
+@media (max-width: 720px) {
+  .entry-page { padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  .menu-content { padding: clamp(16px, 5vw, 29px); }
+  .menu-brand h1 { font-size: clamp(2.8rem, 13vw, 4rem); }
+  .menu-intro { margin: .8rem 0 1.05rem; }
+  .menu-choice { min-height: 60px; }
+  .menu-choice small { font-size: .86rem; }
+  .menu-resource, .menu-arena-links a { min-height: 44px; }
+  .menu-arena-links a { display: flex; align-items: center; font-size: .88rem; }
+  .menu-art { min-height: clamp(248px, 82vw, 345px); }
+  .art-board { width: min(86%, 304px); }
 }

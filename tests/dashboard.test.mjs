@@ -71,7 +71,13 @@ test('главное меню и режим игрока открываются 
   const theme = await get(port, '/theme.css');
   assert.equal(theme.status, 200);
   assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');
-  assert.match(theme.body, /url\("atlas\.svg"\)/);
+  const flow = await get(port, '/ink-flow.css');
+  assert.equal(flow.status, 200);
+  assert.match(flow.body, /@keyframes ink-spread/);
+  const preference = await get(port, '/theme-preference.js');
+  assert.equal(preference.status, 200);
+  assert.match(preference.headers['content-type'], /^text\/javascript/);
+  assert.match(menu.body, /select data-dots-theme/);
   const atlas = await get(port, '/atlas.svg');
   assert.equal(atlas.status, 200);
   assert.equal(atlas.headers['content-type'], 'image/svg+xml');
@@ -88,7 +94,9 @@ test('главное меню и режим игрока открываются 
   const web = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
   const player = await get(port, '/play');
   assert.equal(player.status, 200);
-  assert.equal(player.body, web.replace('<body>', '<body data-hosted-player>'));
+  assert.equal(player.body, web.replace('<body>', '<body data-hosted-player>')
+    .replaceAll('../dashboard/theme-preference.js', '/theme-preference.js')
+    .replaceAll('../dashboard/ink-flow.css', '/ink-flow.css'));
   assert.match(player.body, /href="\/">В главное меню/);
   for (const [route, page] of [['/', menu], ['/play', player]]) {
     assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
@@ -117,7 +125,7 @@ test('SERVE_DASHBOARD=0 отключает страницу и статичес�
     else process.env.SERVE_DASHBOARD = previous;
   });
   const port = await start(t);
-  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg', '/menu-replay.js']) {
+  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg', '/menu-replay.js', '/theme-preference.js', '/ink-flow.css']) {
     assert.equal((await get(port, route)).status, 404, route);
   }
   assert.equal((await get(port, '/v1/health')).status, 200);

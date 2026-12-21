@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script src="../dashboard/theme-preference.js"></script>
+  <link rel="stylesheet" href="../dashboard/ink-flow.css">
   <title>Точки</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23191918'/%3E%3Cpath d='M24 8 40 24 24 40 8 24Z' fill='none' stroke='%23ff796c' stroke-width='2'/%3E%3Cg fill='%23ff796c'%3E%3Ccircle cx='24' cy='8' r='4'/%3E%3Ccircle cx='40' cy='24' r='4'/%3E%3Ccircle cx='24' cy='40' r='4'/%3E%3Ccircle cx='8' cy='24' r='4'/%3E%3C/g%3E%3Ccircle cx='24' cy='24' r='7' fill='%2384b6ff'/%3E%3Cpath d='m21 21 6 6m0-6-6 6' stroke='%23191918' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <style>
@@ -156,7 +158,6 @@
     :root {
       --field-dot: light-dark(#72698266, #a5a9c350);
       --field-blue: light-dark(#97b9e35c, #3e619b55);
-      --field-atlas: url("../dashboard/atlas.svg");
       --field-red: light-dark(#ef908960, #9a344c65);
       --surface: light-dark(#fafbffed, #172232f2);
       --radius: 16px;
@@ -166,23 +167,10 @@
         radial-gradient(ellipse at 8% 12%, var(--field-blue), transparent 53%), var(--paper);
       background-attachment: fixed;
     }
-    :root:has([data-hosted-player]) { --field-atlas: url("/atlas.svg"); }
     body { background: none; isolation: isolate; }
-    body::before, body::after { content: ""; position: fixed; pointer-events: none; }
-    body::before {
-      inset: -10%; z-index: -2;
-      background: var(--field-atlas) center / 100% 100% no-repeat;
-      animation: field-drift 29s ease-in-out infinite;
-    }
     body::after {
-      inset: 0; z-index: -1;
+      content: ""; position: fixed; pointer-events: none; inset: 0; z-index: -1;
       background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / 22px 22px;
-    }
-    @keyframes field-drift {
-      0%, 100% { transform: translate(-2.2%, 1.6%) scale(1.02) rotate(-1.5deg); opacity: .84; }
-      26%      { transform: translate(2.4%, -1.6%) scale(1.075) rotate(.6deg); opacity: 1; }
-      54%      { transform: translate(3%, 2.2%) scale(1.045) rotate(1.5deg); opacity: .88; }
-      78%      { transform: translate(-1.9%, -2.1%) scale(1.09) rotate(-.5deg); opacity: .98; }
     }
     .player-header {
       --header-control: 38px;
@@ -298,6 +286,39 @@
       #board { height: clamp(280px, calc(100vw - 20px), 520px); }
       .board-tools-cluster + .board-tools-cluster { border-inline-start: 0; padding-inline-start: 0; }
     }
+    @media (max-width: 560px) {
+      body { padding-inline: max(9px, env(safe-area-inset-left)) max(9px, env(safe-area-inset-right)); padding-block: max(4px, env(safe-area-inset-top)) calc(76px + env(safe-area-inset-bottom)); }
+      html { scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+      .player-header { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .player-header .section-jumps { position: fixed; z-index: 4; bottom: calc(7px + env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); width: auto; justify-self: stretch; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); padding: 3px; }
+      .section-jumps a { font-size: .875rem; }
+      .player-header-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+      .player-header-tools :is(button, a) { white-space: normal; }
+      .player-header-tools .theme-picker { grid-column: span 2; }
+      .player-header-tools #motion { grid-column: 1 / 4; }
+      .player-header-tools .menu-link { grid-column: span 2; }
+      .player-header-tools #keys { grid-column: 4; }
+      body:not([data-hosted-player]) .player-header .theme-picker { grid-column: 1 / -1; }
+      .layout > .stack, .layout > aside > * { animation: none; }
+      .board-card .heading { padding: 8px 10px; align-items: flex-start; }
+      .side-score { min-height: 53px; }
+      .side-score small, #turnInfo, #hintLegend, #clock { font-size: .8rem; }
+      #status { font-size: .88rem; }
+      #board { height: min(calc(100vw - 20px), max(180px, 57svh)); }
+      :is(.toolbar button, .controls button, #settings select, #settings input, #settings button, #journal button, #charts summary, dialog button) { min-height: 44px; }
+      #settings :is(select, input), .controls select { font-size: 16px; }
+      .board-card .toolbar { display: grid; padding: 8px; gap: 6px; }
+      .board-tools-cluster { display: grid; grid-template-columns: 44px minmax(36px, 1fr) 44px minmax(101px, 1fr); }
+      .board-tools-cluster + .board-tools-cluster { grid-template-columns: 1fr 1fr; }
+      #zoom { width: 100%; min-width: 0; height: 34px; margin: 0; }
+      #fit { padding-inline: .25rem; line-height: 1.15; }
+      #play-replay .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #play-replay .controls label { justify-content: space-between; }
+      #play-replay .controls #resume { grid-column: 1 / -1; }
+      #history { height: 28px; margin-block: 4px; }
+      .notice { font-size: .9rem; line-height: 1.4; }
+    }
+    @media (any-pointer: coarse) { #board:not([data-drag-board]) { touch-action: pan-y; } }
     @media (forced-colors: active) {
       :root { background: Canvas; }
       body::before, body::after { display: none; }
@@ -306,6 +327,7 @@
   </style>
 </head>
 <body>
+  <div class="ink-backdrop" aria-hidden="true"></div>
   <header class="player-header">
     <div class="brand"><img id="mark" alt=""><h1>Точки</h1></div>
     <nav class="section-jumps" aria-label="Разделы игры">
@@ -316,7 +338,7 @@
     </nav>
     <nav class="player-header-tools" aria-label="Главное меню и настройки отображения">
       <a class="menu-link" href="/">В главное меню</a>
-      <button id="theme" type="button">Тема: авто</button>
+      <label class="theme-picker" title="Цветовая тема"><span>Тема</span><select data-dots-theme aria-label="Цветовая тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
       <button id="motion" type="button" aria-pressed="true">Анимация</button>
       <button id="keys" type="button" aria-label="Горячие клавиши">?</button>
     </nav>
@@ -352,6 +374,7 @@
             <button id="territory" type="button" aria-pressed="true">Территории</button>
             <button id="threats" type="button" aria-pressed="false">Показать угрозы</button>
           </div>
+          <p id="touchTip" class="notice" role="status" hidden></p>
           <small id="hintLegend" hidden></small>
         </div>
       </section>
@@ -617,7 +640,7 @@
   let state, pending, review, playback, hover, animation, threatJob, duelTimer;
   let cell = 20;
   let pan = [0, 0], fitted = true, frameRequest = 0;
-  let territoryOn = true, threatsOn = false, motionOn = true, theme = 0;
+  let territoryOn = true, threatsOn = false, motionOn = true;
   let masks, threats, resultDismissed = false;
 
   function newId() {
@@ -1059,6 +1082,14 @@
     $('zoom').max = Math.max(100, Math.ceil(cell));
     $('zoom').value = cell;
     $('zoom').setAttribute('aria-valuetext', `${cell.toFixed(1)} пикселя на клетку`);
+    const draggable = !fitted && (state.n + 1) * cell > Math.min(canvas.clientWidth, canvas.clientHeight) + 1;
+    if (draggable) canvas.dataset.dragBoard = '';
+    else delete canvas.dataset.dragBoard;
+    if (matchMedia('(any-pointer: coarse)').matches) {
+      const tip = $('touchTip');
+      tip.hidden = cell >= 17 && !draggable;
+      tip.textContent = cell < 17 ? 'Коснитесь поля, чтобы приблизить участок.' : 'Проведите пальцем, чтобы сдвинуть поле. Коснитесь пересечения, чтобы поставить точку.';
+    }
     queueDraw();
   }
 
@@ -1106,7 +1137,7 @@
   function surface(element) {
     const { clientWidth: width, clientHeight: height } = element;
     if (!width || !height) return null;
-    const scale = window.devicePixelRatio || 1;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
     const px = Math.round(width * scale), py = Math.round(height * scale);
     if (element.width !== px) element.width = px;
     if (element.height !== py) element.height = py;
@@ -1560,13 +1591,7 @@
   }
 
   function cycleTheme() {
-    theme = (theme + 1) % 3;
-    const css = ['', 'light', 'dark'][theme];
-    document.documentElement.dataset.theme = css;
-    $('theme').textContent = `Тема: ${['авто', 'светлая', 'тёмная'][theme]}`;
-    palette = null;
-    queueDraw();
-    queueCharts();
+    globalThis.DotsTheme?.cycle();
   }
 
   function shift(dx, dy) {
@@ -1584,6 +1609,7 @@
     const pointers = new Map();
     let gesture = false;
     let suppressClick = false;
+    let touch = false;
     const location = (event) => {
       const bounds = canvas.getBoundingClientRect();
       return [event.clientX - bounds.left, event.clientY - bounds.top];
@@ -1597,6 +1623,7 @@
       if (!pointers.size) {
         gesture = event.button === 1;
         suppressClick = false;
+        touch = event.pointerType === 'touch';
       } else gesture = true;
       pointers.set(event.pointerId, { start: pt, point: pt });
       canvas.setPointerCapture(event.pointerId);
@@ -1637,8 +1664,14 @@
     canvas.addEventListener('pointercancel', done);
     canvas.addEventListener('lostpointercapture', done);
     canvas.addEventListener('click', (event) => {
-      if (!suppressClick) playAt(pointAt(event));
-      suppressClick = false;
+      if (!suppressClick) {
+        const point = pointAt(event);
+        if (touch && point && cell < 17) {
+          const pos = origin();
+          zoomTo(27, pos.map((value, i) => value + point[i] * cell), [canvas.clientWidth / 2, canvas.clientHeight / 2]);
+        } else playAt(point);
+      }
+      suppressClick = touch = false;
     });
     canvas.addEventListener('pointerleave', () => { hover = null; queueDraw(); });
     canvas.addEventListener('wheel', (event) => {
@@ -1753,7 +1786,6 @@
       render();
     });
     click('showBoard', () => { resultDismissed = true; render(); });
-    click('theme', cycleTheme);
     click('keys', () => $('keyHelp').showModal());
     click('motion', () => {
       motionOn = !motionOn;
@@ -1888,7 +1920,7 @@
       queueCharts();
     }).observe(canvas);
     window.addEventListener('resize', () => { queueDraw(); queueCharts(); });
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    window.addEventListener('dots-theme-change', () => {
       palette = null;
       queueDraw();
       queueCharts();

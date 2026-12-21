@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script src="/theme-preference.js"></script>
+  <link rel="stylesheet" href="/ink-flow.css">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Точки · Вход</title>
   <link rel="stylesheet" href="/theme.css">
@@ -20,6 +22,7 @@
   </style>
 </head>
 <body>
+  <div class="ink-backdrop" aria-hidden="true"></div>
   <main class="entry-card" aria-labelledby="title">
     <header class="entry-brand"><img src="/favicon.svg" width="34" height="34" alt=""><h1 id="title">Вход в панель</h1></header>
     <nav aria-label="Способ входа">
@@ -31,6 +34,7 @@
       <input class="entry-control" id="credential" type="password" autocomplete="current-password" required>
       <button class="entry-control primary" id="submit" type="submit">Войти</button>
     </form>
+    <label class="theme-picker menu-theme"><span>Тема</span><select data-dots-theme aria-label="Цветовая тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
     <p id="message" role="status" hidden></p>
     <p><a href="/">В главное меню</a></p>
     <noscript><p>Для входа включите JavaScript.</p></noscript>

@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script src="/theme-preference.js"></script>
+  <link rel="stylesheet" href="/ink-flow.css">
   <title>Dots Bot · панель</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/theme.css">
@@ -187,9 +189,26 @@
       .brand img { width: 2.55rem; height: 2.55rem; }
       .board-shell:has(canvas[hidden]) { min-height: 16rem; }
     }
+    @media (max-width: 40rem) {
+      .masthead .wrap { display: grid; gap: .75rem; }
+      .tools { justify-content: flex-start; }
+      .tools .meta { flex-basis: 100%; }
+      .section-jumps { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
+      .section-jumps a { display: grid; place-items: center; min-height: 44px; padding: .35rem; text-align: center; }
+      .box-body, .box-head { padding-inline: .75rem; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+      .address-tools, .address-actions { align-items: stretch; }
+      .address-actions > * { min-width: 0; overflow-wrap: anywhere; }
+      .github-link { margin: 0; }
+      .arena-menu ul { position: static; width: 100%; }
+      :is(button, select, .github-link, .menu-link, .arena-menu summary) { min-height: 44px; }
+      input:not([type="checkbox"], [type="range"]), select { font-size: 16px; }
+      .table-shell { scrollbar-gutter: auto; }
+    }
   </style>
 </head>
 <body>
+  <div class="ink-backdrop" aria-hidden="true"></div>
   <header class="masthead">
     <div class="wrap">
       <div class="brand">
@@ -198,7 +217,7 @@
       </div>
       <div class="tools">
         <div class="meta"><span id="health" data-state="pending">Проверяем связь</span><span id="version"></span><span id="uptime"></span></div>
-        <button id="theme" type="button" aria-label="Переключить тему">Тема</button>
+        <label class="theme-picker" title="Цветовая тема"><span>Тема</span><select data-dots-theme aria-label="Цветовая тема"><option value="auto">Авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
         <a class="menu-link" href="/">В главное меню</a>
         <button id="refresh" type="button" class="primary" hidden>Обновить</button>
         <button id="toggle-bot" type="button" hidden disabled>Выключить бота</button>
@@ -431,8 +450,6 @@
   <script>
     'use strict';
     const byId = (id) => document.getElementById(id);
-    const root = document.documentElement;
-    const systemTheme = matchMedia('(prefers-color-scheme: dark)');
     const modeNames = { check: 'Проверка', practice: 'Тренировка', round: 'Раунд', unknown: 'Режим неизвестен' };
     const colors = { red: 'Красный', blue: 'Синий' };
     const numbers = new Intl.NumberFormat('ru', { maximumFractionDigits: 0 });
@@ -488,8 +505,6 @@
     }
 
     function updateTheme() {
-      const dark = root.dataset.theme ? root.dataset.theme === 'dark' : systemTheme.matches;
-      byId('theme').textContent = dark ? 'Светлая тема' : 'Тёмная тема';
       requestAnimationFrame(drawCanvases);
     }
 
@@ -1177,12 +1192,7 @@
       timer = setInterval(refresh, 2000);
     }
 
-    byId('theme').addEventListener('click', () => {
-      const current = root.dataset.theme ?? (systemTheme.matches ? 'dark' : 'light');
-      root.dataset.theme = current === 'dark' ? 'light' : 'dark';
-      updateTheme();
-    });
-    systemTheme.addEventListener('change', updateTheme);
+    window.addEventListener('dots-theme-change', updateTheme);
     byId('logout').addEventListener('click', async () => {
       try {
         await fetchJson('/api/dashboard-session/logout', {

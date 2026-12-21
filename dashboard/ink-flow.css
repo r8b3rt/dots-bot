@@ -1,0 +1,82 @@
+/* Soft ink pools: separate compositor layers stretch and cross, while the
+   stationary dot and playing grids above them never have to redraw. */
+.ink-backdrop {
+  position: fixed; inset: 0; z-index: -2; overflow: hidden;
+  pointer-events: none; isolation: isolate;
+  --ink-hot: light-dark(#c93d5594, #c73d587d);
+  --ink-warm: light-dark(#ef765a77, #b9344d65);
+  --ink-cool: light-dark(#6789c45e, #5153a259);
+}
+.menu-art, #viewport, .board-shell:has(canvas:not([hidden])) {
+  position: relative; isolation: isolate; overflow: hidden;
+}
+.menu-art {
+  --ink-hot: #ff6a6280;
+  --ink-warm: #b91a456e;
+  --ink-cool: #7354a057;
+}
+:where(#viewport, .board-shell) {
+  --ink-hot: light-dark(#da5d682a, #a845551f);
+  --ink-warm: light-dark(#ee79552b, #b737541c);
+  --ink-cool: light-dark(#577db820, #5769b421);
+}
+:is(.ink-backdrop,.menu-art,#viewport,.board-shell:has(canvas:not([hidden])))::before,
+:is(.ink-backdrop,.menu-art,#viewport,.board-shell:has(canvas:not([hidden])))::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; inset: -34%;
+}
+:is(.ink-backdrop,.menu-art,#viewport,.board-shell:has(canvas:not([hidden])))::before {
+  background:
+    radial-gradient(ellipse 32% 30% at 68% 32%, var(--ink-hot), transparent 100%),
+    radial-gradient(ellipse 26% 30% at 26% 64%, var(--ink-warm), transparent 100%);
+  transform-origin: 64% 38%;
+  animation: ink-spread 28s cubic-bezier(.45,.05,.55,.95) infinite;
+}
+:is(.ink-backdrop,.menu-art,#viewport,.board-shell:has(canvas:not([hidden])))::after {
+  background:
+    radial-gradient(ellipse 33% 27% at 58% 64%, var(--ink-warm), transparent 100%),
+    radial-gradient(ellipse 27% 28% at 29% 30%, var(--ink-cool), transparent 100%);
+  transform-origin: 31% 57%;
+  animation: ink-flow 37s cubic-bezier(.43,.11,.58,.9) -13s infinite;
+}
+@keyframes ink-spread {
+  0%, 100% { transform: translate(-7%, 2%) rotate(-12deg) scale(1.02, .87); opacity: .8; }
+  31% { transform: translate(3%, -4%) rotate(9deg) scale(1.23, .95); opacity: 1; }
+  63% { transform: translate(8%, 7%) rotate(-6deg) scale(.93, 1.17); opacity: .83; }
+  82% { transform: translate(1%, 5%) rotate(-15deg) scale(1.08, .95); opacity: .94; }
+}
+@keyframes ink-flow {
+  0%, 100% { transform: translate(7%, 4%) rotate(10deg) scale(.91, 1.04); opacity: .75; }
+  28% { transform: translate(-1%, 9%) rotate(22deg) scale(1.14, .82); opacity: 1; }
+  58% { transform: translate(-8%, -3%) rotate(-12deg) scale(.9, 1.2); opacity: .87; }
+  81% { transform: translate(1%, -7%) rotate(-4deg) scale(1.07, .96); opacity: .98; }
+}
+.menu-art[data-paused="true"]::before, .menu-art[data-paused="true"]::after,
+.menu-page:has(.menu-art[data-paused="true"]) .ink-backdrop::before,
+.menu-page:has(.menu-art[data-paused="true"]) .ink-backdrop::after { animation-play-state: paused; }
+.theme-picker {
+  display: inline-flex; min-width: 0; gap: .45rem; align-items: center;
+  font-size: .88rem; font-weight: 600;
+}
+.theme-picker span { color: var(--muted); }
+.theme-picker select {
+  min-width: 0; width: auto; min-height: 36px; border: 1px solid var(--line); border-radius: 8px;
+  padding: .35rem .45rem; background: var(--panel); color: var(--ink); font: inherit; cursor: pointer;
+}
+.theme-picker select:hover { border-color: var(--accent, var(--focus)); }
+.theme-picker.menu-theme {
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  width: 100%; gap: .8rem; align-items: center;
+}
+.theme-picker.menu-theme select { width: 100%; }
+@media (max-width: 560px) {
+  .theme-picker select { min-height: 44px; font-size: 16px; }
+  .player-header .theme-picker select { flex: 1; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ink-backdrop,.menu-art,#viewport,.board-shell)::before,
+  :is(.ink-backdrop,.menu-art,#viewport,.board-shell)::after { animation: none; }
+}
+@media (forced-colors: active) {
+  :is(.ink-backdrop,.menu-art,#viewport,.board-shell)::before,
+  :is(.ink-backdrop,.menu-art,#viewport,.board-shell)::after { display: none; }
+}

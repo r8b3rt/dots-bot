@@ -43,7 +43,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
   const isLogin = isDeveloper && !signedIn;
   const type = isPage ? 'text/html; charset=utf-8' : TYPES.get(path.extname(relative));
   if (!type) return false;
-  if (!isPage && !signedIn && !['favicon.svg', 'theme.css', 'atlas.svg', 'menu-replay.js'].includes(relative)) return false;
+  if (!isPage && !signedIn && !['favicon.svg', 'theme.css', 'theme-preference.js', 'ink-flow.css', 'atlas.svg', 'menu-replay.js'].includes(relative)) return false;
   const root = isPlayer ? WEB_ROOT : ROOT;
   const rootPrefix = root + path.sep;
   const filename = isLogin ? 'login.html' : isDeveloper || isPlayer ? 'index.html' : relative || 'menu.html';
@@ -63,7 +63,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
       const bodyTag = isLogin
         ? `<body data-password-access="${passwordAccess}" data-token-access="${tokenAccess}" class="entry-page">`
         : '<body data-hosted-player>';
-      const page = Buffer.from(html.replace('<body>', bodyTag));
+      const page = Buffer.from(html.replace('<body>', bodyTag).replace(/(src|href)="\.\.\/dashboard\//g, '$1="/'));
       size = page.length;
       if (req.method === 'GET') body = page;
     } else if (req.method === 'GET') {
