@@ -1,7 +1,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createExhibition } from '../dashboard/menu-replay.js';
+import { createExhibition, exhibitionThreads } from '../dashboard/menu-replay.js';
 
 test('mini-exhibition openings vary and produce early legal capture turns in most games', () => {
   const openings = new Set();
@@ -29,3 +29,20 @@ test('mini-exhibition openings vary and produce early legal capture turns in mos
   assert.ok(tacticalGames >= 20);
 });
 
+test('exhibition threads stay sparse and avoid crossing diagonals', () => {
+  const cross = Uint8Array.of(1, 2, 2, 1);
+  const edges = exhibitionThreads(cross, 2);
+  assert.equal(edges.length, 1);
+  assert.ok(edges.every(([a,b,c]) => cross[a] === c && cross[b] === c));
+  const solid = new Uint8Array(49).fill(1);
+  solid[24] = 3;
+  const threads = exhibitionThreads(solid, 7);
+  const degree = new Uint8Array(49);
+  for (const [a,b,c] of threads) {
+    assert.equal(solid[a], c);
+    assert.equal(solid[b], c);
+    assert.ok(++degree[a] <= 2);
+    assert.ok(++degree[b] <= 2);
+  }
+  assert.ok(threads.length > 10 && threads.length < 48);
+});

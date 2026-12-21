@@ -219,13 +219,11 @@ body::after {
 .art-toggle:hover { background: #291a2b; border-color: #ffc9b8; }
 .art-index { color: #ffdfd3; }
 .art-board .art-demo :is(g, path, circle) { stroke-linecap: round; stroke-linejoin: round; }
-.art-demo-links path { fill: none; stroke: currentColor; stroke-width: 2; opacity: .63; }
-.art-demo-fill { fill: currentColor; fill-opacity: .22; stroke: none; }
-.art-demo-outline { fill: none; stroke: currentColor; stroke-width: 2.45; }
-.art-demo-point .art-stone { fill: currentColor; stroke: #342236; stroke-width: 1.65; }
-.art-dead-cross { opacity: 0; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.art-demo-point.is-dead .art-stone { fill: #2a1e2d; stroke: currentColor; opacity: .67; }
-.art-demo-point.is-dead .art-dead-cross { opacity: 1; animation: art-captured .43s var(--motion-ease) both; }
+.art-board .art-demo-links path { fill: none; stroke: currentColor; stroke-width: 1.25; opacity: .30; }
+.art-demo-fill { fill: currentColor; fill-opacity: .18; stroke: none; }
+.art-demo-outline { fill: none; stroke: currentColor; stroke-width: calc(2.15 * var(--art-stroke, 1)); }
+.art-demo-point .art-stone { fill: currentColor; stroke: #222638; stroke-width: 1.6; transform-box: fill-box; transform-origin: center; }
+.art-demo-point.is-dead .art-stone { fill: transparent; stroke: currentColor; stroke-width: 1.15; opacity: .64; animation: art-captured .38s var(--motion-ease) both; }
 .art-stone.is-new { animation: art-place .46s var(--motion-ease) both; }
 .art-demo-halo {
   fill: none; stroke: currentColor; stroke-width: 1.7; transform-box: fill-box; transform-origin: center;
@@ -235,18 +233,19 @@ body::after {
 .art-demo .is-capture .art-demo-outline {
   stroke-dasharray: 1; animation: art-trace .56s var(--motion-ease) both;
 }
-.art-board { transition: opacity .25s ease; }
-.art-board.art-resetting { opacity: .16; }
+.art-demo { transition: opacity .36s ease; }
+.art-board.art-resetting .art-demo { opacity: 0; }
+.menu-art[data-paused="true"] .art-board.art-resetting .art-demo { opacity: 1; }
 .menu-art[data-paused="true"] .art-board { opacity: 1; }
 .menu-art[data-paused="true"] .art-demo * { animation-play-state: paused; }
 @keyframes art-place { from { opacity: .3; transform: scale(.2); } 62% { transform: scale(1.25); } }
 @keyframes art-ripple { from { opacity: .85; transform: scale(.72); } to { opacity: 0; transform: scale(1.75); } }
 @keyframes art-fill { from { opacity: 0; } 60% { opacity: 1; } }
 @keyframes art-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes art-captured { from { opacity: 0; } }
+@keyframes art-captured { from { opacity: .95; transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) {
   .art-demo-halo { display: none; }
-  .art-board.art-resetting { opacity: 1; }
+  .art-board.art-resetting .art-demo { opacity: 1; }
 }
 
 @media (forced-colors: active) {

@@ -165,7 +165,7 @@ function replyLoss(board,n,color,enemy,before,lookup) {
   return worst;
 }
 
-function choose(board,n,color,profile,enemy,random,lookup,ply) {
+function choose(board,n,color,profile,enemy,random,lookup,ply,front) {
   const foe=3-color,before=count(board),options=[];
   // The trailing style seeks nearby chances rather than quietly filling the rim.
   const deficit=Math.min(3,Math.max(0,before[foe]-before[color]));
@@ -174,7 +174,9 @@ function choose(board,n,color,profile,enemy,random,lookup,ply) {
     const position=simulate(board,n,i,color),after=count(position);
     const tactical=(after[color]-before[color])*36-(after[foe]-before[foe])*44;
     const x=i%n,y=Math.floor(i/n), distance=Math.abs(x-(n-1)/2)+Math.abs(y-(n-1)/2);
-    const value=tactical+localValue(board,n,i,color,attack,random)-distance*profile.centre*(ply<10?1:.3);
+    const offset=Math.abs(x-front.x)+Math.abs(y-front.y);
+    const value=tactical+localValue(board,n,i,color,attack,random)-distance*profile.centre*.24
+      -offset*(ply<6?1.6:ply<18?.88:.50);
     options.push({index:i,position,after,value});
   }
   options.sort((a,b)=>b.value-a.value);
@@ -204,7 +206,18 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
     return {...p,hunt:p.hunt*(.82+random()*.36),defend:p.defend*(.8+random()*.4),caution:p.caution*(.89+random()*.22)};
   });
   const lookup=Array.from({length:n*n},(_,i)=>neighbors(i,n).filter(j=>j>=0));
+  const side=random()<.5?-1:1, vertical=random()<.5;
+  const layout=Math.floor(random()*3), centre=(n-1)/2;
   let board = new Uint8Array(n * n), ply = 0, opening;
+  function frontAt(ply,color) {
+    const first={x:opening.index%n,y:Math.floor(opening.index/n)};
+    const shift=layout===0?(ply<12?1.5:-1.5):layout===1?(ply<16?-.5:2):0;
+    const depth=layout===2?(ply<16?0:1.75):shift;
+    const origin=axis=>Math.max(1,Math.min(n-2,first[axis]*.55+centre*.45));
+    const scale=colour=>colour===1?-.7:.7;
+    return { x:origin("x")+side*(vertical?depth:scale(color)),
+      y:origin("y")+side*(vertical?scale(color):depth) };
+  }
   return {
     n,
     get opening() { return opening; },
@@ -213,7 +226,7 @@ export function createExhibition({ random = Math.random, size, lastOpening } = {
       const color = 1 + (ply % 2);
       const firstMove=ply===0?openingFor(n,lastOpening,random):-1;
       const { index, position } = firstMove<0
-        ? choose(board,n,color,profiles[color-1],profiles[2-color],random,lookup,ply)
+        ? choose(board,n,color,profiles[color-1],profiles[2-color],random,lookup,ply,frontAt(ply,color))
         : {index:firstMove,position:simulate(board,n,firstMove,color)};
       if (ply === 0) opening = { n, index };
       const captured = [0, 0, 0];
@@ -814,7 +827,7 @@ function connectWorker(receive, failed) {
   return { postMessage: message => sharedWorker.postMessage({ ...message, channel }) };
 }
 
-const slow = { initial: 540, move: 490, capture: 1130, resume: 560, finish: 2300, fade: 280 };
+const slow = { initial: 420, move: 440, capture: 1280, resume: 360, finish: 2400, fade: 400 };
 const art = typeof document === 'undefined' ? null : document.querySelector('.menu-art');
 if (art) startReplay(art);
 const background = typeof document === 'undefined' ? null : document.querySelector('.ambient-games');
@@ -845,6 +858,41 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   });
 }
 
+// Suggest the main direction of each formation, rather than drawing a mesh
+// of every possible edge. Capture contours are rendered in their own layer.
+export function exhibitionThreads(position, n) {
+  const edges=[], parent=Int16Array.from(position, (_,i)=>i), degree=new Uint8Array(position.length);
+  const root=i=>{ while(i!==parent[i]) i=parent[i]; return i; };
+  const orth=(x,y,c)=>x>=0&&x<n&&y>=0&&y<n&&position[y*n+x]===c;
+  const candidates=[];
+  for(let i=0;i<position.length;i++){
+    const color=position[i];
+    if(color!==1&&color!==2)continue;
+    const x=i%n,y=Math.floor(i/n);
+    for(const [dx,dy] of [[1,0],[0,1],[-1,1],[1,1]]){
+      const xx=x+dx,yy=y+dy;
+      if(!orth(xx,yy,color))continue;
+      if(dx&&dy&&(orth(xx,y,color)||orth(x,yy,color)))continue;
+      const j=yy*n+xx;
+      candidates.push({i,j,color,diagonal:Boolean(dx&&dy)});
+    }
+  }
+  candidates.sort((a,b)=>a.diagonal-b.diagonal);
+  const diagonals=new Set();
+  for(const {i,j,color,diagonal} of candidates){
+    const a=root(i), b=root(j);
+    if(a===b||degree[i]>=2||degree[j]>=2)continue;
+    if(diagonal){
+      const x=Math.min(i%n,j%n),cell=Math.floor(i/n)*n+x;
+      if(diagonals.has(cell))continue;
+      diagonals.add(cell);
+    }
+    parent[b]=a; degree[i]++; degree[j]++;
+    edges.push([i,j,color]);
+  }
+  return edges;
+}
+
 function startReplay(art, timing = slow) {
   const button = art.querySelector('.art-toggle');
   const buttonText = button?.querySelector('.art-toggle-text');
@@ -863,7 +911,7 @@ function startReplay(art, timing = slow) {
   const piecesByIndex = new Map(), areaByColor = new Map();
   const xy = n => 40 + n * 40;
   const format = n => String(n).padStart(2, '0');
-  let game, gameNo = 0, lastOpening, worker, waiting = false;
+  let game, gameNo = 0, lastOpening, worker, waiting = false, finishAt;
   let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
   let delay = timing.initial, due = 0, action = advance;
@@ -902,8 +950,10 @@ function startReplay(art, timing = slow) {
     } else game = createExhibition({ size, lastOpening });
     gameNo++;
     art.dataset.round = String(gameNo);
+    finishAt = 25 + game.n + Math.floor(Math.random()*7);
     art.dataset.ply = '0';
     const width = xy(game.n);
+    board.style.setProperty('--art-stroke', String(game.n / 8));
     board.setAttribute('viewBox', '0 0 ' + width + ' ' + width);
     grid.forEach((rect, i) => {
       const span = (game.n - 1) * 40 + (i === 0 ? 1 : 0);
@@ -924,14 +974,9 @@ function startReplay(art, timing = slow) {
   function drawLinks(position) {
     const paths = ['', '', ''];
     const n = game.n;
-    for (const [i,piece] of piecesByIndex) {
-      const color = position[i];
-      if (color > 2) continue;
-      for (const [dx,dy] of [[1,0],[-1,1],[0,1],[1,1]]) {
-        const x = piece.x + dx, y = piece.y + dy;
-        if (x < 0 || x >= n || y >= n || position[y*n+x] !== color) continue;
-        paths[color] += 'M' + xy(piece.x) + ' ' + xy(piece.y) + 'L' + xy(x) + ' ' + xy(y);
-      }
+    for (const [i,j,color] of exhibitionThreads(position,n)) {
+      const a=piecesByIndex.get(i), b=piecesByIndex.get(j);
+      paths[color] += 'M' + xy(a.x) + ' ' + xy(a.y) + 'L' + xy(b.x) + ' ' + xy(b.y);
     }
     for (const color of [1,2]) {
       let path = links.children[color - 1];
@@ -998,14 +1043,11 @@ function startReplay(art, timing = slow) {
   function drawMove(frame) {
     const x = frame.index % game.n, y = Math.floor(frame.index / game.n);
     const group = svg('g', { class: 'art-' + frame.color + ' art-demo-point', transform: 'translate(' + xy(x) + ' ' + xy(y) + ')' });
-    group.append(
-      svg('circle', { r: 7.2, class: 'art-stone is-new' }),
-      svg('path', { d: 'M-3.1-3.1l6.2 6.2m0-6.2-6.2 6.2', class: 'art-dead-cross' }),
-    );
+    group.append(svg('circle', { r: 6.3, class: 'art-stone is-new' }));
     piecesByIndex.set(frame.index, { x, y, group });
     pieces.append(group);
     for (const [i, piece] of piecesByIndex) piece.group.classList.toggle('is-dead', frame.board[i] > 2);
-    pulse.replaceChildren(svg('circle', { cx: xy(x), cy: xy(y), r: 12, class: 'art-demo-halo art-' + frame.color }));
+    pulse.replaceChildren(svg('circle', { cx: xy(x), cy: xy(y), r: 9, class: 'art-demo-halo art-' + frame.color }));
     drawTerritory(frame);
     drawLinks(frame.board);
     art.dataset.ply = String(frame.ply);
@@ -1038,12 +1080,13 @@ function startReplay(art, timing = slow) {
     const captured = frame.captured[1] + frame.captured[2];
     showState(captured ? 'Захват +' + captured
       : frame.revived ? 'Ожили +' + frame.revived : 'Ход ' + format(frame.ply), frame.score);
-    if (!frame.ended) {
-      schedule(captured || frame.revived ? timing.capture : timing.move, advance);
+    // The card is a highlight, not the full game: leave after a decisive visual beat.
+    const endOfHighlight = frame.ply >= finishAt && (captured || frame.ply >= finishAt + 5);
+    if (!frame.ended && !endOfHighlight) {
+      schedule(captured || frame.revived ? timing.capture : timing.move + (frame.ply < 10 ? -75 : 0), advance);
     } else {
-      schedule(timing.resume, () => {
-        showState(frame.score[1] === frame.score[2] ? 'Ничья'
-          : frame.score[1] > frame.score[2] ? 'Победили красные' : 'Победили синие', frame.score);
+      schedule(timing.capture, () => {
+        showState('Новая партия скоро', frame.score);
         schedule(timing.finish, () => {
           board.classList.add('art-resetting');
           schedule(timing.fade, () => {
