@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-dots-controls>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -165,7 +165,7 @@
     button, select, input, .github-link, .menu-link, .arena-menu summary {
       transition: background-color .18s, color .18s, border-color .18s, box-shadow .18s, transform .2s var(--motion-ease);
     }
-    button:hover:enabled, .github-link:hover, .menu-link:hover { box-shadow: 0 4px 12px #0001; }
+
     button:active:enabled { transform: translateY(1px); }
     .game-link:hover { transform: translateX(2px); background: var(--paper); }
     .arena-menu[open] ul { animation: page-enter .2s var(--motion-ease) both; box-shadow: var(--shadow); }
@@ -176,14 +176,12 @@
     .site-history-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; }
     .site-history-tools label, .site-history-select { display: inline-flex; gap: .45rem; align-items: center; }
     .site-history-tools input, .site-history-select input { margin: 0; min-height: 0; accent-color: var(--accent); }
-    #site-history-delete { color: var(--red); }
     .site-history-list { min-block-size: min(16rem, 42vh); max-block-size: 47vh; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; border: 1px solid var(--line); border-radius: .55rem; padding: 0 .65rem; margin-block: .6rem; list-style: none; }
     .site-history-row { padding-block: .55rem; border-bottom: 1px solid var(--line); }
     .site-history-row:last-child { border-bottom: 0; }
     .site-history-row-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
     .site-history-row .caption { margin-top: .13rem; }
     #site-history-status { min-block-size: 1.4em; }
-    #logout { color: var(--red); }
     .masthead .tools { min-width: 0; justify-content: flex-end; gap: .55rem .85rem; }
     .developer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
     .developer-actions > :is(button,a) { white-space: nowrap; }

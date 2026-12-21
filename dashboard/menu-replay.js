@@ -831,6 +831,7 @@ function mountBackdrop(host) {
   document.addEventListener('dots-exhibition-pause',event=>{stopped=event.detail;sync();});
   document.addEventListener('visibilitychange',sync);
   window.addEventListener('dots-navigation-change',sync);
+  window.addEventListener('dots-menu-view-change',sync);
   window.addEventListener('dots-motion-change',sync);
   reduce.addEventListener('change',sync); contrast.addEventListener('change',sync);
   window.addEventListener('pageswap',save);
@@ -946,7 +947,7 @@ function startReplay(art, timing = slow) {
   let asyncAvailable = typeof Worker === 'function';
   let timer, visible = true, paused = reduce.matches;
   let delay = timing.initial, due = 0, action = advance;
-  const off = () => paused || !visible || document.hidden || document.documentElement.hasAttribute('data-dots-navigating') || document.documentElement.dataset.motion==='off';
+  const off = () => paused || !visible || document.body.dataset.menuView==='background' || document.hidden || document.documentElement.hasAttribute('data-dots-navigating') || document.documentElement.dataset.motion==='off';
 
   function svg(tag, fields) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -1170,3 +1171,78 @@ function startReplay(art, timing = slow) {
   if (!paused) reset();
   sync();
 }
+
+/* Home-only presentation modes. Keep both live boards mounted and keep
+ * double-clicks on links and controls available to their usual handlers. */
+function mountMenuViews(page) {
+  const shell=page.querySelector(".menu-shell"), tools=page.querySelector(".menu-view-tools");
+  if(!shell||!tools)return;
+  const root=document.documentElement, buttons=[...tools.querySelectorAll("button[data-menu-view]")];
+  const reduce=matchMedia("(prefers-reduced-motion: reduce)");
+  const clickable="a, button, input, select, summary, label, textarea, [role=button], [contenteditable], .menu-view-tools";
+  let motion, scroll=0, down, first, touchAt=0;
+  const current=()=>page.dataset.menuView;
+  const canAnimate=()=>root.dataset.motion!=="off"&&!reduce.matches;
+  function show(view) {
+    const prev=current();
+    if(prev===view)return;
+    const animate=canAnimate()&&prev!=="background"&&view!=="background"&&typeof shell.animate==="function";
+    const from=animate?shell.getBoundingClientRect():null;
+    motion?.cancel();
+    if(view==="background"){
+      scroll=window.scrollY;
+      if(shell.contains(document.activeElement))buttons[0].focus({preventScroll:true});
+    }
+    shell.inert=view==="background";
+    page.dataset.menuView=view;
+    for(const button of buttons)button.setAttribute("aria-pressed",String(button.dataset.menuView===view));
+    if(prev==="background") window.scrollTo({top:scroll,behavior:"instant"});
+    if(from){
+      const to=shell.getBoundingClientRect();
+      const transform="translate("+(from.left-to.left)+"px,"+(from.top-to.top)+"px) scale("+(from.width/to.width)+","+(from.height/to.height)+")";
+      motion=shell.animate([{transform,transformOrigin:"top left"},{transform:"none",transformOrigin:"top left"}],
+        {duration:420,easing:"cubic-bezier(.22,1,.36,1)"});
+    }
+    window.dispatchEvent(new Event("dots-menu-view-change"));
+  }
+  function zone(target){
+    if(!(target instanceof Element)||target.closest(clickable))return null;
+    return shell.contains(target)?"expanded":"background";
+  }
+  function toggle(view){ show(current()===view?"normal":view); }
+  for(const button of buttons)button.addEventListener("click",()=>toggle(button.dataset.menuView));
+  page.addEventListener("dblclick",event=>{
+    if(event.button!==0||(touchAt&&performance.now()-touchAt<550))return;
+    const view=zone(event.target);
+    if(!view)return;
+    event.preventDefault();
+    const selection=window.getSelection();
+    if(selection?.anchorNode&&shell.contains(selection.anchorNode))selection.removeAllRanges();
+    toggle(view);
+  });
+  page.addEventListener("pointerdown",event=>{
+    if(event.pointerType!=="touch")return;
+    if(!event.isPrimary){down=first=undefined;return;}
+    const view=zone(event.target);
+    if(!view){down=first=undefined;return;}
+    down={id:event.pointerId,x:event.clientX,y:event.clientY,view,at:performance.now()};
+  },{passive:true});
+  page.addEventListener("pointercancel",()=>{down=first=undefined;});
+  page.addEventListener("pointerup",event=>{
+    if(!down||event.pointerId!==down.id||event.pointerType!=="touch")return;
+    const p=down, now=performance.now();
+    down=undefined;
+    if(now-p.at>270||Math.hypot(event.clientX-p.x,event.clientY-p.y)>15){first=undefined;return;}
+    if(first?.view===p.view&&now-first.at<350&&Math.hypot(first.x-p.x,first.y-p.y)<32){
+      first=undefined;touchAt=now;toggle(p.view);
+    }else first={...p,at:now};
+  },{passive:true});
+  document.addEventListener("keydown",event=>{
+    if(event.key!=="Escape"||current()==="normal"||event.defaultPrevented)return;
+    event.preventDefault(); show("normal");
+  });
+  show("normal");
+  tools.hidden=false;
+}
+
+if (typeof document !== "undefined" && document.body?.classList.contains("menu-page")) mountMenuViews(document.body);

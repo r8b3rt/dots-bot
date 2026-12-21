@@ -12,10 +12,20 @@
 }
 
 :root {
-  --dots-action: linear-gradient(113deg, #ffe9e0, #ffae9a);
-  --dots-action-hover: linear-gradient(113deg, #fff2ec, #ffc4b3);
-  --dots-action-line: #ffc0ad;
-  --dots-action-ink: #381a23;
+  --dots-control-radius: 9px;
+  --dots-control-surface: light-dark(#f8faff, #1a2537);
+  --dots-control-hover: light-dark(#edf2fc, #242f44);
+  --dots-control-line: light-dark(#c3cfe3, #37465f);
+  --dots-control-active: light-dark(#fff0e9, #392b38);
+  --dots-control-active-line: light-dark(#cc8b83, #835768);
+  --dots-control-accent-ink: light-dark(#8d3833, #ffae9f);
+  --dots-action: light-dark(#ffc3b1, #ffb6a4);
+  --dots-action-hover: light-dark(#ffb6a2, #ffc8b7);
+  --dots-action-line: light-dark(#d98777, #f8ab99);
+  --dots-action-ink: #3a2027;
+  --dots-danger-surface: light-dark(#fcf0f0, #302433);
+  --dots-danger-hover: light-dark(#f8e1e3, #432c3c);
+  --dots-danger-ink: light-dark(#9e373e, #ffa296);
 }
 .ink-drift { position: absolute; z-index: -1; pointer-events: none; inset: 0; contain: paint; }
 .ink-drift canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -27,8 +37,8 @@
 .theme-switch {
   display: grid; grid-template-columns: repeat(3, 32px); padding: 2px; gap: 1px;
   min-width: 0; flex: none; width: max-content;
-  border: 1px solid var(--line); border-radius: 10px;
-  background: light-dark(#e9edf7, #131c2c);
+  border: 1px solid var(--dots-control-line); border-radius: var(--dots-control-radius);
+  background: var(--dots-control-surface);
 }
 .theme-switch label { display: grid; position: relative; cursor: pointer; }
 .theme-switch input {
@@ -41,9 +51,9 @@
 }
 .theme-switch label:hover span { color: var(--ink); }
 .theme-switch input:checked + span {
-  color: light-dark(#a33f49, #ffab99);
-  background: light-dark(#fff9f8, #352c3b);
-  border-color: light-dark(#e8bdba, #664950);
+  color: var(--dots-control-accent-ink);
+  background: var(--dots-control-active);
+  border-color: var(--dots-control-active-line);
 }
 .theme-switch input:focus-visible + span { outline: 2px solid var(--accent, var(--focus)); outline-offset: -2px; }
 .theme-switch svg {
@@ -55,11 +65,11 @@
 .motion-switch {
   display: grid; place-items: center; width: 37px; height: 37px; flex: none;
   padding: 0; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
-  background: light-dark(#e9edf7, #131c2c); color: var(--muted);
+  background: var(--dots-control-surface); color: var(--muted);
 }
 .motion-switch svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .motion-switch:hover { color: var(--ink); }
-.motion-switch[aria-pressed="true"] { color: light-dark(#a33f49, #ffab99); }
+.motion-switch[aria-pressed="true"] { color: var(--dots-control-accent-ink); }
 .motion-switch[aria-pressed="true"] .motion-slash { display: none; }
 @media (max-width: 860px), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait) { .motion-switch { width: 46px; height: 50px; } }
 .login-mast {
@@ -70,12 +80,6 @@
 .login-mast .entry-brand { grid-column: 1 / -1; }
 @media (max-width: 360px) {
   :is(.menu-mast, .login-mast) > :is(.menu-kicker, .menu-preferences) { grid-column: 1 / -1; }
-}
-.entry-page .entry-control.primary, .tools button.primary {
-  background: var(--dots-action); border-color: var(--dots-action-line); color: var(--dots-action-ink);
-}
-.entry-page .entry-control.primary:hover, .tools button.primary:hover {
-  background: var(--dots-action-hover); border-color: var(--dots-action-line); color: var(--dots-action-ink);
 }
 @media (max-width: 860px), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait) { .theme-switch { grid-template-columns: repeat(3, 44px); } .theme-switch span { height: 44px; } }
 @media (forced-colors: active) {
@@ -256,3 +260,32 @@
 .ink-click-layer .ink-contact { --skin: light-dark(#68619e70, #b3bffc99); }
 .ink-click-layer .ink-contact-film { box-shadow: inset 0 0 14px var(--skin), 0 0 8px var(--skin); }
 dialog > .ink-click-layer { position: absolute; }
+
+/* Shared matte controls. The role changes ink and fill, not the material. */
+[data-dots-controls] body :is(button:not(:where(#journal button, .jump-turn, .game-link)), a.entry-control, a.menu-link, a.github-link, summary.entry-control, :where(#charts) summary, .arena-menu summary) {
+  border: 1px solid var(--dots-button-line, var(--dots-control-line));
+  border-radius: var(--dots-control-radius);
+  background: var(--dots-button-fill, var(--dots-control-surface));
+  box-shadow: none;
+  transition: background-color .17s ease, border-color .17s ease, color .17s ease, transform .16s ease;
+}
+[data-dots-controls] body :is(button:not(:disabled, :where(#journal button, .jump-turn, .game-link)), a.entry-control, a.menu-link, a.github-link, summary.entry-control, :where(#charts) summary, .arena-menu summary):hover {
+  --dots-button-fill: var(--dots-button-over, var(--dots-control-hover));
+  --dots-button-line: var(--dots-button-hover-line, var(--dots-control-line));
+}
+[data-dots-controls] body :is(button.primary, a.menu-choice-main) {
+  --dots-button-fill: var(--dots-action); --dots-button-over: var(--dots-action-hover);
+  --dots-button-line: var(--dots-action-line); --dots-button-hover-line: var(--dots-action-line);
+  color: var(--dots-action-ink); font-weight: 700;
+}
+[data-dots-controls] body :is(button, a.entry-control)[aria-pressed="true"]:not(.motion-switch) {
+  --dots-button-fill: var(--dots-control-active); --dots-button-over: var(--dots-control-active);
+  --dots-button-line: var(--dots-control-active-line); --dots-button-hover-line: var(--dots-control-active-line);
+  color: var(--dots-control-accent-ink);
+}
+[data-dots-controls] body :is(button#resign,button#logout,button#site-history-delete) {
+  --dots-button-fill: var(--dots-danger-surface); --dots-button-over: var(--dots-danger-hover);
+  --dots-button-line: color-mix(in srgb, var(--dots-danger-ink) 35%, var(--dots-control-line));
+  --dots-button-hover-line: var(--dots-button-line); color: var(--dots-danger-ink);
+}
+:root[data-motion="off"] [data-dots-controls] body :is(button,a,summary) { transition: none; }

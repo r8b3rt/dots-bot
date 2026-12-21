@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-dots-controls>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -82,7 +82,7 @@
     .menu-link:hover { border-color: var(--muted); }
     button.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
     button:disabled { opacity: .48; cursor: default; }
-    button[aria-pressed="true"]:not(.motion-switch), button:hover:enabled:not(.primary,.motion-switch) { background: var(--paper); border-color: var(--muted); }
+
     :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     input:not([type="range"], [type="checkbox"]), select { width: 100%; padding: 5px 8px; }
     label, .controls, summary { font-size: .91rem; }
@@ -121,7 +121,7 @@
     button, select, input, .menu-link {
       transition: background-color .18s, color .18s, border-color .18s, box-shadow .18s, transform .2s var(--motion-ease);
     }
-    button:hover:enabled, .menu-link:hover { box-shadow: 0 4px 12px #0001; }
+
     button:active:enabled { transform: translateY(1px); }
     #journal { scroll-behavior: smooth; scrollbar-gutter: stable; overscroll-behavior: contain; }
     details[open] .spark { animation: page-enter .28s var(--motion-ease) both; }
@@ -237,14 +237,12 @@
     .match-actions button, .file-actions button { min-width: 0; min-height: 38px; overflow-wrap: anywhere; }
     .match-actions .primary, .match-actions #retry, .file-actions #fileStatus { grid-column: 1 / -1; }
     .match-actions button.primary {
-      min-height: 42px; font-weight: 720; color: var(--dots-action-ink); border-color: var(--dots-action-line);
-      background: var(--dots-action);
+      min-height: 42px; font-weight: 720;
     }
-    .match-actions button.primary:hover { background: var(--dots-action-hover); }
-    .match-actions #resign { grid-column: 1 / -1; color: var(--red); background: transparent; }
+    .match-actions #resign { grid-column: 1 / -1; }
     #charts summary {
       display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .6rem; list-style: none;
-      min-height: 26px; border-radius: 4px; margin: 0;
+      min-height: 38px; margin: 0; padding: 4px 9px;
     }
     #charts summary::-webkit-details-marker { display: none; }
     #charts summary::after {

@@ -7,6 +7,7 @@ const palettes = {
   dark: [[151,56,99],[193,92,122],[52,88,157],[91,117,185]],
   light: [[145,80,120],[172,106,140],[77,113,179],[110,142,201]],
   preview: [[160,67,113],[194,100,147],[59,95,169],[91,125,193]],
+  previewLight: [[196,109,128],[225,145,127],[79,125,195],[128,157,221]],
 };
 const smooth=(a,b,n)=> {
   const x=clamp((n-a)/(b-a),0,1);
@@ -14,9 +15,9 @@ const smooth=(a,b,n)=> {
 };
 
 export function paintPigment(out, w, h, kind = 'page', light = false, t = 0) {
-  const p=palettes[kind==='preview'?'preview':light?'light':'dark'];
+  const p=palettes[kind==='preview'?(light?'previewLight':'preview'):light?'light':'dark'];
   const gain=kind==='board'?.57:kind==='section'?1.09:1;
-  const opacity=light&&kind!=='preview'?.33:.56;
+  const opacity=light?(kind==='preview'?.30:.33):.56;
   for(let y=0;y<h;y++){
     const ny=(y+.5)/h;
     const warmAngle=ny*.15-.075+Math.sin(ny*4.6-t*.47)*.053+Math.cos(ny*9.2+t*.31)*.016;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-dots-controls>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,7 +14,7 @@
 <body class="entry-page menu-page">
   <div class="ink-backdrop" aria-hidden="true"><div class="ink-drift" aria-hidden="true"></div></div>
   <div class="ambient-games" aria-hidden="true"></div>
-  <main class="entry-card menu-shell">
+  <main class="entry-card menu-shell" id="dots-main-menu">
     <div class="menu-content">
       <header class="menu-mast">
         <p class="menu-kicker">Тактическая игра</p>
@@ -112,5 +112,9 @@
       <span class="art-index art-status" aria-hidden="true">Мини-партия</span>
     </div>
   </main>
+  <div class="menu-view-tools" role="group" aria-label="Вид главной" hidden>
+    <button class="entry-control" type="button" aria-controls="dots-main-menu" aria-pressed="false" data-menu-view="background" title="Двойной клик по фону"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4"/><path d="M8 16l3-4 2 2 3-4 3 6M8 9h.01"/></svg>Фон</button>
+    <button class="entry-control" type="button" aria-controls="dots-main-menu" aria-pressed="false" data-menu-view="expanded" title="Двойной клик по меню"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9V6h3m6 0h3v3m0 6v3h-3m-6 0H6v-3"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Развернуть</button>
+  </div>
 </body>
 </html>
