@@ -345,6 +345,25 @@ const backdropMatchFade = 3800;
 const backdropNeighborSteps = [[1,0],[-1,1],[0,1],[1,1]];
 const backdropMoveInterval = 480;
 const backdropRetireMoves = duration => Math.ceil(duration/backdropMoveInterval)+1;
+const matchBox=({x,y,n=7})=>[x-(n-1)/2,y-(n-1)/2,x+(n-1)/2,y+(n-1)/2];
+export const boxesOverlap=([l,t,r,b],[x,y,xx,yy],gap=0)=>l<=xx+gap&&r+gap>=x&&t<=yy+gap&&b+gap>=y;
+
+// Anchor each cluster near its old relative position; all colored stones
+// share the same screen-space square lattice, even on a portrait viewport.
+export function backdropLattice(width,height,w,h) {
+  const cw=w/width,ch=h/height,step=Math.min(cw,ch);
+  const xSlots=Math.floor(w/step+.000001), ySlots=Math.floor(h/step+.000001);
+  const x0=(w-(xSlots-1)*step)/2,y0=(h-(ySlots-1)*step)/2;
+  const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+  function place([l,t,r,b]) {
+    const x=clamp(Math.round(((l+r+1)*cw/2-x0)/step-(r-l)/2),0,xSlots-1-r+l);
+    const y=clamp(Math.round(((t+b+1)*ch/2-y0)/step-(b-t)/2),0,ySlots-1-b+t);
+    return {box:[x,y,x+r-l,y+b-t],point:(xx,yy)=>project(x+xx-l,y+yy-t)};
+  }
+  const project=(x,y)=>[Math.round((x0+x*step)*10)/10,Math.round((y0+y*step)*10)/10];
+  const scatter=(x,y)=>place([x,y,x,y]);
+  return {place,scatter,step};
+}
 
 export function createBackdropGame({ width, height, random = Math.random, checkpoint }) {
   // Around the menu, not just left for red and right for blue. Give each zone
@@ -393,7 +412,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       // Do not sweep from left to right. Break same-side streaks without fixing a route.
       return [x,y,i,age*.22+(sameSide?0:64)+random()*56];
     }).sort((a,b)=>b[3]-a[3]);
-    const fits=([l,t,r,b])=>!shapes.some(({box:[x,y,xx,yy]})=>l<=xx&&r>=x&&t<=yy&&b>=y);
+    const fits=box=>!shapes.some(s=>boxesOverlap(box,s.box,1))&&!matches.some(m=>boxesOverlap(box,matchBox(m),1));
     const names=new Set(shapes.map(s=>s.name));
     const draft=planBackdropMotif(board,width,height,color,random,new Set(),design,{anchors,fits,names,stride:motifStride});
     if (!draft.cells.length) return null;
@@ -415,7 +434,8 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
     };
     if(ply>=nextMatchAt&&matches.length<3&&active.length<2) {
       const site=pockets.map(([x,y],id)=>({id,x:Math.round(x*(width-1)),y:Math.round(y*(height-1))}))
-        .filter(p=>!matches.some(m=>Math.abs(p.x-m.x)<9&&Math.abs(p.y-m.y)<9))
+        .filter(p=>!matches.some(m=>boxesOverlap(matchBox(p),matchBox(m),1))&&
+          !activeShapes().some(shape=>boxesOverlap(matchBox(p),shape.box,1)))
         .map(p=>({...p,density:footprint(p.x,p.y),rank:random()*11+(p.id===lastMatchPocket?8:0)+
           ((pockets[lastMatchPocket]?.[0]>.5)===(pockets[p.id][0]>.5)?8:0)}))
         .sort((a,b)=>(a.density+a.rank)-(b.density+b.rank))[0];
@@ -489,7 +509,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         const blocked=i=>{
           if(board[i])return true;
           const x=i%width,y=Math.floor(i/width);
-          return noiseReserved[i]||shapes.some(s=>insideBox(x,y,s.box,1));
+          return noiseReserved[i]||shapes.some(s=>insideBox(x,y,s.box,1))||matches.some(m=>insideBox(x,y,matchBox(m),1));
         };
         const quadrant=i=>(i%width>=width/2?1:0)+(Math.floor(i/width)>=height/2?2:0);
         const scatter=[0,0,0,0];
@@ -577,6 +597,47 @@ function upgradeBackdrop(s) {
   return {...s,width,height,stones,units,board:undefined,unitAt:undefined};
 }
 
+// Trace the captured cells at the actual wall stones, not square tiles around the victims.
+export function territoryPaths(mask, position, color, n, point) {
+  let fill = '', outline = '';
+  const edge = (a,b) => {
+    const wall = mask[a] ? b : a;
+    if (position[wall] === color) return point(wall);
+    const p = point(a), q = point(b);
+    return [(p[0]+q[0])/2, (p[1]+q[1])/2];
+  };
+  const pair = p => p.join(' ');
+  const polygon = points => 'M' + points.map(pair).join('L') + 'Z';
+  const segment = (a,b) => 'M' + pair(a) + 'L' + pair(b);
+  for (let y = 0; y < n-1; y++) for (let x = 0; x < n-1; x++) {
+    const i = y*n+x;
+    const corners = [i,i+1,i+n+1,i+n];
+    const inside = corners.map(j => mask[j]);
+    if (!inside.some(Boolean)) continue;
+    const separate = inside[0] === inside[2] && inside[1] === inside[3] && inside[0] !== inside[1];
+    if (separate) {
+      for (let j = 0; j < 4; j++) if (inside[j]) {
+        const a = edge(corners[(j+3)%4],corners[j]), b = edge(corners[j],corners[(j+1)%4]);
+        fill += polygon([a,point(corners[j]),b]);
+        outline += segment(a,b);
+      }
+      continue;
+    }
+    const points = [], cuts = [];
+    for (let j = 0; j < 4; j++) {
+      const k = (j+1)%4;
+      if (inside[j]) points.push(point(corners[j]));
+      if (inside[j] !== inside[k]) {
+        const p = edge(corners[j],corners[k]);
+        points.push(p); cuts.push(p);
+      }
+    }
+    fill += polygon(points);
+    if (cuts.length === 2) outline += segment(...cuts);
+  }
+  return { fill, outline };
+}
+
 function mountBackdrop(host) {
   const ns = 'http://www.w3.org/2000/svg';
   const create = (tag, cls) => {
@@ -587,24 +648,32 @@ function mountBackdrop(host) {
   const display = create('svg','ambient-board');
   display.setAttribute('focusable','false');
   display.style.setProperty('--ambient-fade-in',backdropFadeIn+'ms');
-  const scene=create('g','ambient-scene');
-  display.append(scene);
+  const captures=create('g','ambient-captures'), scene=create('g','ambient-scene');
+  display.append(captures,scene);
   const layers=new Map(), matchGeometry=new Map();
   function layer(key,color,retireMs,figure,match) {
     if(!layers.has(key)) {
       const group=create('g','ambient-team ambient-'+colors[color]);
       const links=create('path','ambient-links'), stones=create('path','ambient-stones'), dead=create('path','ambient-dead');
-      const territory=create('path','ambient-match-claim');
-      if(match) {group.dataset.ambientMatch=match.id;group.append(territory);}
+      const territory=create('path','ambient-match-claim'),rim=create('path','ambient-match-outline');
+      let claimGroup;
+      if(match) {
+        group.dataset.ambientMatch=match.id;
+        claimGroup=create('g','ambient-team ambient-'+colors[color]);
+        claimGroup.dataset.ambientClaim=match.id;
+        claimGroup.append(territory,rim);captures.append(claimGroup);
+      }
       group.append(links,stones,dead);
       scene.append(group);
-      layers.set(key,{group,links,stones,dead,territory});
+      layers.set(key,{group,links,stones,dead,territory,rim,claimGroup});
     }
     const node=layers.get(key);
     if (retireMs!=null&&!node.group.hasAttribute('data-fading')) {
-      node.group.style.setProperty('--retire-offset',-retireMs+'ms');
-      node.group.style.setProperty('--retire-duration',(match?backdropMatchFade:figure?backdropFigureFade:backdropDotFade)+'ms');
-      node.group.setAttribute('data-fading','');
+      for(const group of [node.group,node.claimGroup]) if(group){
+        group.style.setProperty('--retire-offset',-retireMs+'ms');
+        group.style.setProperty('--retire-duration',(match?backdropMatchFade:figure?backdropFigureFade:backdropDotFade)+'ms');
+        group.setAttribute('data-fading','');
+      }
     }
     if(figure) node.group.dataset.figure=figure.name;
     else if(!match&&retireMs!=null) node.group.dataset.fadingDot='';
@@ -652,23 +721,26 @@ function mountBackdrop(host) {
   };
   const draw = (frame, animate = true) => {
     if (!bounds?.[0] || !bounds?.[1]) return;
-    const [w,h]=bounds, cw=w/frame.width, ch=h/frame.height, board=frame.board, n=frame.width;
-    const r=limit(Math.min(cw,ch)*(w<700?.24:.26),2.2,12.2);
+    const [w,h]=bounds, board=frame.board, n=frame.width;
+    const plane=backdropLattice(n,frame.height,w,h);
+    const r=limit(plane.step*(w<700?.24:.26),2,12.2);
     const paths=new Map(), figures=new Map(frame.figures.map(f=>[f.id,f])), fadingDots=new Map(frame.fadingDots.map(dot=>[dot.id,dot.retireMs]));
-    const round=n=>Math.round(n*10)/10, coordinates=[];
-    const basePitch=Math.min(cw,ch)*(w<700?1.12:1.16);
+    const placements=new Map(frame.figures.map(f=>[f.id,plane.place(f.box)]));
+    const matchPlacements=new Map(), occupied=[...placements.values()].map(p=>p.box);
+    for(const match of frame.matches){
+      const mapped=plane.place(matchBox(match));
+      if(occupied.some(box=>boxesOverlap(box,mapped.box,1)))continue;
+      matchPlacements.set(match.id,mapped);occupied.push(mapped.box);
+    }
+    const coordinates=[], hidden=new Uint8Array(board.length);
     const coord=i=>{
       if(coordinates[i])return coordinates[i];
-      const x=i%n, y=Math.floor(i/n), figure=figures.get(frame.unitAt[i]);
-      if(!figure)return coordinates[i]=[round((x+.5)*cw),round((y+.5)*ch)];
-      // Anchor every drawing in the same part of the screen, but use square
-      // cells inside it. A portrait screen no longer elongates the artwork.
-      const [l,t,r,b]=figure.box, midX=(l+r)/2, midY=(t+b)/2;
-      const pitch=Math.min(basePitch,(w-5)/Math.max(1,r-l),(h-5)/Math.max(1,b-t));
-      const halfW=(r-l)*pitch/2, halfH=(b-t)*pitch/2;
-      const x0=limit((midX+.5)*cw,halfW+2,w-halfW-2);
-      const y0=limit((midY+.5)*ch,halfH+2,h-halfH-2);
-      return coordinates[i]=[round(x0+(x-midX)*pitch),round(y0+(y-midY)*pitch)];
+      const x=i%n,y=Math.floor(i/n), figure=placements.get(frame.unitAt[i]);
+      if(figure)return coordinates[i]=figure.point(x,y);
+      const position=plane.scatter(x,y);
+      // Keep old scatter behind a reserved match or drawing out of sight.
+      hidden[i]=Number(occupied.some(box=>boxesOverlap(box,position.box,1)));
+      return coordinates[i]=position.point(x,y);
     };
     const circle = (x,y,r) => 'M'+(x-r)+' '+y+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';
     const path=(color,id)=>{
@@ -681,6 +753,7 @@ function mountBackdrop(host) {
       const value=board[i];
       if (!value) continue;
       const [x,y]=coord(i), c=value>2?value-2:value, small=r*.56, id=frame.unitAt[i];
+      if (hidden[i])continue;
       if (value>2) {path(c,id)[2]+=circle(x,y,small);continue;}
       path(c,id)[1]+=circle(x,y,r);
       if(figures.has(id))continue;
@@ -689,7 +762,7 @@ function mountBackdrop(host) {
         if (xx<0||xx>=n||j>=board.length||board[j]!==c||figures.has(frame.unitAt[j])) continue;
         if (dx===-1&&dy&&mayCross(board,n,i,figureMask)) continue;
         const [xxp,yyp]=coord(j), other=frame.unitAt[j];
-        if(w<700&&Math.hypot(xxp-x,yyp-y)>basePitch*2.7)continue;
+        if(hidden[j]||Math.hypot(xxp-x,yyp-y)>plane.step*2.7)continue;
         const linkLayer=fadingDots.has(id)?id:fadingDots.has(other)?other:0;
         path(c,linkLayer)[0]+='M'+x+' '+y+'L'+xxp+' '+yyp;
       }
@@ -701,7 +774,8 @@ function mountBackdrop(host) {
     }
     const matchIds=new Set();
     for(const match of frame.matches) {
-      if(!match.moves)continue;
+      const placement=matchPlacements.get(match.id);
+      if(!match.moves||!placement)continue;
       const {id,n,board,score}=match;
       matchIds.add(id);
       const cached=matchGeometry.get(id);
@@ -710,21 +784,22 @@ function mountBackdrop(host) {
         continue;
       }
       const image=[];
-      const step=Math.min(cw,ch)*.94, originX=(match.x+.5)*cw,originY=(match.y+.5)*ch;
-      const xy=i=>[originX+(i%n-(n-1)/2)*step,originY+(Math.floor(i/n)-(n-1)/2)*step];
+      const [left,top]=matchBox(match);
+      const xy=i=>placement.point(left+i%n,top+Math.floor(i/n));
+      const tick=r*.36;
       const connections=exhibitionThreads(board,n,{allowCrossings:false});
       for(const color of [1,2]) {
-        const lines=['','','',''];
+        const lines=['','','','',''];
         if(score[color]){
-          const captured=claim(board,n,color);
-          for(let i=0;i<board.length;i++) if(captured[i]) {
-            const [x,y]=xy(i),s=step;
-            lines[3]+='M'+(x-s/2)+' '+(y-s/2)+'h'+s+'v'+s+'h'+(-s)+'Z';
-          }
+          const {fill,outline}=territoryPaths(claim(board,n,color),board,color,n,xy);
+          lines[3]=fill;lines[4]=outline;
         }
         for(let i=0;i<board.length;i++)if(board[i]===color||board[i]===color+2){
           const [x,y]=xy(i);
-          if(board[i]>2){lines[2]+=circle(x,y,r*.54);continue;}
+          if(board[i]>2){
+            lines[2]+=circle(x,y,r*.57)+'M'+(x-tick)+' '+(y-tick)+'L'+(x+tick)+' '+(y+tick)+'M'+(x-tick)+' '+(y+tick)+'L'+(x+tick)+' '+(y-tick);
+            continue;
+          }
           lines[1]+=circle(x,y,r*.79);
         }
         for(const [i,j,owner] of connections)if(owner===color){
@@ -742,14 +817,15 @@ function mountBackdrop(host) {
       if(!node.previous||node.previous[1]!==lines[1])node.stones.setAttribute('d',lines[1]);
       if(!node.previous||node.previous[2]!==lines[2])node.dead.setAttribute('d',lines[2]);
       if(match&&(!node.previous||node.previous[3]!==lines[3]))node.territory.setAttribute('d',lines[3]);
+      if(match&&(!node.previous||node.previous[4]!==lines[4]))node.rim.setAttribute('d',lines[4]);
       node.previous=lines;
     }
-    for(const [key,node] of layers) if(!paths.has(key)) {node.group.remove();layers.delete(key);}
+    for(const [key,node] of layers) if(!paths.has(key)) {node.group.remove();node.claimGroup?.remove();layers.delete(key);}
     if (animate && frame.index>=0) {
       const [x,y]=coord(frame.index), color=colors[frame.color];
       const pulse=create('circle','ambient-pulse ambient-'+color+(frame.captured?' is-capture':''));
       pulse.setAttribute('cx',x);pulse.setAttribute('cy',y);pulse.setAttribute('r',r*1.35);
-      drops.replaceChildren(pulse);
+      if(!hidden[frame.index])drops.replaceChildren(pulse);
     }
     host.dataset.ply=String(frame.ply);
     host.toggleAttribute('data-forming',!!frame.formation);
@@ -780,7 +856,7 @@ function mountBackdrop(host) {
     try {
       game=createBackdropGame({...snapshot,checkpoint:snapshot});
       size();
-      for(const node of layers.values())node.group.remove();
+      for(const node of layers.values()){node.group.remove();node.claimGroup?.remove();}
       layers.clear();matchGeometry.clear();
       apply(game.frame(),snapshot,true);
       return true;
@@ -1043,51 +1119,10 @@ function startReplay(art, timing = slow) {
       if (path.getAttribute('d') !== paths[color]) path.setAttribute('d', paths[color]);
     }
   }
-  // Trace the captured cells at the actual wall stones, not square tiles around the victims.
-  function territoryPaths(mask, position, color) {
-    let fill = '', outline = '';
-    const n = game.n;
-    const point = i => [xy(i % n), xy(Math.floor(i / n))];
-    const edge = (a,b) => {
-      const wall = mask[a] ? b : a;
-      if (position[wall] === color) return point(wall);
-      const p = point(a), q = point(b);
-      return [(p[0]+q[0])/2, (p[1]+q[1])/2];
-    };
-    const pair = p => p.join(' ');
-    const polygon = points => 'M' + points.map(pair).join('L') + 'Z';
-    const segment = (a,b) => 'M' + pair(a) + 'L' + pair(b);
-    for (let y = 0; y < n-1; y++) for (let x = 0; x < n-1; x++) {
-      const i = y*n+x;
-      const corners = [i,i+1,i+n+1,i+n];
-      const inside = corners.map(j => mask[j]);
-      if (!inside.some(Boolean)) continue;
-      const separate = inside[0] === inside[2] && inside[1] === inside[3] && inside[0] !== inside[1];
-      if (separate) {
-        for (let j = 0; j < 4; j++) if (inside[j]) {
-          const a = edge(corners[(j+3)%4],corners[j]), b = edge(corners[j],corners[(j+1)%4]);
-          fill += polygon([a,point(corners[j]),b]);
-          outline += segment(a,b);
-        }
-        continue;
-      }
-      const points = [], cuts = [];
-      for (let j = 0; j < 4; j++) {
-        const k = (j+1)%4;
-        if (inside[j]) points.push(point(corners[j]));
-        if (inside[j] !== inside[k]) {
-          const p = edge(corners[j],corners[k]);
-          points.push(p); cuts.push(p);
-        }
-      }
-      fill += polygon(points);
-      if (cuts.length === 2) outline += segment(...cuts);
-    }
-    return { fill, outline };
-  }
   function drawTerritory(frame) {
     for (const c of [1,2]) {
-      const { fill, outline } = territoryPaths(frame.masks[c], frame.board, c);
+      const n=game.n;
+      const { fill, outline } = territoryPaths(frame.masks[c], frame.board, c,n,i=>[xy(i%n),xy(Math.floor(i/n))]);
       const old = areaByColor.get(c);
       if (old?.fill === fill) continue;
       old?.node.remove();

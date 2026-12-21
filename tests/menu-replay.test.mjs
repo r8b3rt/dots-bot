@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMove } from '../bot/index.js';
-import { createBackdropGame, createExhibition, planBackdropMotif, primeBackdrop } from '../dashboard/menu-replay.js';
+import { backdropLattice, boxesOverlap, createBackdropGame, createExhibition, planBackdropMotif, primeBackdrop, territoryPaths } from '../dashboard/menu-replay.js';
 import { backdropMotifs } from '../dashboard/backdrop-motifs.js';
 
 function randomFrom(seed) {
@@ -185,4 +185,44 @@ test('all 143 silhouettes are distinct, compact figures made from legal dot link
     assert.ok(plan.links.every(([a,b])=>cells.has(a)&&cells.has(b)&&a!==b&&
       Math.max(Math.abs(a%w-b%w),Math.abs(Math.floor(a/w)-Math.floor(b/w)))===1),motif.name);
   }
+});
+
+test('play pockets reserve space from every decorative figure and other matches', () => {
+  const game=createBackdropGame({width:46,height:42,random:randomFrom(7712)});
+  let finished=0;
+  for(let turn=0;turn<780;turn++){
+    const frame=game.step();
+    const matchBoxes=frame.matches.map(m=>[m.x-3,m.y-3,m.x+3,m.y+3]);
+    const shapeBoxes=frame.figures.map(f=>f.box);
+    for(const [i,box] of matchBoxes.entries()){
+      assert.ok(!shapeBoxes.some(s=>boxesOverlap(s,box,1)));
+      assert.ok(!matchBoxes.slice(0,i).some(m=>boxesOverlap(m,box,1)));
+    }
+    if(frame.matches.some(m=>m.score[1]+m.score[2]>0))finished++;
+  }
+  assert.ok(finished>40);
+});
+
+test('background figures, loose points and mini-games use one responsive square lattice', () => {
+  for(const [w,h] of [[320,740],[390,844],[844,390],[1920,1080]]) {
+    const plane=backdropLattice(46,42,w,h);
+    const a=plane.place([2,4,14,16]), b=plane.place([19,19,25,25]), d=plane.scatter(13,40);
+    const origin=a.point(2,4);
+    for(const point of [a.point(8,10),b.point(21,24),d.point(13,40)]) for(let k=0;k<2;k++){
+      const delta=point[k]-origin[k];
+      assert.ok(Math.abs(delta-Math.round(delta/plane.step)*plane.step)<.11);
+    }
+    const [x,y]=b.point(19,19), [xx,yy]=b.point(20,20);
+    assert.ok(Math.abs(xx-x-(yy-y))<.11);
+  }
+});
+
+test('a captured stone fills the diamond up to the four living border stones', () => {
+  const n=5,i=12,board=new Uint8Array(n*n), mask=new Uint8Array(n*n);
+  board[i]=4;mask[i]=1;for(const wall of [7,11,13,17])board[wall]=1;
+  const {fill,outline}=territoryPaths(mask,board,1,n,j=>[j%n,Math.floor(j/n)]);
+  assert.match(fill,/2 2/);
+  for(const point of ['2 1','3 2','2 3','1 2'])assert.ok(outline.includes(point));
+  assert.equal(outline.match(/M/g).length,4);
+  assert.doesNotMatch(outline,/2 2/);
 });
