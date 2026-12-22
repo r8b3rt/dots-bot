@@ -11,7 +11,8 @@ import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
-import { preemptTwoGapWall } from './two-gap-defense-v6.js';
+import { preemptTwoGapWall, twoGapRisk } from './two-gap-defense-v6.js';
+import { immediateZeroDefense, preemptConcessionFork } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -82,7 +83,7 @@ function preparationCandidates(board, width, height, redCode, scan, deadline) {
   return found;
 }
 
-export function chooseMove(request, { checkpoint } = {}) {
+function chooseMoveCore(request, { checkpoint } = {}) {
   if (request.field.infinite) return legacyMove(request, { checkpoint });
 
   const started = performance.now();
@@ -112,6 +113,7 @@ export function chooseMove(request, { checkpoint } = {}) {
   const simulate = (position, index, color, masks) =>
     applyMove(position, index, width, height, color, 3 - color, masks?.[3 - color], redCode).board;
   function protectQuietChoice() {
+    let alreadyProtected = false;
     // Use spare time only. Never change the existing legal result without a
     // concrete forced line and a replacement preserving the position's floor.
     const redLadder = redCode === OURS && remaining * 2 >= board.length
@@ -210,7 +212,7 @@ export function chooseMove(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const cut = quietRelief(board,width,height,redCode,request.last,best,
           scanField(board,width,height,redCode),until);
-        if (cut >= 0) remember(coordinates(cut,width));
+        if (cut >= 0) { remember(coordinates(cut,width)); alreadyProtected = true; }
       }
     }
     // Long two-gap walls are dangerous even before either side has a lead.
@@ -223,7 +225,20 @@ export function chooseMove(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const root = scanField(board,width,height,redCode);
         const cut = preemptTwoGapWall(board,width,height,redCode,best,root,until);
-        if (cut >= 0) remember(coordinates(cut,width));
+        if (cut >= 0) { remember(coordinates(cut,width)); return coordinates(best,width); }
+      }
+    }
+    if (!alreadyProtected && board.length >= 100 && board.length <= 1024 && remaining >= 8
+      && board.length - remaining >= 16 && budget >= 330) {
+      const until = Math.min(started + budget * 0.94, started + clockShare,
+        performance.now() + Math.min(145,budget*0.15));
+      if (performance.now() < until) {
+        const cut=preemptConcessionFork(board,width,height,redCode,request.last,best,
+          scanField(board,width,height,redCode),until);
+        if(cut>=0) {
+          remember(coordinates(cut,width));
+          return coordinates(best,width);
+        }
       }
     }
     return coordinates(best, width);
@@ -603,4 +618,32 @@ export function chooseMove(request, { checkpoint } = {}) {
     if (error !== EXPIRED) throw error;
   }
   return protectQuietChoice();
+}
+
+// Keep the existing deeper result if it already denies immediate captures.
+// Only replace an unsafe quiet move, rather than overriding a planned
+// counter-capture or a proven long-line defense before search begins.
+export function chooseMove(request, options = {}) {
+  const started=performance.now(), budget=requestBudget(request);
+  const choice=chooseMoveCore(request,options);
+  if(!choice||request.field.infinite||budget<120||request.field.width*request.field.height>1024)return choice;
+  const {board,width,height}=buildBoard(request), red=request.you==='red'?OURS:THEIRS;
+  const index=moveIndex(choice,board,width,height);
+  if(index<0)return choice;
+  const remaining=board.reduce((n,cell)=>n+Number(cell===EMPTY),0);
+  const clockShare=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil(remaining/2)):Infinity;
+  const end=started+Math.min(budget*0.97,clockShare);
+  if(performance.now()>=end)return choice;
+  const root=scanField(board,width,height,red);
+  if(!root.captures[THEIRS].length)return choice;
+  const after=applyMove(board,index,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
+  const enemy=captureMoves(after,width,height,THEIRS,OURS,enclosed(after,width,height,OURS),red);
+  if(!enemy.length||materialScore(after)!==materialScore(board))return choice;
+  const cut=immediateZeroDefense(board,width,height,red,root,Math.min(end,performance.now()+30));
+  if(cut<0||cut===index)return choice;
+  const save=applyMove(board,cut,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
+  // Do not dodge one small closure at the price of a much larger developing wall.
+  const risk=twoGapRisk(save,width,height,red,Math.min(end,performance.now()+80),Math.max(2,enemy[0].count+1));
+  if(!risk||risk.peak>enemy[0].count)return choice;
+  const result=coordinates(cut,width); options.checkpoint?.(result); return result;
 }
