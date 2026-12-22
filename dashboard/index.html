@@ -41,12 +41,43 @@
     .github-link { margin-left: auto; }
     .tools { justify-content: flex-end; }
     .meta { color: var(--muted); font: .78rem/1.5 var(--mono); font-variant-numeric: tabular-nums; }
-    #health { min-inline-size: 19ch; white-space: nowrap; }
-    #uptime { min-inline-size: 8ch; white-space: nowrap; }
-    #health { color: var(--green); font-weight: bold; }
-    #health[data-state="error"] { color: var(--red); }
-    #health[data-state="pending"] { color: var(--muted); }
-    #health::before { content: ''; display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; margin-right: .38rem; }
+    .bot-control {
+      display: flex; align-items: center; gap: .85rem; padding: .38rem .45rem .38rem .7rem;
+      min-width: 0; border: 1px solid var(--line); border-radius: calc(var(--control-radius) + 3px);
+      background: color-mix(in srgb, var(--panel) 88%, var(--paper));
+    }
+    .bot-indicator { display: grid; align-content: center; gap: .13rem; min-width: 10.2rem; }
+    #health {
+      color: var(--ink); font: 650 .94rem/1.35 var(--body-font); white-space: nowrap;
+      display: flex; align-items: center; gap: .48rem;
+      --status-color: var(--blue);
+    }
+    #health[data-state="error"] { --status-color: var(--red); }
+    #health[data-state="pending"], #health[data-state="off"] { --status-color: var(--muted); }
+    #health::before {
+      content: ''; display: block; flex: 0 0 .58rem; width: .58rem; height: .58rem;
+      border: 1.5px solid var(--status-color); border-radius: 50%;
+      background: var(--status-color);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-color) 20%, transparent);
+    }
+    #health[data-state="off"]::before, #health[data-state="pending"]::before { background: transparent; box-shadow: none; }
+    .bot-details {
+      display: flex; align-items: center; flex-wrap: wrap; gap: .27rem;
+      padding-inline-start: 1.06rem; color: var(--muted);
+      font: .78rem/1.3 var(--body-font); font-variant-numeric: tabular-nums;
+    }
+    .bot-details #uptime::before { content: '·'; margin-inline-end: .27rem; }
+    .bot-details #version, .bot-details #uptime { white-space: nowrap; }
+    .bot-details :empty { display: none; }
+    .bot-control #toggle-bot { margin: 0; flex: none; background: var(--paper); min-height: 2.45rem; min-inline-size: 9.2rem; }
+    .bot-control #toggle-bot:hover:enabled { background: color-mix(in srgb, var(--accent) 10%, var(--paper)); }
+    @media (max-width: 25rem) {
+      .bot-control { gap: .4rem; padding-inline: .5rem .35rem; }
+      .bot-indicator { min-width: 0; flex: 1; }
+      #health { font-size: .83rem; white-space: normal; }
+      .bot-details { padding-inline-start: 0; font-size: .7rem; }
+      .bot-control #toggle-bot { flex: 0 1 8.8rem; min-inline-size: 0; white-space: normal; padding-inline: .5rem; }
+    }
     main { padding-block: 1.45rem 3rem; }
     .statusline { display: flex; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; margin-bottom: .55rem; }
     .caption { color: var(--muted); font-size: .86rem; }
@@ -243,6 +274,8 @@
       .masthead .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
       .masthead .meta { gap: .25rem .65rem; min-width: 0; overflow-wrap: anywhere; }
       .developer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+      .bot-control { grid-column: 1 / -1; justify-content: space-between; }
+      .bot-control #toggle-bot { min-height: 44px; }
       .developer-actions > :is(button, a) { min-width: 0; min-height: 44px; white-space: normal; text-align: center; justify-content: center; }
       .developer-section-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
       .developer-section-bar .section-jumps { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -305,9 +338,14 @@
         <div><h1>Точки</h1><p class="subtitle">Панель наблюдения за ботом</p></div>
       </div>
       <div class="tools">
-        <div class="meta"><span id="health" data-state="pending">Проверяем связь</span><span id="version"></span><span id="uptime"></span></div>
         <div class="developer-actions">
-          <button id="toggle-bot" type="button" hidden disabled>Выключить бота</button>
+          <div class="bot-control" aria-label="Состояние бота">
+            <div class="bot-indicator">
+              <span id="health" data-state="pending" role="status" aria-live="polite">Проверяем связь</span>
+              <div class="bot-details"><span id="version" title="Версия бота"></span><span id="uptime" title="Время работы бота"></span></div>
+            </div>
+            <button id="toggle-bot" type="button" hidden disabled>Выключить бота</button>
+          </div>
           <button id="refresh" type="button" class="primary" hidden>Обновить</button>
           <a class="menu-link" href="/">В главное меню</a>
           <button id="logout" type="button">Выйти из панели</button>
@@ -629,7 +667,7 @@
       if (element.hidden !== !text) element.hidden = !text;
     }
     function setHealth(alive, enabled) {
-      const state = enabled === false ? 'pending' : alive ? 'ok' : 'error';
+      const state = enabled === false ? 'off' : alive ? 'ok' : 'error';
       const text = enabled === false ? 'Бот выключен' : alive ? 'Бот на связи' : 'Нет связи с ботом';
       const element = byId('health');
       if (element.dataset.state !== state) element.dataset.state = state;

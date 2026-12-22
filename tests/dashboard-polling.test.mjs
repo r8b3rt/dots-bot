@@ -33,3 +33,21 @@ test('shared styles preserve document width during background data updates', () 
   const css = readFileSync(new URL('../dashboard/theme.css', import.meta.url), 'utf8');
   assert.match(css, /html:has\(body:not\(\.menu-page\)\)\s*\{\s*scrollbar-gutter:\s*stable/);
 });
+
+test('bot status distinguishes enabled, disabled and unreachable without relying on color', () => {
+  const block = html.slice(html.indexOf('    function setHealth('), html.indexOf('    async function fetchJson('));
+  const indicator = { dataset: { state: 'pending' }, textContent: '' };
+  const ctx = { byId: () => indicator, setText: (id, value) => { indicator.textContent = value; } };
+  runInNewContext(block + '\nthis.setHealth=setHealth;', ctx);
+  ctx.setHealth(true, true);
+  assert.equal(indicator.dataset.state, 'ok');
+  assert.equal(indicator.textContent, 'Бот на связи');
+  ctx.setHealth(false, false);
+  assert.equal(indicator.dataset.state, 'off');
+  assert.equal(indicator.textContent, 'Бот выключен');
+  ctx.setHealth(false, true);
+  assert.equal(indicator.dataset.state, 'error');
+  assert.equal(indicator.textContent, 'Нет связи с ботом');
+  assert.match(html, /id="health"[^>]+role="status"/);
+  assert.match(html, /class="bot-control"[\s\S]*?id="toggle-bot"/);
+});
