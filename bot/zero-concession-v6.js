@@ -252,16 +252,18 @@ export function activeOpeningCut(board,w,h,red,choice,root,deadline) {
 export function preemptThreeGapWall(board,w,h,red,last,choice,root,deadline) {
   const scale=Math.sqrt(board.length), material=materialScore(board);
   if(!last||board[choice]||board.length-root.free.length<board.length*0.45||
-    material<scale/2||reserveMargin(board,w,h)<scale/2||
+    (material<scale/2&&!(board.length-root.free.length>=board.length*0.85&&material>=2&&material<4&&reserveMargin(board,w,h)>=scale*0.7))||reserveMargin(board,w,h)<scale/2||
     root.captures[OURS].length||root.captures[THEIRS].length)return -1;
   const selected=play(board,choice,OURS,w,h,red),base=conceded(board);
   if(selected[choice]!==OURS||materialScore(selected)!==material||hostileCaptures(selected,w,h,red).length||
     captureMoves(selected,w,h,OURS,THEIRS,enclosed(selected,w,h,THEIRS),red).length)return -1;
   const before=twoGapRisk(selected,w,h,red,deadline,1);
   if(!before||before.peak!==0)return -1;
-  const threshold=Math.max(7,Math.ceil(scale/3));
+  const settled=material>=scale*0.75&&reserveMargin(board,w,h)>=scale&&reserveMargin(selected,w,h)>reserveMargin(board,w,h)&&Math.max(Math.abs(choice%w-last[0]),Math.abs(Math.floor(choice/w)-last[1]))>3;
+  const lateClose=board.length-root.free.length>=board.length*0.85&&material>=2&&material<4&&reserveMargin(board,w,h)>=scale*0.7;
+  const threshold=settled||lateClose?Math.max(4,Math.ceil(scale/5)):Math.max(7,Math.ceil(scale/3));
   const frontier=new Set([...nearby(choice,w,h,2),...nearby(last[0]+last[1]*w,w,h,2)]);
-  const preps=(b,more=[])=>[...new Set([...frontier,...more])].filter(i=>!b[i]&&nearby(i,w,h,1).some(j=>b[j]===THEIRS));
+  const preps=(b,more=[])=>[...new Set([...frontier,...more])].filter(i=>!b[i]&&nearby(i,w,h,1).some(j=>b[j]===THEIRS)).sort((a,b)=>settled?(Math.max(Math.abs(a%w-last[0]),Math.abs(Math.floor(a/w)-last[1]))-Math.max(Math.abs(b%w-last[0]),Math.abs(Math.floor(b/w)-last[1]))):0);
   const proof=(b,more=[],stopAtFirst=false)=>{
     const triples=[];
     for(const i of preps(b,more)){
@@ -289,17 +291,44 @@ export function preemptThreeGapWall(board,w,h,red,last,choice,root,deadline) {
   const original=twoGapRisk(play(board,pivot,THEIRS,w,h,red),w,h,red,deadline,threshold);
   if(!original||!original.alarms.some(a=>a.index===first&&a.endings.some(e=>e.index===second)))return -1;
   const distance=(i,j)=>Math.max(Math.abs(i%w-j%w),Math.abs(Math.floor(i/w)-Math.floor(j/w)));
-  const candidates=[...new Set(walls.flat())].filter(i=>!board[i]&&i!==choice).sort((a,b)=>walls[0].reduce((n,j)=>n+distance(a,j)-distance(b,j),0)||a-b);
+  const candidates=[...new Set(walls.flat())].filter(i=>!board[i]&&i!==choice).sort((a,b)=>settled&&a===pivot?-1:settled&&b===pivot?1:walls[0].reduce((n,j)=>n+distance(a,j)-distance(b,j),0)||a-b);
   for(const i of candidates){
     if(performance.now()>=deadline)return -1;
     const save=play(board,i,OURS,w,h,red);
     if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||
-      reserveMargin(save,w,h)<reserveMargin(selected,w,h)||!retainsReserve(root,board,save,i,w,h)||
+      reserveMargin(save,w,h)<Math.max(reserveMargin(board,w,h),reserveMargin(selected,w,h)-(settled?1:0))||!retainsReserve(root,board,save,i,w,h)||
       hostileCaptures(save,w,h,red).length)continue;
     const r=twoGapRisk(save,w,h,red,deadline,1);
     if(!r||r.peak!==0)continue;
     const rest=proof(save,nearby(i,w,h,2),true);
     if(rest&&rest.length===0)return i;
+  }
+  return -1;
+}
+
+// A developed safe reserve permits a single preventive placement when an
+// otherwise peaceful move creates a new isolated one-point exposure.
+// Do not chase old gaps, add new walls, or consume an established pool.
+export function guardEstablishedReserve(board,w,h,red,choice,root,deadline){
+  const scale=Math.sqrt(board.length),material=materialScore(board),occupied=board.length-root.free.length;
+  if(occupied<scale*2||occupied>scale*3||material<4||material>8||reserveMargin(board,w,h)<Math.floor(scale*0.4)||
+    root.captures[OURS].length||root.captures[THEIRS].length||board[choice])return -1;
+  const after=play(board,choice,OURS,w,h,red);
+  if(after[choice]!==OURS||materialScore(after)!==material||hostileCaptures(after,w,h,red).length)return -1;
+  const atk=captureMoves(after,w,h,OURS,THEIRS,enclosed(after,w,h,THEIRS),red);
+  if(atk.length>1||(atk[0]?.count??0)>1)return -1;
+  const risk=twoGapRisk(after,w,h,red,deadline,1);
+  if(!risk||risk.peak!==1||risk.burden!==1)return -1;
+  const prev=twoGapRisk(board,w,h,red,deadline,1);
+  if(!prev||prev.peak!==0)return -1;
+  const opts=new Set(risk.alarms.flatMap(a=>[a.index,...a.endings.map(e=>e.index)]));
+  for(const i of opts){
+    if(board[i]||performance.now()>=deadline)continue;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||materialScore(save)<material||reserveMargin(save,w,h)<reserveMargin(after,w,h)||
+      !retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const r=twoGapRisk(save,w,h,red,deadline,1);
+    if(r&&r.peak===0)return i;
   }
   return -1;
 }
