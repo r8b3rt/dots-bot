@@ -668,18 +668,6 @@ export function chooseMove(request, options = {}) {
   const save=applyMove(board,cut,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
   // Do not dodge one small closure at the price of a much larger developing wall.
   const risk=twoGapRisk(save,width,height,red,Math.min(end,performance.now()+80),Math.max(2,enemy[0].count+1));
-  if(!risk)return choice;
-  if(risk.peak>enemy[0].count) {
-    // When the larger wall already exists in exactly the same geometry,
-    // a safe block of a one-point closure does not create that danger.
-    // Preserve a material lead, all existing waiting cells and reserve.
-    if(enemy.length!==1||enemy[0].count!==1||root.captures[THEIRS].length!==1||
-      root.captures[OURS].length||materialScore(board)<4||board.some(c=>c===3)||
-      reserveMargin(save,width,height)<reserveMargin(after,width,height))return choice;
-    const previous=twoGapRisk(after,width,height,red,Math.min(end,performance.now()+80),2);
-    if(!previous||risk.peak>previous.peak||risk.burden>previous.burden||
-      risk.alarms.some(a=>a.endings.some(e=>!previous.alarms.some(p=>
-        p.index===a.index&&p.endings.some(q=>q.index===e.index&&q.count>=e.count)))))return choice;
-  }
+  if(!risk||risk.peak>enemy[0].count)return choice;
   const result=coordinates(cut,width); options.checkpoint?.(result); return result;
 }
