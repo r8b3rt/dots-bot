@@ -146,7 +146,22 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
   if(!risk||!risk.peak)return -1;
   if(sparse&&(risk.peak!==1||risk.burden!==1))return -1;
   const secureLead=mature&&occupied*2>=board.length&&materialScore(board)>=scale&&reserve>=Math.floor(scale/2)&&!attack&&risk.peak<=2&&risk.burden<=2;
-  if(mature&&risk.peak<3&&!secureLead)return -1;
+  const lateNewGap=mature&&occupied*2>=board.length&&materialScore(board)>=scale/2&&reserve>=Math.floor(scale/2)&&!attack&&risk.peak===1&&risk.burden===1&&twoGapRisk(board,w,h,red,deadline,1)?.peak===0;
+  if(mature&&risk.peak<3&&!secureLead&&!lateNewGap)return -1;
+  // Before trying geometric cuts, prioritize an actual fork when the other
+  // remaining wall has only one pair of gaps and can still be blocked.
+  if(mature&&occupied*2>=board.length&&!attack&&risk.peak>=5) {
+    for(const a of risk.alarms.filter(x=>x.endings.length>=2)) {
+      if(performance.now()>=deadline)break;
+      const save=play(board,a.index,OURS,w,h,red);
+      if(save[a.index]!==OURS||conceded(save)>baseline||materialScore(save)<materialScore(selected)||
+        reserveMargin(save,w,h)<reserve||!retainsReserve(root,board,save,a.index,w,h)||hostileCaptures(save,w,h,red).length)continue;
+      const prep=play(selected,a.index,THEIRS,w,h,red);
+      if(!provesConcessionFork(prep,hostileCaptures(prep,w,h,red),w,h,red,baseline,deadline))continue;
+      const next=twoGapRisk(save,w,h,red,deadline,1);
+      if(next&&next.peak<=risk.peak&&next.burden===next.peak&&next.burden<risk.burden)return a.index;
+    }
+  }
   const options=new Set();
   for(const a of risk.alarms.slice(0,6)){
     options.add(a.index);
@@ -163,7 +178,7 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
     const cost=Math.max(lostReserve,lostNew);
     const nextAttack=captureMoves(save,w,h,OURS,THEIRS,their,red)[0]?.count??0;
     const attackCost=Math.max(0,attack-nextAttack);
-    if(cost>1||((sparse||secureLead)&&cost)||(cost&&attackCost))continue;
+    if(cost>1||((sparse||secureLead||lateNewGap)&&cost)||(cost&&attackCost))continue;
     // In a developed game, retain even the current single capture option
     // unless the entire threat is provably removed by the alternative.
     const next=twoGapRisk(save,w,h,red,deadline,1);
@@ -216,4 +231,67 @@ export function preemptCounterblock(board,w,h,red,choice,root,deadline) {
     !retainsReserve(root,board,continuation,cut,w,h)||hostileCaptures(continuation,w,h,red).length)return -1;
   const rest=twoGapRisk(continuation,w,h,red,deadline,1);
   return rest&&rest.peak===0?cut:-1;
+}
+
+// A large counterattack can deny a developing enemy fork without passive
+// blocks. Only switch a quiet tied opening to a verified continuation when
+// every hostile preparation is refuted by an actual safe counter-capture.
+export function activeForkCounterattack(board,w,h,red,last,choice,root,deadline) {
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  if(!last||board[choice]||materialScore(board)!==0||occupied<scale||occupied>board.length/4||
+    root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const baseline=conceded(board),selected=play(board,choice,OURS,w,h,red);
+  if(selected[choice]!==OURS||conceded(selected)>baseline||materialScore(selected)!==0||
+    hostileCaptures(selected,w,h,red).length||
+    captureMoves(selected,w,h,OURS,THEIRS,enclosed(selected,w,h,THEIRS),red).length)return -1;
+  const prior=twoGapRisk(selected,w,h,red,deadline,1);
+  if(!prior||prior.peak<3||prior.burden<prior.peak*3)return -1;
+  let proven=false;
+  for(const a of prior.alarms.filter(x=>x.endings.length>=2&&x.count>=3)) {
+    if(performance.now()>=deadline)return -1;
+    const prep=play(selected,a.index,THEIRS,w,h,red);
+    if(provesConcessionFork(prep,hostileCaptures(prep,w,h,red),w,h,red,baseline,deadline)){proven=true;break;}
+  }
+  if(!proven)return -1;
+  const reserve=reserveMargin(selected,w,h),options=[];
+  for(const i of nearby(last[0]+last[1]*w,w,h,2)) {
+    if(performance.now()>=deadline)return -1;
+    if(board[i]||i===choice)continue;
+    const a=play(board,i,OURS,w,h,red);
+    if(a[i]!==OURS||conceded(a)>baseline||materialScore(a)!==0||reserveMargin(a,w,h)<reserve||
+      !retainsReserve(root,board,a,i,w,h)||hostileCaptures(a,w,h,red).length)continue;
+    const caps=captureMoves(a,w,h,OURS,THEIRS,enclosed(a,w,h,THEIRS),red);
+    if(caps.length===1&&caps[0].count>=Math.max(8,scale/2)) options.push({i,a,cap:caps[0]});
+  }
+  options.sort((a,b)=>b.cap.count-a.cap.count||a.i-b.i);
+  for(const {i,a,cap} of options) {
+    if(performance.now()>=deadline)return -1;
+    const r=twoGapRisk(a,w,h,red,deadline,1);
+    if(!r||r.peak>prior.peak||r.burden>prior.burden)continue;
+    let valid=true;
+    for(const {index} of r.alarms) {
+      if(performance.now()>=deadline)return -1;
+      const b=play(a,index,THEIRS,w,h,red);
+      if(conceded(b)>baseline){valid=false;break;}
+      const ends=hostileCaptures(b,w,h,red);
+      if(!ends.length)continue;
+      if(b[cap.index]){valid=false;break;}
+      const c=play(b,cap.index,OURS,w,h,red);
+      if(conceded(c)<=baseline&&materialScore(c)>=cap.count&&!hostileCaptures(c,w,h,red).length)continue;
+      // A single threat can also be blocked without giving up the threat
+      // that forces the opponent to respond on the following turn.
+      if(ends.length===1){
+        const d=play(b,ends[0].index,OURS,w,h,red);
+        if(conceded(d)<=baseline&&materialScore(d)>=0&&!hostileCaptures(d,w,h,red).length&&
+          reserveMargin(d,w,h)>=reserve&&captureMoves(d,w,h,OURS,THEIRS,enclosed(d,w,h,THEIRS),red).some(x=>x.index===cap.index&&x.count>=cap.count))continue;
+      }
+      valid=false;break;
+    }
+    if(!valid)continue;
+    const block=play(a,cap.index,THEIRS,w,h,red);
+    if(conceded(block)>baseline||hostileCaptures(block,w,h,red).length)continue;
+    const rest=twoGapRisk(block,w,h,red,deadline,1);
+    if(rest&&rest.peak<=prior.peak&&rest.burden<=prior.burden)return i;
+  }
+  return -1;
 }
