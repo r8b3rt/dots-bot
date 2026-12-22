@@ -44,6 +44,7 @@ async function expand(game, node, model) {
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(value)) throw new Error('Invalid policy/value output');
   const tacticalShare = tacticalSet.size ? 0.2 : 0;
+  node.tactical = tacticalSet.size > 0;
   node.edges = candidates.map((index, i) => ({
     index, prior: (1 - tacticalShare) * (0.95 * weights[i] / total + 0.05 / candidates.length) +
       (tacticalSet.has(index) ? tacticalShare / tacticalSet.size : 0),
@@ -113,11 +114,12 @@ export async function searchResnetMove(game, model, moveMs, simulations, options
     return value;
   }
   if (!root.edges) await evaluate(game, root);
+  const limit = root.tactical ? Math.max(simulations, options.tacticalSimulations ?? 0) : simulations;
   const reusedVisits = root.visits;
   const priors = rootPriors(root.edges, options.random);
   const temperature = options.temperature ?? 0;
   let completed = 0;
-  for (; completed < simulations && performance.now() + 1.2 * inferenceMs < deadline; completed++) {
+  for (; completed < limit && performance.now() + 1.2 * inferenceMs < deadline; completed++) {
     const position = game.clone();
     const path = [];
     let node = root;
@@ -149,7 +151,7 @@ export async function searchResnetMove(game, model, moveMs, simulations, options
       edge.visits++;
       edge.sum += value;
     }
-    if (!temperature && completed + 1 >= 32 && settledRoot(root)) {
+    if (options.earlyStop !== false && !temperature && completed + 1 >= 32 && settledRoot(root)) {
       completed++;
       break;
     }

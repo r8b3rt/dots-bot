@@ -142,6 +142,8 @@ def main():
     policy_rows = {size: [row for row in rows if row[2] is not None] for size, rows in buckets.items()}
     sizes = sorted(buckets)
     phases = {size: phase_buckets(rows) for size, rows in buckets.items()} if selfplay else {}
+    decisive_phases = {size: phase_buckets([row for row in rows if row[3] != 0])
+                       for size, rows in buckets.items()} if selfplay else {}
     fresh_phases = phase_buckets(fresh) if selfplay else []
     size_offset = rng.randrange(len(sizes)) if selfplay else 0
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
@@ -161,7 +163,13 @@ def main():
             sizes[(size_offset + step - 2) % len(sizes)] if selfplay else rng.choice(sizes))
         batch_size = min(args.batch, 2) if size == 50 else args.batch
         rows = sample_phases(phases[size], batch_size, rng) if selfplay else rng.choices(buckets[size], k=batch_size)
+        if selfplay and decisive_phases[size]:
+            count = batch_size // 2
+            rows[:count] = sample_phases(decisive_phases[size], count, rng)
+            rng.shuffle(rows)
         fresh_count = min(batch_size // 2 if selfplay else 2, batch_size) if size == latest_size and fresh else 0
+        if selfplay and fresh_count and fresh[0][3] == 0:
+            fresh_count = min(fresh_count, 2)
         if fresh_count:
             rows[:fresh_count] = sample_phases(fresh_phases, fresh_count, rng) if selfplay else rng.choices(fresh, k=fresh_count)
         if lessons[size] and fresh_count < batch_size:

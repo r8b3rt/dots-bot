@@ -26,12 +26,22 @@ process.env.DOTS_ONNX_MODEL = model;
 const selfPlay = process.env.DOTS_RESNET_SELFPLAY === '1';
 const evaluateOnly = process.env.DOTS_RESNET_EVALUATION === '1';
 const external = process.env.DOTS_RESNET_OPPONENT_URL;
+const arenaPath = process.env.DOTS_RESNET_ARENA_MODEL;
+const arenaHybrid = !!arenaPath && process.env.DOTS_RESNET_ARENA_MODE === 'hybrid';
 assert(!(selfPlay && external), 'Choose one opponent mode');
+assert(!arenaPath || (selfPlay && evaluateOnly), 'Arena requires self-play evaluation');
 const opponent = external ? remoteOpponent(external, process.env.DOTS_RESNET_OPPONENT_TOKEN) : teacher;
-const searchModel = selfPlay ? await loadOnnxAdvice(model, Number(process.env.DOTS_ONNX_THREADS ?? Math.min(6, availableParallelism()))) : null;
-const player = selfPlay ? null : await import('../tests/support/onnx-player.mjs');
+const threads = Number(process.env.DOTS_ONNX_THREADS ?? Math.min(6, availableParallelism()));
+const searchModel = selfPlay ? await loadOnnxAdvice(model, threads) : null;
+const arenaModel = arenaPath ? await loadOnnxAdvice(arenaPath, threads) : null;
+const reuseTree = selfPlay && (process.env.DOTS_RESNET_REUSE_TREE ?? (arenaPath ? '1' : '0')) === '1';
+const player = selfPlay && !arenaHybrid ? null : await import('../tests/support/onnx-player.mjs');
 const simulations = Number(process.env.DOTS_RESNET_SIMULATIONS ?? 100);
+const deepSimulations = Number(process.env.DOTS_RESNET_DEEP_SIMULATIONS ?? simulations);
+const tacticalSimulations = Number(process.env.DOTS_RESNET_TACTICAL_SIMULATIONS ?? simulations);
 assert(Number.isSafeInteger(simulations) && simulations > 0);
+assert(Number.isSafeInteger(deepSimulations) && deepSimulations >= simulations);
+assert(Number.isSafeInteger(tacticalSimulations) && tacticalSimulations >= simulations);
 const runId = randomUUID();
 const reviewLosses = !evaluateOnly && !selfPlay && !external;
 const minimumLoss = size === 10 ? 1 : 3;
@@ -48,12 +58,14 @@ try {
       const start = seed + pair;
       const random = seededRandom(start);
       const exploration = seededRandom((start ^ (learner === RED ? 0x9e3779b9 : 0x85ebca6b)) >>> 0);
+      const searchBudgetRandom = seededRandom((start ^ (learner === RED ? 0x27d4eb2d : 0x165667b1)) >>> 0);
       const game = new DotsGame(size, size);
       const positions = [];
       const losses = [];
       const captureLosses = [];
       const phaseDecisions = new Map();
       let searchRoot;
+      const arenaRoots = {};
       let inferenceMs;
       const statistics = { moves: 0, simulations: 0, reusedVisits: 0, inferences: 0, exactMoves: 0, milliseconds: 0, maxMoveMs: 0 };
       let previousDecision;
@@ -67,13 +79,21 @@ try {
         const request = { ...game.snapshot(), you: NAME[turn], gameId: `resnet-${runId}-${start}-${learner}`,
           moveNo: game.order.length + 1, moveTimeoutMs: budget };
         const searchStarted = performance.now();
-        const search = selfPlay ? await searchResnetMove(game, searchModel, budget, simulations, {
-          root: searchRoot, inferenceMs,
+        const moveSimulations = !evaluateOnly && searchBudgetRandom() < 0.25 ? deepSimulations : simulations;
+        const turnModel = arenaModel && turn !== learner ? arenaModel : searchModel;
+        const search = selfPlay && !arenaHybrid ? await searchResnetMove(game, turnModel, budget, moveSimulations, {
+          root: reuseTree ? (arenaModel ? arenaRoots[turn] : searchRoot) : undefined, inferenceMs,
+          tacticalSimulations, earlyStop: !evaluateOnly,
           random: !evaluateOnly && ply < 0.75 * cells ? exploration : undefined,
           temperature: !evaluateOnly && ply < Math.min(24, Math.ceil(0.15 * cells)) ? 1 : 0,
         }) : null;
         if (search) {
           searchRoot = search.root;
+          if (arenaModel && reuseTree) {
+            arenaRoots[turn] = search.root;
+            const index = search.move.y * size + search.move.x;
+            arenaRoots[opp(turn)] = arenaRoots[opp(turn)]?.edges?.find(edge => edge.index === index)?.node;
+          }
           inferenceMs = search.inferenceMs;
           statistics.moves++;
           statistics.simulations += search.simulations;
@@ -84,7 +104,8 @@ try {
           statistics.milliseconds += elapsed;
           statistics.maxMoveMs = Math.max(statistics.maxMoveMs, elapsed);
         }
-        const move = search ? search.move : turn === learner ? await player.chooseOnnxMove(request) : await opponent(request);
+        const move = search ? search.move : arenaHybrid ? await player.chooseOnnxMove(request, undefined, undefined, turnModel)
+          : turn === learner ? await player.chooseOnnxMove(request) : await opponent(request);
         assert(game.isFree(move?.x, move?.y), 'Игрок вернул недопустимый ход');
         if (evaluateOnly || (ply - 2) % stride !== 0) {
           assert(game.play(move.x, move.y).ok);
@@ -140,7 +161,8 @@ try {
       const margin = game.scoreOf(RED) - game.scoreOf(BLUE);
       const row = {
         version: 1, size, stride, seed: start, learner: NAME[learner], margin,
-        ...(selfPlay ? { source: 'selfplay' } : external ? { source: new URL(external).hostname } : {}),
+        ...(selfPlay ? { source: arenaModel ? 'arena' : 'selfplay' } : external ? { source: new URL(external).hostname } : {}),
+        ...(arenaModel && { arenaMode: arenaHybrid ? 'hybrid' : 'mcts' }),
         ...(selfPlay && { search: statistics }),
         positions: positions.map(({ turn, ...position }) =>
           ({ ...position, value: Math.sign(turn === RED ? margin : -margin) })),

@@ -6,9 +6,9 @@ const modelPath = process.env.DOTS_ONNX_MODEL;
 if (!modelPath) throw new Error('Укажите DOTS_ONNX_MODEL');
 const model = await loadOnnxAdvice(modelPath, Number(process.env.DOTS_ONNX_THREADS ?? 1));
 
-export async function chooseOnnxMove(request, onInference, options) {
+export async function chooseOnnxMove(request, onInference, options, adviser = model) {
   const started = performance.now();
-  const advice = await model.evaluate(request, options);
+  const advice = await adviser.evaluate(request, options);
   const elapsed = performance.now() - started;
   onInference?.(elapsed);
   const budget = requestBudget(request);
