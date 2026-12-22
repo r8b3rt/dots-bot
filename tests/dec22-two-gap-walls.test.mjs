@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs';
+import { DotsGame } from './support/arena-reference.mjs';
+import { buildBoard, applyMove, materialScore, reserveMargin } from '../bot/index.js';
+import { scanField } from '../bot/reserve-v6.js';
+import { preemptTwoGapWall, twoGapRisk } from '../bot/two-gap-defense-v6.js';
+const fixtures = JSON.parse(fs.readFileSync(new URL('./fixtures/dec22-two-gap-walls.json',import.meta.url)));
+for (const fixture of fixtures) for (const mirror of [false,true]) test(`two-gap wall risk reduced at game ${fixture.game} ply ${fixture.ply}, mirror ${mirror}`, () => {
+  const game=new DotsGame(20,20), transform=([x,y])=>[mirror?19-x:x,y];
+  for(const m of fixture.moves) assert.ok(game.play(...transform(m)).ok);
+  const red=fixture.side==='red'?1:2;
+  const {board}=buildBoard({...game.snapshot(),you:fixture.side});
+  const root=scanField(board,20,20,red);
+  const [x,y]=transform(fixture.choice), choice=x+20*y;
+  const play=i=>applyMove(board,i,20,20,1,2,root.masks[2],red).board;
+  assert.equal(preemptTwoGapWall(board,20,20,red,choice,root,-Infinity),-1);
+  const candidate=preemptTwoGapWall(board,20,20,red,choice,root,Infinity);
+  assert.ok(candidate>=0); assert.equal(board[candidate],0);
+  const before=play(choice), after=play(candidate);
+  const old=twoGapRisk(before,20,20,red,Infinity), improved=twoGapRisk(after,20,20,red,Infinity);
+  assert.ok(improved.peak<=old.peak-2);
+  assert.ok(improved.burden<=old.burden);
+  assert.ok(materialScore(after)>=materialScore(before));
+  assert.ok(reserveMargin(after,20,20)>=reserveMargin(before,20,20));
+});
+test('risk deadline returns no partial evidence',()=>{
+  const board=new Uint8Array(100);
+  assert.equal(twoGapRisk(board,10,10,1,-Infinity),null);
+});

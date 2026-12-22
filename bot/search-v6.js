@@ -11,6 +11,7 @@ import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
+import { preemptTwoGapWall } from './two-gap-defense-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -209,6 +210,19 @@ export function chooseMove(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const cut = quietRelief(board,width,height,redCode,request.last,best,
           scanField(board,width,height,redCode),until);
+        if (cut >= 0) remember(coordinates(cut,width));
+      }
+    }
+    // Long two-gap walls are dangerous even before either side has a lead.
+    // Leave the quiet legacy/search choice intact unless a completed, broader
+    // comparison preserves the material and reserve and reduces the exposure.
+    if (board.length >= 100 && board.length <= 1024 && remaining >= 12
+      && board.length - remaining >= 24 && budget >= 330) {
+      const until = Math.min(started + budget * 0.94, started + clockShare,
+        performance.now() + Math.min(230, budget * 0.18));
+      if (performance.now() < until) {
+        const root = scanField(board,width,height,redCode);
+        const cut = preemptTwoGapWall(board,width,height,redCode,best,root,until);
         if (cut >= 0) remember(coordinates(cut,width));
       }
     }
