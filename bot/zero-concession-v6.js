@@ -132,8 +132,7 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
   const occupied=board.length-root.free.length, scale=Math.sqrt(board.length);
   const sparse=occupied<=Math.ceil(scale);
   const mature=occupied*3>=board.length&&materialScore(board)>=Math.max(4,Math.floor(scale*0.4));
-  const established=occupied*3>=board.length&&reserveMargin(board,w,h)>=Math.floor(scale/2);
-  if(!sparse&&!mature&&!established)return -1;
+  if(!sparse&&!mature)return -1;
   const baseline=conceded(board),selected=play(board,choice,OURS,w,h,red);
   const own=enclosed(selected,w,h,OURS), foe=enclosed(selected,w,h,THEIRS);
   if(selected[choice]!==OURS||conceded(selected)>baseline||
@@ -145,12 +144,8 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
   if(sparse&&reserve>Math.max(1,Math.floor(scale/8)))return -1;
   const risk=twoGapRisk(selected,w,h,red,deadline,1);
   if(!risk||!risk.peak)return -1;
-  const sparseDouble=sparse&&risk.peak===2&&risk.burden<=3;
-  const isolated=established&&risk.peak<=2&&(risk.burden===risk.peak||
-    (!attack&&materialScore(board)>=scale&&risk.peak===1&&risk.burden===2));
-  const largeWall=mature&&risk.peak>=6;
-  if(sparse&&!(risk.peak===1&&risk.burden===1)&&!sparseDouble)return -1;
-  if(!sparse&&!isolated&&(!mature||risk.peak<3))return -1;
+  if(sparse&&(risk.peak!==1||risk.burden!==1))return -1;
+  if(mature&&risk.peak<3)return -1;
   const options=new Set();
   for(const a of risk.alarms.slice(0,6)){
     options.add(a.index);
@@ -167,16 +162,12 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
     const cost=Math.max(lostReserve,lostNew);
     const nextAttack=captureMoves(save,w,h,OURS,THEIRS,their,red)[0]?.count??0;
     const attackCost=Math.max(0,attack-nextAttack);
-    if(cost>1||((sparse||isolated)&&cost)||(cost&&attackCost))continue;
-    if(sparseDouble&&attackCost)continue;
+    if(cost>1||(sparse&&cost)||(cost&&attackCost))continue;
     // In a developed game, retain even the current single capture option
     // unless the entire threat is provably removed by the alternative.
     const next=twoGapRisk(save,w,h,red,deadline,1);
     if(!next)break;
     if(next.peak===0)return i;
-    // A substantial wall can be severed even if a separate small gap remains.
-    // Do not pay for this partial defense with any reserve or attack.
-    if(largeWall&&!cost&&!attackCost&&next.peak<=1&&next.burden<=2)return i;
   }
   return -1;
 }
