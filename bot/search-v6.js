@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -267,6 +267,16 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       }
     }
     return coordinates(best, width);
+  }
+  // A concrete major fork in a tied developed position gets its own
+  // completed proof before time-sensitive legacy candidate selection.
+  const scale=Math.sqrt(board.length),occupied=board.length-remaining;
+  if(board.length>=100&&board.length<=1024&&occupied>=3*scale&&occupied<=5*scale&&
+    budget>=330&&materialScore(board)===0&&reserveMargin(board,width,height)>=scale/2){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(220,budget*0.25));
+    const cut=guardNeutralWall(board,width,height,redCode,request.last,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   // Protect an existing winning position before the broader search can
   // consume the clock on a quiet move. A qualified fork is fully checked.

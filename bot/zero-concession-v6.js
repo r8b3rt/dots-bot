@@ -1,5 +1,6 @@
 import { applyMove, captureMoves, enclosed, materialScore, reserveMargin } from './index.js';
 
+import { proveForkGain } from './fork-defense.js';
 import { twoGapRisk } from './two-gap-defense-v6.js';
 
 const OURS = 1, THEIRS = 2;
@@ -329,6 +330,35 @@ export function guardEstablishedReserve(board,w,h,red,choice,root,deadline){
       !retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
     const r=twoGapRisk(save,w,h,red,deadline,1);
     if(r&&r.peak===0)return i;
+  }
+  return -1;
+}
+
+// Reserve a small deterministic proof budget before the legacy search can
+// choose a speculative attack instead of cutting an already forced wall.
+// Only a tied, developed position with an intact reserve is eligible.
+export function guardNeutralWall(board,w,h,red,last,root,deadline) {
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  const reserve=reserveMargin(board,w,h),limit=Math.max(7,Math.ceil(scale/3));
+  if(!last||occupied<3*scale||occupied>5*scale||materialScore(board)!==0||
+    reserve<scale/2||root.captures[OURS].length||root.captures[THEIRS].length)return -1;
+  const origin=last[0]+last[1]*w;
+  if(board[origin]!==THEIRS)return -1;
+  const sim=(b,i,c)=>play(b,i,c,w,h,red);
+  for(const pivot of nearby(origin,w,h,1)){
+    if(performance.now()>=deadline)return -1;
+    if(board[pivot]||root.masks[OURS][pivot])continue;
+    const prep=sim(board,pivot,THEIRS);
+    if(prep[pivot]!==THEIRS||materialScore(prep)!==0)continue;
+    const ends=hostileCaptures(prep,w,h,red).filter(m=>m.count>=limit);
+    if(ends.length<2)continue;
+    const save=sim(board,pivot,OURS);
+    if(save[pivot]!==OURS||materialScore(save)<0||reserveMargin(save,w,h)<reserve||
+      !retainsReserve(root,board,save,pivot,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const safe=twoGapRisk(save,w,h,red,deadline,1);
+    if(!safe||safe.peak>2||safe.burden>2)continue;
+    const gain=proveForkGain(prep,THEIRS,ends.map(m=>m.index),sim,deadline,4);
+    if(gain===4&&performance.now()<deadline)return pivot;
   }
   return -1;
 }
