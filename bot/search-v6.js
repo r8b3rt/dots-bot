@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeForkCounterattack } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -240,15 +240,6 @@ function chooseMoveCore(request, { checkpoint } = {}) {
           remember(coordinates(fork,width));
           return coordinates(best,width);
         }
-      }
-    }
-    if(!alreadyProtected&&board.length>=100&&board.length<=1024&&budget>=330&&
-      board.length-remaining>=Math.sqrt(board.length)&&remaining*4>=board.length*3&&materialScore(board)===0) {
-      const until=Math.min(started+budget*0.96,started+clockShare,performance.now()+Math.min(220,budget*0.23));
-      if(performance.now()<until) {
-        const root=scanField(board,width,height,redCode);
-        const cut=activeForkCounterattack(board,width,height,redCode,request.last,best,root,until);
-        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
       }
     }
     // Do not steal time from established tactical and reserve guards.

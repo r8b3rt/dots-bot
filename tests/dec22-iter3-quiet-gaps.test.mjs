@@ -35,9 +35,6 @@ for(const f of fixtures.filter(f=>Number(f.game)>=26))test(`full search avoids r
  const game=new DotsGame(20,20);
  for(const m of f.moves)assert.ok(game.play(...m).ok);
  const result=chooseMove({...game.snapshot(),you:f.side,timeLeftMs:900000,moveTimeoutMs:1000});
- // Replay 27 is now protected by an active 12-point counterattack,
- // rather than the rejected passive 156 cut. Its all-reply fork safety
- // is checked in dec22-active-counterattack.test.mjs.
- const [x,y]=Number(f.game)===27?[18,2]:f.newPeak===null?f.choice:[10,5];
+ const [x,y]=f.newPeak===null?f.choice:[10,5];
  assert.deepEqual(result,{x,y});
 });
