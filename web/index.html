@@ -222,6 +222,10 @@
     .replay-info dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
     .replay-info .red { color: var(--red); }
     .replay-info .blue { color: var(--blue); }
+    #importHelp, #importChoice, #fileStatus { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+    #importChoice select { width: 100%; min-width: 0; }
+    #quickImport { white-space: normal; }
+    #play-files:target { scroll-margin-top: 1rem; }
     .duel-side {
       min-width: 0; margin: 0; display: grid; gap: .55rem;
       border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px 11px;
@@ -278,6 +282,7 @@
       /* One reading order for touch: play, adjust the match, inspect it. */
       .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'board' 'settings' 'journal' 'replay' 'charts' 'files'; reading-flow: grid-rows; }
       .layout > .stack { display: contents; }
+      body[data-replay-view] .layout { grid-template-areas: 'board' 'replay' 'settings' 'files' 'journal' 'charts'; }
       #play-board { grid-area: board; }
       #play-settings { grid-area: settings; }
       #play-journal { grid-area: journal; }
@@ -299,6 +304,7 @@
       .player-header-tools { display: contents; }
       .player-header-tools :is(button, a) { white-space: normal; }
       .player-header-tools .menu-link { grid-area: 1 / 2; justify-self: end; padding-inline: 8px; }
+      .player-header-tools #quickImport { grid-area: 3 / 1 / 3 / 3; justify-self: stretch; justify-content: center; min-height: 44px; }
       .player-header-tools #keys { grid-area: 2 / 2; justify-self: end; min-width: 44px; }
       .player-header-tools .menu-preferences { grid-area: 2 / 1 / 2 / 3; justify-self: start; gap: 4px; max-width: calc(100% - 48px); }
       .player-header-tools .theme-switch { grid-template-columns: repeat(3, clamp(34px, 10.1vw, 42px)); }
@@ -370,6 +376,7 @@
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12h4l2.4-5.8 4 11.6 2.5-5.8h6.1"/><path class="motion-slash" d="m4 20 16-16"/></svg>
         </button>
       </div>
+      <button id="quickImport" type="button" class="menu-link">Загрузить игру JSON</button>
       <button id="keys" type="button" aria-label="Горячие клавиши">?</button>
     </nav>
   </header>
@@ -545,9 +552,11 @@
         </div>
       </details>
 
-      <div class="card controls file-actions">
+      <div class="card controls file-actions" id="play-files">
+        <p id="importHelp" class="notice">Откройте запись с сайта или арены. Файл проверяется в браузере и не отправляется на сервер.</p>
+        <label id="importChoice" class="field" hidden>Партия из архива <select id="importGame"></select></label>
         <button id="download" type="button">Скачать JSON</button>
-        <button id="upload" type="button">Открыть JSON</button>
+        <button id="upload" type="button">Загрузить игру JSON</button>
         <input id="file" type="file" accept=".json,application/json" hidden>
         <p id="fileStatus" class="notice" role="status" hidden></p>
       </div>
@@ -558,7 +567,7 @@
     <h2 id="keyTitle">Горячие клавиши</h2>
     <ul>
       <li id="playOnlyKeys">Z — отменить, N — новая партия</li>
-      <li>H — угрозы, T — тема, ? — эта справка</li>
+      <li id="generalKeys">H — угрозы, T — тема, ? — эта справка</li>
       <li>+ / − — масштаб, стрелки — прокрутка</li>
       <li id="boardKeys">На поле стрелки перемещают курсор, Enter ставит точку</li>
       <li>Пробел — воспроизвести или поставить повтор на паузу</li>
@@ -1518,6 +1527,7 @@
   }
 
   function serialise(game) {
+    if (game.arenaSource) return game.arenaSource;
     const { n, mode, human, address, timeout, chance, end } = game;
     const steps = game.frames.slice(1).map(({ index, elapsed, spent, error, random }) => ({
       point: index < 0 ? null : coord(game, index), elapsed, spent, error, random,
@@ -1534,7 +1544,94 @@
     return url.href.replace(/\/+$/, '');
   }
 
-  async function parseReplay(data) {
+  // Reconstruct from legal moves; never trust supplied board state or score.
+  async function parseArenaReplay(data, stillCurrent = () => true) {
+    const invalid = (message = 'Некорректная запись арены.') => { throw new Error(message); };
+    const n = data?.field?.width;
+    if (!Number.isInteger(n) || n < 1 || n > 150 || data.field.height !== n
+      || !Array.isArray(data.moves) || !data.moves.length || data.moves.length > 4 * n * n + 20) invalid();
+    const game = makeGame({ n, mode: 'local' });
+    const text = value => typeof value === 'string' ? value.slice(0, 120) : '';
+    const dates = value => Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000 ? value : null;
+    const validPoint = p => Array.isArray(p) && p.length === 2 && p.every(Number.isSafeInteger)
+      && p.every(v => v >= 0 && v < n);
+    const checkScore = (value, label) => {
+      if (value == null) return;
+      if (value.red !== game.stats.score.red || value.blue !== game.stats.score.blue) invalid('Счёт не совпадает с правилами арены: ' + label + '.');
+    };
+    const place = (p, color, elapsed = null) => {
+      if (!validPoint(p) || !free(game, ...p) || game.ended) invalid('Недопустимый ход №' + (game.placed + 1) + '.');
+      game.turn = color;
+      advance(game, { index: p[1] * n + p[0], elapsed, spent: 0 });
+    };
+    let yieldAt = Date.now() + 12;
+    let label, red, blue, status, date = dates(data.startedAt), own = null, source = data;
+    if (Array.isArray(data.moves[0])) {
+      if (data.moves.length > n * n || !['A', 'B'].includes(data.red)) invalid();
+      red = text(data[data.red]?.name) || data.red;
+      blue = text(data[data.red === 'A' ? 'B' : 'A']?.name) || (data.red === 'A' ? 'B' : 'A');
+      label = 'Арена · турнир';
+      for (const [i, move] of data.moves.entries()) {
+        if (!Array.isArray(move) || move.length !== 3 || move[0] !== (i % 2 ? 2 : 1)) invalid('Нарушена очередность ходов №' + (i + 1) + '.');
+        place(move.slice(1), move[0] === 1 ? 'red' : 'blue');
+        if (i % 40 === 39 || Date.now() >= yieldAt) { await new Promise(resolve => setTimeout(resolve, 0)); if (!stillCurrent()) throw new Error('Импорт отменён'); yieldAt = Date.now() + 12; }
+      }
+      checkScore({ red: data.red === 'A' ? data.scoreA : data.scoreB, blue: data.red === 'A' ? data.scoreB : data.scoreA }, 'итог');
+      status = game.ended ? 'Завершена' : 'Запись неполной партии';
+      if (game.ended && data.winner != null && data.winner !== (game.end.winner === 'red' ? data.red : game.end.winner === 'blue' ? (data.red === 'A' ? 'B' : 'A') : null)) invalid('Победитель не совпадает с итогом.');
+    } else {
+      if (data.schemaVersion !== 1 || !['red', 'blue'].includes(data.you)) invalid();
+      own = data.you;
+      let start = 0;
+      for (let i = 1; i < data.moves.length; i++) {
+        if (data.moves[i]?.moveNo <= data.moves[i - 1]?.moveNo) {
+          if (data.moves[i]?.moveNo !== (own === 'red' ? 1 : 2)) invalid('Нарушен порядок ходов.');
+          start = i;
+        }
+      }
+      const moves = data.moves.slice(start);
+      if (moves[0]?.moveNo !== (own === 'red' ? 1 : 2)) invalid('В архиве отсутствует начало партии.');
+      if (start) {
+        source = { ...data, moves, startedAt: moves[0].receivedAt };
+        date = dates(moves[0].receivedAt);
+      }
+      const foe = other(own);
+      red = own === 'red' ? 'Наш бот' : text(data.opponentDomain) || 'Соперник';
+      blue = own === 'blue' ? 'Наш бот' : text(data.opponentDomain) || 'Соперник';
+      label = String(data.gameId ?? '').startsWith('sandbox') ? 'Арена · песочница' : 'Арена · журнал бота';
+      for (const [i, move] of moves.entries()) {
+        if (!move || move.you !== own || move.field?.width !== n || move.field?.height !== n
+          || !Number.isSafeInteger(move.moveNo) || move.moveNo < 1 || move.moveNo > n * n
+          || move.status !== 200 || !move.move) invalid('Некорректный ответ бота в записи №' + (i + 1) + '.');
+        if (move.moveNo === game.placed + 2) {
+          place(move.last, foe);
+        } else if (move.moveNo === game.placed + 1) {
+          if (!i && own === 'red' && move.last == null) { /* first turn */ }
+          else if (validPoint(move.last) && game.last && move.last.every((v, j) => v === game.last[j])) game.skips++;
+          else invalid('Неподтверждённый пропуск или отсутствующий ход №' + move.moveNo + '.');
+        } else invalid('В записи отсутствуют ходы перед №' + move.moveNo + '.');
+        checkScore(move.score, 'ход ' + move.moveNo + ' до ответа');
+        const elapsed = move.latencyMs ?? move.durationMs;
+        if (elapsed != null && (!Number.isFinite(elapsed) || elapsed < 0)) invalid();
+        place([move.move.x, move.move.y], own, elapsed ?? null);
+        checkScore(move.scoreAfter, 'ход ' + move.moveNo);
+        if (i % 40 === 39 || Date.now() >= yieldAt) { await new Promise(resolve => setTimeout(resolve, 0)); if (!stillCurrent()) throw new Error('Импорт отменён'); yieldAt = Date.now() + 12; }
+      }
+      checkScore(data.finalScore, 'итог записи');
+      status = game.ended ? 'Завершена' : 'Запись заканчивается последним ответом бота';
+      if (game.skips) status += ' · пропуски соперника: ' + game.skips;
+      if (start) status += ' · последний матч из повторно использованного ID';
+    }
+    game.mode = 'arena';
+    game.human = own ? other(own) : 'red';
+    game.imported = true;
+    game.arenaSource = source;
+    game.arenaMeta = { label, red, blue, status, date };
+    return game;
+  }
+
+  async function parseReplay(data, stillCurrent = () => true) {
+    if (data?.field && Array.isArray(data.moves)) return parseArenaReplay(data, stillCurrent);
     const { settings: options, steps, end } = data ?? {};
     const invalid = () => { throw new Error('Некорректный файл записи партии.'); };
     if (data?.version !== 1 || !options || !Array.isArray(steps)) invalid();
@@ -1544,6 +1641,7 @@
       || !Number.isInteger(chance) || chance < 0 || chance > 100
       || steps.length > 2 * n * n + MAX_MISSES) invalid();
     const game = makeGame({ n, mode, human, address: httpAddress(address), timeout, chance });
+    let yieldAt = Date.now() + 12;
     for (const [i, step] of steps.entries()) {
       if (!step || game.ended) invalid();
       const { point, elapsed, spent, error, random } = step;
@@ -1554,7 +1652,7 @@
         || (random && !bot) || (point === null && (!bot || !['http', 'project', 'duel'].includes(mode) || !error))) invalid();
       if (point !== null && (!Array.isArray(point) || point.length !== 2 || !free(game, ...point) || error)) invalid();
       advance(game, { index: point === null ? -1 : point[1] * n + point[0], elapsed, spent, error, random });
-      if (i % 40 === 39) await new Promise((resolve) => setTimeout(resolve, 0));
+      if (i % 40 === 39 || Date.now() >= yieldAt) { await new Promise(resolve => setTimeout(resolve, 0)); if (!stillCurrent()) throw new Error('Импорт отменён'); yieldAt = Date.now() + 12; }
     }
     if (game.ended) {
       if (end?.reason !== game.end.reason || end?.winner !== game.end.winner) invalid();
@@ -1576,19 +1674,25 @@
     return game;
   }
 
-  function setArchiveMode() {
+  function setArchiveMode(returnTo = '/developer') {
     archiveMode = true;
+    document.body?.setAttribute?.('data-replay-view', '');
+    $('play-settings').after?.($('play-files'));
     $('settings').hidden = true;
     $('settings').inert = true;
     $('settingsTitle').textContent = 'Информация о партии';
     $('replayInfo').hidden = false;
     document.querySelector('a[href="#play-settings"]').textContent = 'Матч';
-    $('playerMenuLink').textContent = 'В панель разработчика';
-    $('playerMenuLink').href = '/developer';
+    $('playerMenuLink').textContent = returnTo === '/developer' ? 'В панель разработчика' : 'К режиму игрока';
+    $('playerMenuLink').href = returnTo;
     $('playOnlyKeys').hidden = true;
     $('boardKeys').textContent = 'На поле стрелки перемещают курсор';
+    $('generalKeys').textContent = 'T — тема, ? — эта справка';
     canvas.setAttribute('aria-label', 'Поле записи партии. Стрелки перемещают курсор.');
     $('territory').textContent = 'Показать захват';
+    $('threats').hidden = true;
+    threatsOn = false;
+    threats = null;
   }
 
   function updateReplayInfo(game) {
@@ -1597,6 +1701,18 @@
     const bot = game.mode === 'project' ? 'Наш бот' : game.mode === 'random' ? 'Случайный бот' : 'HTTP-бот';
     const participant = color => game.mode === 'local' ? 'Игрок' : game.mode === 'duel' ? 'Бот' : game.human === color ? 'Игрок' : bot;
     const status = { active: 'Ещё идёт (снимок записи)', left: 'Прервана', resigned: 'Сдача', finished: 'Завершена' };
+    if (game.arenaMeta) {
+      const { label, red, blue, status: recorded, date } = game.arenaMeta;
+      $('recordMode').textContent = label;
+      $('recordSize').textContent = game.n + ' × ' + game.n;
+      $('recordRed').textContent = red;
+      $('recordBlue').textContent = blue;
+      $('recordDate').textContent = date == null ? '—' : new Date(date).toLocaleString('ru-RU');
+      $('recordMoves').textContent = game.placed;
+      $('recordScore').textContent = game.stats.score.red + ' : ' + game.stats.score.blue;
+      $('recordResult').textContent = recorded + (game.ended ? ' · ' + (game.end.winner ? 'победили ' + names[game.end.winner].toLowerCase() : 'ничья') : '');
+      return;
+    }
     $('recordMode').textContent = modes[game.mode];
     $('recordSize').textContent = game.n + ' × ' + game.n;
     $('recordRed').textContent = participant('red');
@@ -1938,7 +2054,35 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
     click('upload', () => $('file').click());
-    let importNumber = 0;
+    click('quickImport', () => $('file').click());
+    let importNumber = 0, importGames = [];
+    async function importGame(data, current, previous) {
+      const game = await parseReplay(data, () => current === importNumber && state === previous);
+      if (current !== importNumber || state !== previous) return false;
+      if (!state.ended && !state.imported && state.frames.length > 1 && !confirm('Открыть запись вместо текущей партии?')) {
+        announce('fileStatus', '');
+        return false;
+      }
+      cancelDuelTimer();
+      pending?.abort();
+      pending = animation = review = null;
+      stopPlayback();
+      if (!state.ended) notifyGameEnd(state);
+      if (!archiveMode) setArchiveMode(hostedPlayer ? '/play' : './index.html');
+      state = game;
+      updateReplayInfo(game);
+      rebuildJournal();
+      fitBoard();
+      inspect(0);
+      revealBoardOnMobile();
+      announce('fileStatus', 'Запись открыта · ходов: ' + (state.frames.length - 1));
+      return true;
+    }
+    function importError(error, current) {
+      if (current !== importNumber) return;
+      announce('fileStatus', error.name === 'SyntaxError' ? 'Не удалось прочитать JSON.' : error.message);
+      $('fileStatus').scrollIntoView?.({ block: 'nearest' });
+    }
     on('file', 'change', async () => {
       const file = $('file').files[0];
       $('file').value = '';
@@ -1947,28 +2091,32 @@
       const previous = state;
       try {
         if (file.size > 16 * 1024 * 1024) throw new Error('Файл больше 16 МБ.');
-        announce('fileStatus', 'Загружаем запись…');
-        const game = await parseReplay(JSON.parse(await file.text()));
+        announce('fileStatus', 'Проверяем запись…');
+        const data = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
         if (current !== importNumber || state !== previous) return;
-        if (!state.ended && !state.imported && state.frames.length > 1 && !confirm('Открыть запись вместо текущей партии?')) {
-          announce('fileStatus', '');
-          return;
+        const bundle = data?.games && typeof data.games === 'object' && !Array.isArray(data.games);
+        const games = bundle ? Object.entries(data.games) : [];
+        if (bundle && (!games.length || games.length > 1000)) throw new Error('Архив должен содержать от 1 до 1000 партий.');
+        importGames = games;
+        $('importGame').replaceChildren();
+        for (const [index, [id, match]] of games.entries()) {
+          const option = document.createElement('option');
+          option.value = String(index);
+          option.textContent = (typeof match?.A?.name === 'string' && typeof match?.B?.name === 'string'
+            ? match.A.name.slice(0, 80) + ' — ' + match.B.name.slice(0, 80) : id.slice(0, 80)) + ' · ' + (index + 1);
+          $('importGame').append(option);
         }
-        pending?.abort();
-        pending = animation = review = null;
-        stopPlayback();
-        if (!state.ended) notifyGameEnd(state);
-        state = game;
-        updateReplayInfo(game);
-        rebuildJournal();
-        fitBoard();
-        inspect(0);
-        revealBoardOnMobile();
-        announce('fileStatus', `Запись открыта · ходов: ${state.frames.length - 1}`);
-      } catch (error) {
-        if (current !== importNumber) return;
-        announce('fileStatus', error.name === 'SyntaxError' ? 'Не удалось прочитать JSON.' : error.message);
-      }
+        $('importChoice').hidden = games.length < 2;
+        await importGame(bundle ? games[0][1] : data, current, previous);
+      } catch (error) { importError(error, current); }
+    });
+    on('importGame', 'change', async () => {
+      const current = ++importNumber;
+      const match = importGames[Number($('importGame').value)];
+      if (!match) return;
+      announce('fileStatus', 'Проверяем запись…');
+      try { await importGame(match[1], current, state); }
+      catch (error) { importError(error, current); }
     });
 
     // Сохранённая в bfcache страница может продолжить ту же партию.
@@ -2011,7 +2159,7 @@
         '-': () => zoomBy(1 / 1.24), '−': () => zoomBy(1 / 1.24),
         '?': () => $('keyHelp').showModal(), ' ': startPlayback,
       };
-      if (archiveMode && ['n', 'z'].includes(event.key.toLowerCase())) return;
+      if (archiveMode && ['n', 'z', 'h'].includes(event.key.toLowerCase())) return;
       const command = commands[event.key.toLowerCase()];
       if (!command) return;
       event.preventDefault();
@@ -2062,15 +2210,22 @@
   if (document.documentElement) {
     const query = new URLSearchParams(location.search);
     const archived = document.body.hasAttribute('data-hosted-player') && query.has('siteReplay');
-    if (archived) setArchiveMode();
+    const localImport = hostedPlayer && query.get('importReplay') === 'developer';
+    if (archived || localImport) setArchiveMode();
     bindControls();
-    if (!archived) bindProjectBotStatus();
+    if (!archived && !localImport) bindProjectBotStatus();
     syncSettings();
     startGame({ n: 20, mode: 'local' });
     if (archived) {
       state.imported = true;
       inspect(0);
       void openArchivedReplay(query.get('siteReplay'));
+    } else if (localImport) {
+      state.imported = true;
+      inspect(0);
+      $('recordResult').textContent = 'Выберите файл JSON';
+      $('play-files').scrollIntoView({ block: 'center' });
+      $('upload').focus({ preventScroll: true });
     }
     console.table(Rules.checks());
   } else {
