@@ -145,7 +145,8 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
   const risk=twoGapRisk(selected,w,h,red,deadline,1);
   if(!risk||!risk.peak)return -1;
   if(sparse&&(risk.peak!==1||risk.burden!==1))return -1;
-  if(mature&&risk.peak<3)return -1;
+  const secureLead=mature&&occupied*2>=board.length&&materialScore(board)>=scale&&reserve>=Math.floor(scale/2)&&!attack&&risk.peak<=2&&risk.burden<=2;
+  if(mature&&risk.peak<3&&!secureLead)return -1;
   const options=new Set();
   for(const a of risk.alarms.slice(0,6)){
     options.add(a.index);
@@ -162,7 +163,7 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
     const cost=Math.max(lostReserve,lostNew);
     const nextAttack=captureMoves(save,w,h,OURS,THEIRS,their,red)[0]?.count??0;
     const attackCost=Math.max(0,attack-nextAttack);
-    if(cost>1||(sparse&&cost)||(cost&&attackCost))continue;
+    if(cost>1||((sparse||secureLead)&&cost)||(cost&&attackCost))continue;
     // In a developed game, retain even the current single capture option
     // unless the entire threat is provably removed by the alternative.
     const next=twoGapRisk(save,w,h,red,deadline,1);
@@ -170,4 +171,49 @@ export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
     if(next.peak===0)return i;
   }
   return -1;
+}
+
+// A speculative attack may invite a defensive placement that opens another
+// wall at the same time. Only intervene in a specific double-front pattern:
+// a real concession fork and an independent major wall after the opponent
+// blocks our single attack. Compare the follow-up defense in both lines.
+export function preemptCounterblock(board,w,h,red,choice,root,deadline) {
+  const scale=Math.sqrt(board.length),material=materialScore(board);
+  if(board[choice]||material<=0||board.length-root.free.length<board.length/3||
+    reserveMargin(board,w,h)<Math.floor(scale/2)||root.captures[OURS].length||
+    root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const baseline=conceded(board),selected=play(board,choice,OURS,w,h,red);
+  if(selected[choice]!==OURS||materialScore(selected)!==material||hostileCaptures(selected,w,h,red).length)return -1;
+  const attacks=captureMoves(selected,w,h,OURS,THEIRS,enclosed(selected,w,h,THEIRS),red);
+  if(attacks.length!==1||attacks[0].count<2||attacks[0].count>4)return -1;
+  const risk=twoGapRisk(selected,w,h,red,deadline,1);
+  if(!risk||risk.peak!==1||risk.burden!==2)return -1;
+  const block=attacks[0].index,shared=risk.alarms.find(a=>a.endings.length===2);
+  if(!shared||board[shared.index]||shared.index===block)return -1;
+  const reply=play(selected,block,THEIRS,w,h,red);
+  if(reply[block]!==THEIRS||conceded(reply)>baseline)return -1;
+  const afterBlock=twoGapRisk(reply,w,h,red,deadline,1);
+  if(!afterBlock||afterBlock.peak<5)return -1;
+  const large=afterBlock.alarms.find(a=>a.count===afterBlock.peak&&a.endings.length>=2);
+  if(!large||large.index===shared.index)return -1;
+  const forced=play(reply,shared.index,THEIRS,w,h,red);
+  // This is a geometric fork in the blocked line; verify actual concessions
+  // with an independent all-reply proof, not a net-material estimate.
+  if(!provesConcessionFork(forced,hostileCaptures(forced,w,h,red),w,h,red,baseline,deadline))return -1;
+  if(performance.now()>=deadline)return -1;
+  const cut=shared.index,save=play(board,cut,OURS,w,h,red);
+  if(save[cut]!==OURS||conceded(save)>baseline||materialScore(save)<material||
+    reserveMargin(save,w,h)<reserveMargin(selected,w,h)||!retainsReserve(root,board,save,cut,w,h)||
+    hostileCaptures(save,w,h,red).length)return -1;
+  const before=twoGapRisk(save,w,h,red,deadline,1);
+  if(!before||before.peak!==0)return -1;
+  const blockedSave=play(save,block,THEIRS,w,h,red);
+  if(blockedSave[block]!==THEIRS||conceded(blockedSave)>baseline)return -1;
+  if(blockedSave[large.index])return -1;
+  const continuation=play(blockedSave,large.index,OURS,w,h,red);
+  if(continuation[large.index]!==OURS||conceded(continuation)>baseline||
+    materialScore(continuation)<material||reserveMargin(continuation,w,h)<reserveMargin(selected,w,h)||
+    !retainsReserve(root,board,continuation,cut,w,h)||hostileCaptures(continuation,w,h,red).length)return -1;
+  const rest=twoGapRisk(continuation,w,h,red,deadline,1);
+  return rest&&rest.peak===0?cut:-1;
 }

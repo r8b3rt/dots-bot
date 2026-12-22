@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import fs from 'node:fs';
+import {DotsGame} from './support/arena-reference.mjs';
+import {buildBoard,applyMove,materialScore,reserveMargin,captureMoves,enclosed} from '../bot/index.js';
+import {scanField} from '../bot/reserve-v6.js';
+import {preemptCounterblock,preemptQuietGap} from '../bot/zero-concession-v6.js';
+import {twoGapRisk} from '../bot/two-gap-defense-v6.js';
+import {chooseMove} from '../bot/search-v6.js';
+const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec22-counterblock.json',import.meta.url)));
+for(const f of fixtures) test(`integrated counterblock: replay ${f.game} ply ${f.ply}`,t=>{
+ t.mock.method(performance,'now',()=>0);
+ const game=new DotsGame(20,20);
+ for(const m of f.moves)assert.ok(game.play(...m).ok);
+ const result=chooseMove({...game.snapshot(),you:f.side,timeLeftMs:900000,moveTimeoutMs:1000});
+ assert.deepEqual(result,{x:f.newMove[0],y:f.newMove[1]});
+});
+for(const f of fixtures.filter(f=>f.choice.join()!=f.newMove.join()))for(const mirror of [false,true])test(`safe counterblock or late cut: replay ${f.game} ply ${f.ply} mirror ${mirror}`,()=>{
+ const game=new DotsGame(20,20),red=f.side==='red'?1:2,xform=x=>mirror?19-x:x;
+ for(const [x,y,c] of f.moves)assert.ok(game.play(xform(x),y,c).ok);
+ const {board}=buildBoard({...game.snapshot(),you:f.side}),root=scanField(board,20,20,red),choice=xform(f.choice[0])+20*f.choice[1];
+ const fn=f.ply===153?preemptCounterblock:preemptQuietGap;
+ const cut=fn(board,20,20,red,choice,root,Infinity);
+ assert.ok(cut>=0&&cut!==choice);
+ const play=i=>applyMove(board,i,20,20,1,2,root.masks[2],red).board;
+ const old=play(choice),next=play(cut),own=enclosed(next,20,20,1),foe=enclosed(next,20,20,2);
+ assert.ok(materialScore(next)>=materialScore(old));
+ assert.ok(reserveMargin(next,20,20)>=reserveMargin(old,20,20));
+ assert.ok(!root.masks[1].some((v,j)=>v&&!root.masks[2][j]&&!board[j]&&j!==cut&&(!own[j]||foe[j])));
+ assert.equal(captureMoves(next,20,20,2,1,own,red).length,0);
+ assert.equal(twoGapRisk(next,20,20,red,Infinity,1).peak,0);
+ assert.equal(fn(board,20,20,red,choice,root,0),-1);
+});
