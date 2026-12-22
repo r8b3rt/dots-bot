@@ -229,13 +229,13 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       }
     }
     if (!alreadyProtected && board.length >= 100 && board.length <= 1024 && remaining >= 8
-      && board.length - remaining >= 16 && budget >= 330) {
+      && board.length - remaining >= 8 && budget >= 330) {
       const until = Math.min(started + budget * 0.94, started + clockShare,
         performance.now() + Math.min(145,budget*0.15));
       if (performance.now() < until) {
         const root=scanField(board,width,height,redCode);
         const cut=preemptQuietGap(board,width,height,redCode,best,root,until);
-        const fork=cut>=0?cut:preemptConcessionFork(board,width,height,redCode,request.last,best,root,until);
+        const fork=cut>=0?cut:board.length-remaining>=16?preemptConcessionFork(board,width,height,redCode,request.last,best,root,until):-1;
         if(fork>=0) {
           remember(coordinates(fork,width));
           return coordinates(best,width);
