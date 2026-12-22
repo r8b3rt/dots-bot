@@ -234,10 +234,10 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         performance.now() + Math.min(145,budget*0.15));
       if (performance.now() < until) {
         const root=scanField(board,width,height,redCode);
-        const quiet=preemptQuietGap(board,width,height,redCode,best,root,until);
-        const cut=quiet>=0?quiet:preemptConcessionFork(board,width,height,redCode,request.last,best,root,until);
-        if(cut>=0) {
-          remember(coordinates(cut,width));
+        const cut=preemptQuietGap(board,width,height,redCode,best,root,until);
+        const fork=cut>=0?cut:preemptConcessionFork(board,width,height,redCode,request.last,best,root,until);
+        if(fork>=0) {
+          remember(coordinates(fork,width));
           return coordinates(best,width);
         }
       }

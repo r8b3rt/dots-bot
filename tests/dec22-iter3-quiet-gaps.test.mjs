@@ -6,6 +6,7 @@ import {buildBoard,applyMove,materialScore,reserveMargin,captureMoves,enclosed} 
 import {scanField} from '../bot/reserve-v6.js';
 import {preemptQuietGap} from '../bot/zero-concession-v6.js';
 import {twoGapRisk} from '../bot/two-gap-defense-v6.js';
+import {chooseMove} from '../bot/search-v6.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec22-iter3-quiet-gaps.json',import.meta.url)));
 for(const f of fixtures) for(const mirror of [false,true]) test(`early wall: replay ${f.game} ply ${f.ply} mirror ${mirror}`,()=>{
  const game=new DotsGame(20,20), red=f.side==='red'?1:2, xform=x=>mirror?19-x:x;
@@ -24,4 +25,16 @@ for(const f of fixtures) for(const mirror of [false,true]) test(`early wall: rep
  assert.ok(!root.masks[1].some((v,j)=>v&&!root.masks[2][j]&&!board[j]&&j!==cut&&(!own[j]||foe[j])));
  assert.equal(captureMoves(next,20,20,2,1,own,red).length,0);
  assert.equal(preemptQuietGap(board,20,20,red,choice,root,0),-1);
+});
+
+// End-to-end checks at the first divergence from the stronger version.
+// Retain the three established developments and the one successful sparse
+// opening, without storing any opponent identifier in the decision path.
+for(const f of fixtures.filter(f=>Number(f.game)>=26))test(`full search avoids regressive opening: replay ${f.game}`,t=>{
+ t.mock.method(performance,'now',()=>0);
+ const game=new DotsGame(20,20);
+ for(const m of f.moves)assert.ok(game.play(...m).ok);
+ const result=chooseMove({...game.snapshot(),you:f.side,timeLeftMs:900000,moveTimeoutMs:1000});
+ const [x,y]=f.newPeak===null?f.choice:[10,5];
+ assert.deepEqual(result,{x,y});
 });
