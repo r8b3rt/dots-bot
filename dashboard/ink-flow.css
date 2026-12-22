@@ -1,4 +1,16 @@
 /* Shared surfaces, theme controls and a lightweight pigment canvas. */
+:root { --dots-brand-image: url("./brand-light.svg"); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --dots-brand-image: url("./brand-dark.svg"); }
+}
+:root[data-theme="dark"] { --dots-brand-image: url("./brand-dark.svg"); }
+:root[data-theme="light"] { --dots-brand-image: url("./brand-light.svg"); }
+.dots-brand-icon {
+  display: block; flex: none; inline-size: var(--brand-size, 44px);
+  block-size: var(--brand-size, 44px);
+  background: var(--dots-brand-image) center / contain no-repeat;
+  forced-color-adjust: none;
+}
 .ink-backdrop {
   position: fixed; inset: 0; z-index: -2; overflow: hidden;
   pointer-events: none; isolation: isolate;

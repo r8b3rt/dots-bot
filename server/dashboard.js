@@ -58,7 +58,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
   const isLogin = isDeveloper && !signedIn;
   const type = isPage ? 'text/html; charset=utf-8' : TYPES.get(path.extname(relative));
   if (!type) return false;
-  if (!isPage && !['favicon.svg', 'theme.css', 'theme-preference.js', 'ink-flow.css', 'ink-pointer.js', 'atlas.svg', 'menu-replay.js', 'backdrop-motifs.js'].includes(relative)) return false;
+  if (!isPage && !['favicon.svg', 'brand-dark.svg', 'brand-light.svg', 'theme.css', 'theme-preference.js', 'ink-flow.css', 'ink-pointer.js', 'atlas.svg', 'menu-replay.js', 'backdrop-motifs.js'].includes(relative)) return false;
   const root = isPlayer ? WEB_ROOT : ROOT;
   const rootPrefix = root + path.sep;
   const filename = isLogin ? 'login.html' : isDeveloper || isPlayer ? 'index.html' : relative || 'menu.html';

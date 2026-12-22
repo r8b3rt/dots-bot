@@ -41,7 +41,7 @@
     header { justify-content: space-between; padding: 12px 0 18px; gap: 12px; }
     header nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand img { width: 34px; height: 34px; }
+    .player-header .brand { --brand-size: clamp(2.05rem, 4.25vw, 3.15rem); }
     .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(285px, 23rem); gap: 14px; align-items: start; }
     .card, .board-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
     .board-card { overflow: hidden; box-shadow: var(--shadow); }
@@ -290,7 +290,7 @@
       html { scroll-padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
       .player-header { --header-control: 44px; grid-template-columns: minmax(0, 1fr) max-content; column-gap: 6px; row-gap: 4px; padding-block: 4px 8px; reading-flow: grid-rows; }
       .player-header .brand { grid-area: 1 / 1; align-self: center; gap: 7px; }
-      .player-header .brand img { width: 25px; height: 25px; }
+      .player-header .brand { --brand-size: clamp(1.65rem, 7vw, 2.1rem); }
       .player-header h1 { font-size: clamp(1.7rem, 8vw, 2.45rem); }
       .player-header .section-jumps { position: fixed; z-index: 4; bottom: max(5px, env(safe-area-inset-bottom)); left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); width: auto; justify-self: stretch; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); padding: 2px; }
       .player-header .section-jumps { reading-flow: grid-rows; }
@@ -342,7 +342,7 @@
   <div class="ink-backdrop" aria-hidden="true"><div class="ink-drift" aria-hidden="true"></div></div>
   <div class="ambient-games" aria-hidden="true"></div>
   <header class="player-header">
-    <div class="brand"><img id="mark" alt=""><h1>Точки</h1></div>
+    <div class="brand"><span class="dots-brand-icon" aria-hidden="true"></span><h1>Точки</h1></div>
     <nav class="section-jumps" aria-label="Разделы игры">
       <a href="#play-board">Поле</a>
       <a href="#play-settings">Настройки</a>
@@ -2060,7 +2060,6 @@
   }
 
   if (document.documentElement) {
-    $('mark').src = document.querySelector('link[rel="icon"]').href;
     const query = new URLSearchParams(location.search);
     const archived = document.body.hasAttribute('data-hosted-player') && query.has('siteReplay');
     if (archived) setArchiveMode();

@@ -53,6 +53,13 @@ test('панель и фавиконы доступны через GET и HEAD',
     assert.equal(icon.status, 200);
     assert.equal(icon.headers['content-type'], 'image/svg+xml');
     assert.equal(icon.body, await readFile(new URL('../web/favicon.svg', import.meta.url), 'utf8'));
+    for (const asset of ['/brand-dark.svg','/brand-light.svg']) {
+      const brand = await get(port, asset);
+      assert.equal(brand.status, 200);
+      assert.equal(brand.headers['content-type'], 'image/svg+xml');
+      assert.match(brand.body, /viewBox="0 0 64 64"/);
+    }
+    assert.match(page.body, /class="dots-brand-icon"/);
 
     const head = await get(port, route, 'HEAD');
     assert.equal(head.status, 200);
