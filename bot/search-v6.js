@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -233,8 +233,9 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       const until = Math.min(started + budget * 0.94, started + clockShare,
         performance.now() + Math.min(145,budget*0.15));
       if (performance.now() < until) {
-        const cut=preemptConcessionFork(board,width,height,redCode,request.last,best,
-          scanField(board,width,height,redCode),until);
+        const root=scanField(board,width,height,redCode);
+        const quiet=preemptQuietGap(board,width,height,redCode,best,root,until);
+        const cut=quiet>=0?quiet:preemptConcessionFork(board,width,height,redCode,request.last,best,root,until);
         if(cut>=0) {
           remember(coordinates(cut,width));
           return coordinates(best,width);

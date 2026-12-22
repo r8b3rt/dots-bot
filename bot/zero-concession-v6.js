@@ -119,3 +119,54 @@ export function preemptConcessionFork(board,w,h,red,last,choice,root,deadline) {
   }
   return -1;
 }
+
+// Prevent the first gap in a growing wall, before a forced block creates
+// the second. Compare the entire frontier, not the last move only. This
+// is deliberately stricter than a general positional evaluation: keep
+// all established pools and material, and never abandon a strong attack.
+export function preemptQuietGap(board,w,h,red,choice,root,deadline) {
+  if(!Number.isInteger(choice)||board[choice]||materialScore(board)<0||
+    root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const baseline=conceded(board),selected=play(board,choice,OURS,w,h,red);
+  const own=enclosed(selected,w,h,OURS), foe=enclosed(selected,w,h,THEIRS);
+  if(selected[choice]!==OURS||conceded(selected)>baseline||
+    materialScore(selected)!==materialScore(board)||hostileCaptures(selected,w,h,red).length)return -1;
+  const attacks=captureMoves(selected,w,h,OURS,THEIRS,foe,red);
+  const attack=attacks[0]?.count??0;
+  if(attack>1||attacks.length>1)return -1;
+  const reserve=reserveMargin(selected,w,h),risk=twoGapRisk(selected,w,h,red,deadline,1);
+  if(!risk||!risk.peak)return -1;
+  const options=new Set();
+  for(const a of risk.alarms.slice(0,6)){
+    options.add(a.index);
+    for(const e of a.endings.slice(0,4))options.add(e.index);
+  }
+  let best=-1,bestPeak=risk.peak,bestBurden=risk.burden;
+  for(const i of options){
+    if(performance.now()>=deadline)break;
+    if(i===choice||board[i])continue;
+    const save=play(board,i,OURS,w,h,red),ours=enclosed(save,w,h,OURS),their=enclosed(save,w,h,THEIRS);
+    if(save[i]!==OURS||conceded(save)>baseline||materialScore(save)<materialScore(selected)||
+      !retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const lostReserve=Math.max(0,reserve-reserveMargin(save,w,h));
+    const lostNew=own.reduce((n,v,j)=>n+Number(v&&!foe[j]&&!selected[j]&&j!==i&&(!ours[j]||their[j])),0);
+    const cost=Math.max(lostReserve,lostNew);
+    const nextAttack=captureMoves(save,w,h,OURS,THEIRS,their,red)[0]?.count??0;
+    const attackCost=Math.max(0,attack-nextAttack);
+    if(cost>1||(cost&&risk.peak<3)||(cost&&attackCost))continue;
+    const next=twoGapRisk(save,w,h,red,deadline,1);
+    if(!next)break;
+    if(next.peak===0) return i;  // completed whole-board proof of no two-gap closure
+    // A remaining wall is acceptable only when a genuine forced fork is
+    // removed, exposure falls substantially, and no attack or reserve is lost.
+    if(cost||attackCost||next.peak>=risk.peak||next.burden*4>risk.burden*3)continue;
+    const alarm=risk.alarms.find(a=>a.index===i&&a.endings.length>=2);
+    if(!alarm)continue;
+    const prep=play(selected,i,THEIRS,w,h,red);
+    if(!provesConcessionFork(prep,alarm.endings,w,h,red,baseline,deadline))continue;
+    if(next.peak<bestPeak||(next.peak===bestPeak&&next.burden<bestBurden)){
+      best=i;bestPeak=next.peak;bestBurden=next.burden;
+    }
+  }
+  return best;
+}
