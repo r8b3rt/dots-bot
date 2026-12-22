@@ -216,6 +216,12 @@
     .side-score.red { background: linear-gradient(90deg, color-mix(in srgb, var(--red) 16%, transparent), transparent); }
     .side-score.blue { background: linear-gradient(270deg, color-mix(in srgb, var(--blue) 16%, transparent), transparent); }
     #settings { gap: 10px; }
+    .replay-info { display: grid; gap: 8px; margin: 0; }
+    .replay-info > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .replay-info dt { color: var(--muted); }
+    .replay-info dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+    .replay-info .red { color: var(--red); }
+    .replay-info .blue { color: var(--blue); }
     .duel-side {
       min-width: 0; margin: 0; display: grid; gap: .55rem;
       border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px 11px;
@@ -344,7 +350,7 @@
       <a href="#play-journal">Журнал</a>
     </nav>
     <nav class="player-header-tools" aria-label="Главное меню и настройки отображения">
-      <a class="menu-link" href="/">В главное меню</a>
+      <a class="menu-link" id="playerMenuLink" href="/">В главное меню</a>
       <div class="menu-preferences">
         <div class="theme-switch" role="group" aria-label="Цветовая тема">
           <label title="Как в системе">
@@ -420,6 +426,16 @@
     <aside class="stack">
       <section class="card" id="play-settings" aria-labelledby="settingsTitle">
         <h2 id="settingsTitle">Партия</h2>
+        <dl class="replay-info" id="replayInfo" hidden>
+          <div><dt>Режим</dt><dd id="recordMode">—</dd></div>
+          <div><dt>Размер поля</dt><dd id="recordSize">—</dd></div>
+          <div><dt>Красные</dt><dd id="recordRed" class="red">—</dd></div>
+          <div><dt>Синие</dt><dd id="recordBlue" class="blue">—</dd></div>
+          <div><dt>Начало</dt><dd id="recordDate">—</dd></div>
+          <div><dt>Ходов</dt><dd id="recordMoves">—</dd></div>
+          <div><dt>Счёт в конце записи</dt><dd id="recordScore">—</dd></div>
+          <div><dt>Результат</dt><dd id="recordResult">Загрузка…</dd></div>
+        </dl>
         <form id="settings">
           <label class="field">Режим
             <select id="mode">
@@ -541,10 +557,10 @@
   <dialog id="keyHelp" aria-labelledby="keyTitle">
     <h2 id="keyTitle">Горячие клавиши</h2>
     <ul>
-      <li>Z — отменить, N — новая партия</li>
+      <li id="playOnlyKeys">Z — отменить, N — новая партия</li>
       <li>H — угрозы, T — тема, ? — эта справка</li>
       <li>+ / − — масштаб, стрелки — прокрутка</li>
-      <li>На поле стрелки перемещают курсор, Enter ставит точку</li>
+      <li id="boardKeys">На поле стрелки перемещают курсор, Enter ставит точку</li>
       <li>Пробел — воспроизвести или поставить повтор на паузу</li>
     </ul>
     <form method="dialog"><button>Закрыть</button></form>
@@ -663,6 +679,7 @@
   const MAX_MISSES = 11;
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let state, pending, review, playback, hover, animation, threatJob, duelTimer;
+  let archiveMode = false;
   let cell = 20;
   let pan = [0, 0], fitted = true, frameRequest = 0;
   let territoryOn = true, threatsOn = false;
@@ -828,17 +845,17 @@
   }
 
   function canPlace() {
-    return !review && !state.ended && !state.busy && !botTurn()
+    return !archiveMode && !state.imported && !review && !state.ended && !state.busy && !botTurn()
       && !(state.mode === 'project' && state.frames.at(-1)?.index === -1);
   }
 
   function canRetry() {
-    return !review && !state.ended && !state.busy && ['http', 'project'].includes(state.mode)
+    return !archiveMode && !state.imported && !review && !state.ended && !state.busy && ['http', 'project'].includes(state.mode)
       && state.frames.at(-1)?.index === -1;
   }
 
   function undoTarget() {
-    if (state.imported || state.busy || state.mode === 'duel') return -1;
+    if (archiveMode || state.imported || state.busy || state.mode === 'duel') return -1;
     if (state.mode === 'local') return state.frames.length - 2;
     for (let i = state.frames.length - 1; i > 0; i--) {
       if (state.frames[i].color === state.human) return i - 1;
@@ -1081,7 +1098,7 @@
   }
 
   function resign() {
-    if (review || state.ended) return;
+    if (archiveMode || state.imported || review || state.ended) return;
     pending?.abort();
     pending = null;
     state.busy = false;
@@ -1505,7 +1522,7 @@
     const steps = game.frames.slice(1).map(({ index, elapsed, spent, error, random }) => ({
       point: index < 0 ? null : coord(game, index), elapsed, spent, error, random,
     }));
-    return { version: 1, settings: { n, mode, human, address, timeout, chance }, steps, end };
+    return { version: 1, settings: { n, mode, human, address, timeout, chance }, steps, end, ...(game.siteMatch ? { siteMatch: game.siteMatch } : {}) };
   }
 
   function httpAddress(text) {
@@ -1548,7 +1565,48 @@
       finish(game, reason, winner);
     }
     game.imported = true;
+    const meta = data.siteMatch;
+    if (meta && ['active', 'left', 'resigned', 'finished'].includes(meta.state)) {
+      game.siteMatch = { state: meta.state };
+      for (const key of ['startedAt', 'updatedAt']) {
+        if (Number.isSafeInteger(meta[key]) && meta[key] >= 0 && meta[key] <= 8640000000000000) game.siteMatch[key] = meta[key];
+      }
+      if (typeof meta.id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(meta.id)) game.siteMatch.id = meta.id;
+    }
     return game;
+  }
+
+  function setArchiveMode() {
+    archiveMode = true;
+    $('settings').hidden = true;
+    $('settings').inert = true;
+    $('settingsTitle').textContent = 'Информация о партии';
+    $('replayInfo').hidden = false;
+    document.querySelector('a[href="#play-settings"]').textContent = 'Матч';
+    $('playerMenuLink').textContent = 'В панель разработчика';
+    $('playerMenuLink').href = '/developer';
+    $('playOnlyKeys').hidden = true;
+    $('boardKeys').textContent = 'На поле стрелки перемещают курсор';
+    canvas.setAttribute('aria-label', 'Поле записи партии. Стрелки перемещают курсор.');
+    $('territory').textContent = 'Показать захват';
+  }
+
+  function updateReplayInfo(game) {
+    if (!archiveMode) return;
+    const modes = { project: 'Против нашего бота', local: 'На двоих', http: 'Против другого HTTP-бота', random: 'Против случайного бота', duel: 'Бот против бота' };
+    const bot = game.mode === 'project' ? 'Наш бот' : game.mode === 'random' ? 'Случайный бот' : 'HTTP-бот';
+    const participant = color => game.mode === 'local' ? 'Игрок' : game.mode === 'duel' ? 'Бот' : game.human === color ? 'Игрок' : bot;
+    const status = { active: 'Ещё идёт (снимок записи)', left: 'Прервана', resigned: 'Сдача', finished: 'Завершена' };
+    $('recordMode').textContent = modes[game.mode];
+    $('recordSize').textContent = game.n + ' × ' + game.n;
+    $('recordRed').textContent = participant('red');
+    $('recordBlue').textContent = participant('blue');
+    $('recordDate').textContent = game.siteMatch?.startedAt == null ? '—' : new Date(game.siteMatch.startedAt).toLocaleString('ru-RU');
+    $('recordMoves').textContent = game.frames.length - 1;
+    $('recordScore').textContent = game.stats.score.red + ' : ' + game.stats.score.blue;
+    $('recordResult').textContent = game.end
+      ? game.end.reason + ' · ' + (game.end.winner ? 'победили ' + names[game.end.winner].toLowerCase() : game.end.reason === 'Матч остановлен' ? 'без результата' : 'ничья')
+      : status[game.siteMatch?.state] ?? 'Запись без результата';
   }
 
   function announce(id, message) {
@@ -1728,7 +1786,7 @@
     let starting = false;
     on('settings', 'submit', async (event) => {
       event.preventDefault();
-      if (starting) return;
+      if (archiveMode || starting) return;
       announce('settingsNotice', '');
       const mode = $('mode').value;
       const n = Number($('size').value === 'custom' ? $('customSize').value : $('size').value);
@@ -1806,6 +1864,7 @@
 
     click('undo', undo);
     click('demo', () => {
+      if (archiveMode) return;
       if (!state.ended && !state.imported && state.frames.length > 1 && !confirm('Открыть пример вместо текущей партии?')) return;
       startGame({ n: 9, mode: 'local' });
       for (const [x, y] of [[4, 3], [4, 4], [3, 4], [1, 2], [4, 5], [6, 6], [5, 4]]) {
@@ -1854,6 +1913,7 @@
     click('next', () => visit((review?.index ?? state.frames.length - 1) + 1));
     click('play', startPlayback);
     click('resume', () => {
+      if (archiveMode || state.imported) return;
       stopPlayback();
       review = hover = null;
       invalidate();
@@ -1896,6 +1956,7 @@
         stopPlayback();
         if (!state.ended) notifyGameEnd(state);
         state = game;
+        updateReplayInfo(game);
         rebuildJournal();
         fitBoard();
         inspect(0);
@@ -1947,6 +2008,7 @@
         '-': () => zoomBy(1 / 1.24), '−': () => zoomBy(1 / 1.24),
         '?': () => $('keyHelp').showModal(), ' ': startPlayback,
       };
+      if (archiveMode && ['n', 'z'].includes(event.key.toLowerCase())) return;
       const command = commands[event.key.toLowerCase()];
       if (!command) return;
       event.preventDefault();
@@ -1968,7 +2030,11 @@
   }
 
   async function openArchivedReplay(id) {
-    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return;
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+      $('recordResult').textContent = 'Запись недоступна';
+      announce('fileStatus', 'Некорректный идентификатор партии.');
+      return;
+    }
     const previous=state;
     announce('fileStatus','Загружаем запись…');
     try {
@@ -1977,23 +2043,33 @@
       const game=await parseReplay(await response.json());
       if(state!==previous||state.frames.length>1)return;
       state=game;
+      updateReplayInfo(game);
       rebuildJournal();
       fitBoard();
       inspect(0);
       announce('fileStatus','Открыта партия из истории сайта.');
     } catch(error) {
-      if(state===previous)announce('fileStatus',error.name==='TimeoutError'?'Архив не ответил вовремя.':error.message);
+      if(state===previous) {
+        $('recordResult').textContent = 'Запись недоступна';
+        announce('fileStatus',error.name==='TimeoutError'?'Архив не ответил вовремя.':error.message);
+      }
     }
   }
 
   if (document.documentElement) {
     $('mark').src = document.querySelector('link[rel="icon"]').href;
+    const query = new URLSearchParams(location.search);
+    const archived = document.body.hasAttribute('data-hosted-player') && query.has('siteReplay');
+    if (archived) setArchiveMode();
     bindControls();
-    bindProjectBotStatus();
+    if (!archived) bindProjectBotStatus();
     syncSettings();
     startGame({ n: 20, mode: 'local' });
-    const archived = document.body.hasAttribute('data-hosted-player') && new URLSearchParams(location.search).get('siteReplay');
-    if(archived)void openArchivedReplay(archived);
+    if (archived) {
+      state.imported = true;
+      inspect(0);
+      void openArchivedReplay(query.get('siteReplay'));
+    }
     console.table(Rules.checks());
   } else {
     canvas.addEventListener('click', (event) => playAt(pointAt(event)));

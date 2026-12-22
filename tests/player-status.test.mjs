@@ -65,3 +65,43 @@ test('only server matches track the arena availability', async () => {
   await refresh();
   assert.equal(calls, 3);
 });
+
+test('archived match displays fixed metadata and cannot be played or resigned', async () => {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { setAttribute() {}, addEventListener() {} });
+    return elements.get(id);
+  };
+  const doc = { body: { hasAttribute: () => true }, defaultView: { location: { origin: 'https://d03.projectset.ru' } },
+    getElementById: element, querySelector: element };
+  const app = runInNewContext(script + '\n({ setArchiveMode, updateReplayInfo, makeGame, canPlace, canRetry, undoTarget, resign, parseReplay, serialise, useGame(game) { state = game; } });', {
+    document: doc, matchMedia: () => ({}), URL,
+  });
+  const initial = app.makeGame({ n: 10, mode: 'local' });
+  app.useGame(initial);
+  assert.equal(app.canPlace(), true);
+  app.setArchiveMode();
+  assert.equal(element('settings').hidden, true);
+  assert.equal(element('settings').inert, true);
+  assert.equal(element('replayInfo').hidden, false);
+  assert.equal(app.canPlace(), false);
+  assert.equal(app.canRetry(), false);
+  assert.equal(app.undoTarget(), -1);
+  app.resign();
+  assert.equal(initial.ended, false);
+  const game = await app.parseReplay({ version: 1,
+    settings: { n: 10, mode: 'project', human: 'blue', address: 'https://d03.projectset.ru', timeout: 5000, chance: 0 },
+    steps: [{ point: [4, 4], elapsed: 10, spent: 0, error: '', random: false }],
+    siteMatch: { state: 'left', startedAt: 1797877582000 },
+  });
+  app.useGame(game);
+  app.updateReplayInfo(game);
+  assert.equal(element('recordMode').textContent, 'Против нашего бота');
+  assert.equal(element('recordSize').textContent, '10 × 10');
+  assert.equal(element('recordRed').textContent, 'Наш бот');
+  assert.equal(element('recordBlue').textContent, 'Игрок');
+  assert.equal(element('recordMoves').textContent, 1);
+  assert.equal(element('recordResult').textContent, 'Прервана');
+  assert.equal(app.serialise(game).siteMatch.startedAt, 1797877582000);
+  assert.equal(app.canPlace(), false);
+});

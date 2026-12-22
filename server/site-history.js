@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, open, mkdir, rename, readdir, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { applyMove } from '../bot/index.js';
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const PAGE_SIZE = 25;
@@ -18,6 +19,31 @@ async function mapLimited(items, width, visit) {
     values.push(...await Promise.all(items.slice(i, i + width).map(visit)));
   }
   return values;
+}
+
+function scoreBoard(board) {
+  const score = { red: 0, blue: 0 };
+  for (const cell of board) {
+    if (cell === 4) score.red++;
+    else if (cell === 3) score.blue++;
+  }
+  return score;
+}
+
+function archivedScore(n, steps, stored) {
+  if (stored && ['red', 'blue'].every(c => Number.isInteger(stored[c]) && stored[c] >= 0 && stored[c] <= steps.length)
+      && stored.red + stored.blue <= steps.length) return { red: stored.red, blue: stored.blue };
+  // Older journals lack score snapshots. Limit work per history request;
+  // the full score is always available when replaying the game.
+  if (n * n * steps.length > 500_000) return undefined;
+  let board = new Uint8Array(n * n);
+  for (const [ply, { point: [x,y] }] of steps.entries()) {
+    const index = y * n + x;
+    if (board[index]) return undefined;
+    const color = ply % 2 + 1;
+    board = applyMove(board, index, n, n, color, 3 - color, undefined, 1).board;
+  }
+  return scoreBoard(board);
 }
 
 function parse(rows) {
@@ -127,7 +153,7 @@ export function createSiteHistory(directory, { maxJournalBytes = MAX_JOURNAL } =
       settings: { n, mode: 'project', human, address: 'https://d03.projectset.ru', timeout: 5000, chance: 0 },
       steps,
       end,
-      siteMatch: { id, startedAt, updatedAt: last.at, state },
+      siteMatch: { id, startedAt, updatedAt: last.at, state, ...(last.score ? { score: archivedScore(n, steps, last.score) } : {}) },
     };
   }
 
@@ -170,6 +196,7 @@ export function createSiteHistory(directory, { maxJournalBytes = MAX_JOURNAL } =
       steps: game.moves.slice(from).map(({ index, elapsed }) => ({
         point: [index % game.n, Math.floor(index / game.n)], elapsed, spent: 0, error: '', random: false,
       })),
+      ...(game.board ? { score: scoreBoard(game.board) } : {}),
       ...terminal,
     };
   }
@@ -245,7 +272,10 @@ export function createSiteHistory(directory, { maxJournalBytes = MAX_JOURNAL } =
       ids.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
       const items = (await mapLimited(ids.slice(offset, offset + PAGE_SIZE), 4, async ([id]) => {
         const match = await get(id);
-        return match && { ...match.siteMatch, n: match.settings.n, human: match.settings.human, moves: match.steps.length };
+        return match && { ...match.siteMatch, n: match.settings.n, mode: match.settings.mode,
+          human: match.settings.human, moves: match.steps.length,
+          score: archivedScore(match.settings.n, match.steps, match.siteMatch.score),
+          ...(match.end ? { winner: match.end.winner } : {}) };
       })).filter(Boolean);
       return { items, next: offset + PAGE_SIZE < ids.length ? offset + PAGE_SIZE : null };
     },

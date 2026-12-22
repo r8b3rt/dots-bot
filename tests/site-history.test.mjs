@@ -52,6 +52,11 @@ test('website history is authenticated, durable, and includes the final human mo
   assert.equal(list.items.length, 1);
   assert.equal(list.items[0].state, 'finished');
   assert.equal(list.items[0].moves, 9);
+  assert.equal(list.items[0].mode, 'project');
+  assert.equal(list.items[0].human, 'red');
+  assert.ok(Number.isInteger(list.items[0].score.red));
+  assert.ok(Number.isInteger(list.items[0].score.blue));
+  assert.ok('winner' in list.items[0]);
   const response = await get('/api/site-games/' + id + '.json');
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-disposition'), /^attachment; filename="dots-site-/);

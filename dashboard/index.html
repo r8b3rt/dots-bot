@@ -1426,8 +1426,15 @@
           title.textContent = match.n + ' × ' + match.n + ' · ' + (statuses[match.state] ?? 'Без результата');
           const detail = document.createElement('div');
           detail.className = 'caption';
-          detail.textContent = date(match.startedAt) + ' · Ходов: ' + match.moves + ' · Игрок: ' + (match.human === 'red' ? 'красные' : 'синие');
-          info.append(title, detail);
+          detail.textContent = date(match.startedAt) + ' · Ходов: ' + match.moves;
+          const participants = document.createElement('div');
+          participants.className = 'caption';
+          participants.textContent = 'Против нашего бота · Красные: ' + (match.human === 'red' ? 'игрок' : 'бот') + ' · Синие: ' + (match.human === 'blue' ? 'игрок' : 'бот');
+          const resultLine = document.createElement('div');
+          resultLine.className = 'caption';
+          const result = 'winner' in match ? (match.winner === null ? 'Ничья' : 'Победил ' + (match.winner === match.human ? 'игрок' : 'бот') + ' (' + (match.winner === 'red' ? 'красные' : 'синие') + ')') : 'Без итогового результата';
+          resultLine.textContent = (match.score ? 'Счёт: ' + match.score.red + ' : ' + match.score.blue + ' · ' : '') + result;
+          info.append(title, detail, participants, resultLine);
           const select = document.createElement('label');
           select.className = 'site-history-select';
           const checkbox = document.createElement('input');
