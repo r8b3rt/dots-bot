@@ -714,8 +714,9 @@
       const count = markedGames.size;
       button.hidden = !game && count === 0;
       button.disabled = Boolean(deleteRequest);
-      setText('delete-game', deleteRequest ? 'Удаляем…' :
-        count ? `Удалить выбранные партии (${count})` : 'Удалить выбранные партии');
+      const label = deleteRequest ? 'Удаляем…' :
+        count ? `Удалить выбранные партии (${count})` : 'Удалить выбранные партии';
+      if (button.textContent !== label) button.textContent = label;
     }
 
     function renderGames() {
