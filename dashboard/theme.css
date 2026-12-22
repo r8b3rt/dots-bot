@@ -99,7 +99,7 @@ body {
 }
 body::after {
   content: ""; position: fixed; pointer-events: none; inset: 0; z-index: -1;
-  background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / var(--field-size) var(--field-size);
+  background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) var(--dots-grid-x, center) var(--dots-grid-y, center) / var(--dots-grid-step, var(--field-size)) var(--dots-grid-step, var(--field-size));
 }
 .menu-shell {
   width: min(100%, 58rem);

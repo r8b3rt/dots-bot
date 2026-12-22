@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMove } from '../bot/index.js';
-import { backdropLattice, boxesOverlap, createBackdropGame, createExhibition, planBackdropMotif, primeBackdrop, territoryPaths } from '../dashboard/menu-replay.js';
+import { backdropGallerySize, backdropDotLimit, backdropLattice, boxesOverlap, createBackdropGame, createExhibition, planBackdropMotif, primeBackdrop, territoryPaths } from '../dashboard/menu-replay.js';
 import { backdropMotifs } from '../dashboard/backdrop-motifs.js';
 
 function randomFrom(seed) {
@@ -191,10 +191,10 @@ test('background checkpoints resume mid-drawing and mid-fade without moving exis
   for(let i=0;i<200;i++) assert.deepEqual(resumed.step(),game.step());
 });
 
-test('all 163 silhouettes are distinct, compact figures made from legal dot links', () => {
-  assert.equal(backdropMotifs.length,163);
-  assert.equal(new Set(backdropMotifs.map(m=>m.name)).size,163);
-  assert.equal(new Set(backdropMotifs.map(m=>JSON.stringify(m.walks))).size,163);
+test('all 171 silhouettes are distinct, compact figures made from legal dot links', () => {
+  assert.equal(backdropMotifs.length,171);
+  assert.equal(new Set(backdropMotifs.map(m=>m.name)).size,171);
+  assert.equal(new Set(backdropMotifs.map(m=>JSON.stringify(m.walks))).size,171);
   for(const [w,h] of [[16,30],[46,30],[58,46]])for(let i=0;i<backdropMotifs.length;i++){
     const motif=backdropMotifs[i], board=new Uint8Array(w*h);
     assert.ok(motif.bounds.right-motif.bounds.left<=14 && motif.bounds.bottom-motif.bounds.top<=13,motif.name);
@@ -232,6 +232,8 @@ test('background figures, loose points and mini-games use one responsive square 
     const origin=a.point(2,4);
     for(const point of [a.point(8,10),b.point(21,24),d.point(13,40)]) for(let k=0;k<2;k++){
       const delta=point[k]-origin[k];
+      const node=point[k]-plane.offset[k]-plane.step/2;
+      assert.ok(Math.abs(node-Math.round(node/plane.step)*plane.step)<.055);
       assert.ok(Math.abs(delta-Math.round(delta/plane.step)*plane.step)<.11);
     }
     const [x,y]=b.point(19,19), [xx,yy]=b.point(20,20);
@@ -247,4 +249,19 @@ test('a captured stone fills the diamond up to the four living border stones', (
   for(const point of ['2 1','3 2','2 3','1 2'])assert.ok(outline.includes(point));
   assert.equal(outline.match(/M/g).length,4);
   assert.doesNotMatch(outline,/2 2/);
+});
+
+test('dense desktop gallery contains more art, scatter and concurrent matches without overlaps', () => {
+  for (const [width,height] of [[87,49],[100,55]]) for(const seed of [3413,6826,10239]) {
+    const frame=primeBackdrop(createBackdropGame({width,height,random:randomFrom(seed)}));
+    const complete=frame.figures.filter(f=>f.complete&&!f.fading).length;
+    assert.ok(complete>=backdropGallerySize(width,height));
+    assert.ok(frame.scattered>=backdropDotLimit(width,height)-6);
+    assert.ok(frame.matches.filter(m=>m.moves>0).length>=3);
+    const boxes=[...frame.figures.map(f=>f.box),...frame.matches.map(m=>[m.x-3,m.y-3,m.x+3,m.y+3])];
+    for(const [i,box] of boxes.entries()) {
+      assert.ok(!boxes.slice(0,i).some(other=>boxesOverlap(other,box,1)));
+      assert.ok(box[0]>=0&&box[1]>=0&&box[2]<width&&box[3]<height);
+    }
+  }
 });

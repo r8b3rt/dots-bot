@@ -334,10 +334,15 @@ export function planBackdropMotif(board,width,height,color,random,reserved,desig
 }
 
 const backdropOpening = 12;
-const backdropGallerySize = 7;
+export const backdropGallerySize = (w,h) => Math.min(13,7+Math.ceil(Math.max(0,w*h-3400)/410));
 const backdropMinWidth = 46, backdropMinHeight = 42;
-const backdropDotLimit = (width,height) => Math.min(110,Math.max(68,Math.round(width*height*.043)));
-const backdropPosterStorage = 'dots-backdrop-poster-v1';
+const backdropMaxWidth = 100, backdropMaxHeight = 70;
+export const backdropDotLimit = (w,h) => w*h<=3400
+  ? Math.min(110,Math.max(68,Math.round(w*h*.043)))
+  : Math.min(240,Math.round(w*h*.046));
+const backdropMatchLimit = (w,h) => w*h<=3400 ? 3 : w*h<5000 ? 5 : 6;
+const backdropWarmLimit = (w,h) => w*h<=3400 ? 720 : 1350;
+const backdropPosterStorage = 'dots-backdrop-poster-v2';
 const backdropFadeIn = 860;
 const backdropDotFade = 2800;
 const backdropFigureFade = 6400;
@@ -362,14 +367,14 @@ export function backdropLattice(width,height,w,h) {
   }
   const project=(x,y)=>[Math.round((x0+x*step)*10)/10,Math.round((y0+y*step)*10)/10];
   const scatter=(x,y)=>place([x,y,x,y]);
-  return {place,scatter,step};
+  return {place,scatter,step,origin:[x0,y0],offset:[x0-step/2,y0-step/2]};
 }
 
 export function createBackdropGame({ width, height, random = Math.random, checkpoint }) {
   // Keep the legacy slot history readable by tabs running an older bundle.
   const used=checkpoint?.used?.slice()??Array(10).fill(-1);
   const available=checkpoint?.available.slice()??[0,5,17];
-  const dotLimit=backdropDotLimit(width,height);
+  const dotLimit=backdropDotLimit(width,height), gallerySize=backdropGallerySize(width,height), matchLimit=backdropMatchLimit(width,height);
   const pockets=[[.12,.33],[.88,.67],[.13,.68],[.87,.32],[.36,.34],[.64,.67],[.65,.33],[.35,.67],[.25,.48],[.75,.52]];
   const matches=(checkpoint?.matches??[]).map(m=>({...m,board:Uint8Array.from(m.board),fadeAt:m.fadeAt??Infinity}));
   let nextMatchAt=checkpoint?.nextMatchAt??24, lastMatchPocket=checkpoint?.lastMatchPocket??-1;
@@ -403,15 +408,17 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
     // Prefer open space around the card, but keep the middle in the draw.
     const phaseX=random(), phaseY=random(), visited=new Set(), anchors=[];
     const last=shapes.at(-1)?.box;
-    for(let i=0;i<80;i++){
-      const u=(phaseX+i*.7548776662)%1, v=(phaseY+i*.5698402910)%1;
+    for(let i=0;i<104;i++){
+      // Independent candidates make layouts less regular; a low-discrepancy
+      // fallback still guarantees broad coverage for deterministic seeds.
+      const u=i<70?random():(phaseX+i*.7548776662)%1, v=i<70?random():(phaseY+i*.5698402910)%1;
       const x=Math.floor(u*width), y=Math.floor(v*height), index=y*width+x;
       if(visited.has(index))continue;
       visited.add(index);
       const edge=Math.max(Math.abs(u-.5),Math.abs(v-.5));
       const distance=last?Math.hypot(u-(last[0]+last[2]+1)/(2*width),v-(last[1]+last[3]+1)/(2*height)):.5;
       const sector=(Math.floor((Math.atan2(v-.5,u-.5)+Math.PI)*4/Math.PI)+8)%8;
-      anchors.push([x,y,sector,random()+edge*.85+Math.min(distance,.4)*.7]);
+      anchors.push([x,y,sector,random()*1.8+edge*.27+Math.min(distance,.4)*.28]);
     }
     anchors.sort((a,b)=>b[3]-a[3]);
     const fits=box=>!shapes.some(s=>boxesOverlap(box,s.box,1))&&!matches.some(m=>boxesOverlap(box,matchBox(m),1));
@@ -433,22 +440,23 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       }
       return crowded;
     };
-    if(ply>=nextMatchAt&&matches.length<3&&active.length<2) {
-      const site=pockets.map(([x,y],id)=>({id,x:Math.round(x*(width-1)),y:Math.round(y*(height-1))}))
+    if(ply>=nextMatchAt&&matches.length<matchLimit&&active.length<matchLimit-1) {
+      const phaseX=random(), phaseY=random();
+      const anchors=Array.from({length:36},(_,id)=>[(phaseX+id*.7548776662)%1,(phaseY+id*.5698402910)%1]);
+      const site=[...anchors,...pockets].map(([x,y],id)=>({id,x:3+Math.round(x*(width-7)),y:3+Math.round(y*(height-7))}))
         .filter(p=>!matches.some(m=>boxesOverlap(matchBox(p),matchBox(m),1))&&
           !activeShapes().some(shape=>boxesOverlap(matchBox(p),shape.box,1)))
-        .map(p=>({...p,density:footprint(p.x,p.y),rank:random()*11+(p.id===lastMatchPocket?8:0)+
-          ((pockets[lastMatchPocket]?.[0]>.5)===(pockets[p.id][0]>.5)?8:0)}))
+        .map(p=>({...p,density:footprint(p.x,p.y),rank:random()*25+(p.id===lastMatchPocket?3:0)}))
         .sort((a,b)=>(a.density+a.rank)-(b.density+b.rank))[0];
       if(site){
         matches.push({id:++serial,x:site.x,y:site.y,n:7,board:new Uint8Array(49),moves:0,
           last:ply-1,spin:Number(random()>.5),fadeAt:Infinity,doneAt:0,finishAfter:27+Math.floor(random()*12),score:[0,0,0]});
         lastMatchPocket=site.id;
       }
-      nextMatchAt=ply+(site?12+Math.floor(random()*14):7);
+      nextMatchAt=ply+(site?(matchLimit>3?7:12)+Math.floor(random()*14):7);
     }
     const game=active.reduce((a,m)=>!a||m.last<a.last?m:a,null);
-    if(game&&ply%2===0) {
+    if(game&&(matchLimit>3||ply%2===0)) {
       const n=game.n,color=game.moves%2+1, previous=game.board;
       const profile=tactics[(color-1)^game.spin], afters=[];
       const candidates=[];
@@ -463,7 +471,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       if(!chosen||game.moves>=game.finishAfter&&(game.score[1]+game.score[2]>0||game.moves>=46))game.doneAt=ply;
     }
     const oldest=opaque.find(m=>m.doneAt);
-    if(oldest&&(ply-oldest.doneAt>=25 || ply-oldest.doneAt>=8&&(opaque.length>=3||footprint(oldest.x,oldest.y)>25)))oldest.fadeAt=ply;
+    if(oldest&&(ply-oldest.doneAt>=25 || ply-oldest.doneAt>=8&&(opaque.length>=matchLimit||footprint(oldest.x,oldest.y)>25)))oldest.fadeAt=ply;
   }
   function frame(index=-1,color=1+(ply+1)%2,captured=0,formation="") {
     const fading=(fadeAt,duration)=>ply>=fadeAt?Math.min(duration,(ply-fadeAt)*backdropMoveInterval):null;
@@ -496,7 +504,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
         units.delete(id);
       }
       const color=1+(ply+1)%2, shapes=activeShapes();
-      if (!jobs[color] && ply>=available[color] && shapes.length<backdropGallerySize+3) {
+      if (!jobs[color] && ply>=available[color] && shapes.length<gallerySize+3) {
         const draft=plan(color,shapes);
         if(draft) {jobs[color]=draft;shapes.push(draft);}
         else available[color]=ply+8;
@@ -556,11 +564,11 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       // Choose the oldest still-opaque member of each independent queue.
       // A replacement is already finished before any of the gallery can fade.
       const finished=shapes.filter(s=>complete(s)&&s.fadeAt===Infinity);
-      if(finished.length>backdropGallerySize && !shapes.some(s=>s.fadeAt!==Infinity)) {
+      if(finished.length>gallerySize && !shapes.some(s=>s.fadeAt!==Infinity)) {
         const earliest=shapes.find(s=>s.fadeAt===Infinity);
         if(earliest && complete(earliest))earliest.fadeAt=ply;
       }
-      if(finished.length>=backdropGallerySize) {
+      if(finished.length>=gallerySize) {
         const dots=[...units.values()].filter(u=>!u.name&&u.fadeAt===Infinity);
         // Stagger a migrated backlog instead of fading many dots at once.
         if(dots.length>dotLimit && (ply%2===0 || dots.length>dotLimit+8))dots[0].fadeAt=ply;
@@ -572,11 +580,12 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
   };
 }
 
-const readyGallery=frame=>frame.matches.length>=1 && frame.figures.filter(f=>f.complete&&!f.fading).length>=backdropGallerySize &&
+const readyGallery=frame=>frame.matches.filter(m=>m.moves>0).length>=(backdropMatchLimit(frame.width,frame.height)>3?3:1) && frame.figures.filter(f=>f.complete&&!f.fading).length>=backdropGallerySize(frame.width,frame.height) &&
   frame.scattered>=backdropDotLimit(frame.width,frame.height)-6;
 
-export function primeBackdrop(game, count=720) {
+export function primeBackdrop(game, count) {
   let frame=game.frame();
+  count??=backdropWarmLimit(frame.width,frame.height);
   for(let i=0;i<count;i++) {
     if(readyGallery(frame))break;
     frame=game.step();
@@ -685,19 +694,19 @@ function mountBackdrop(host) {
   host.append(display);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(forced-colors: active)');
-  const storageKey='dots-backdrop-v1';
+  const storageKey='dots-backdrop-v2';
   let stopped = false, worker, workerTried=false, pending=false, timer, game, current, action, saved, epoch=0, warmSteps=0;
   const read=()=>{
     try {
       const raw=sessionStorage.getItem(storageKey);
       if(!raw||raw.length>480000)return;
       const s=JSON.parse(raw);
-      if(s && Number.isInteger(s.width) && s.width>=16 && s.width<=58 && Number.isInteger(s.height) && s.height>=30 && s.height<=58 &&
+      if(s && Number.isInteger(s.width) && s.width>=16 && s.width<=backdropMaxWidth && Number.isInteger(s.height) && s.height>=30 && s.height<=backdropMaxHeight &&
           Number.isSafeInteger(s.ply) && s.ply>=backdropOpening &&
           (s.board?.length===s.width*s.height && s.unitAt?.length===s.board.length ||
             Array.isArray(s.stones)&&s.stones.length%3===0&&s.stones.length<=s.width*s.height*3) &&
-          (s.used?.length===8||s.used?.length===10) && s.available?.length===3 && s.jobIds?.length===3 && Array.isArray(s.units) && s.units.length<=450 &&
-          (s.matches===undefined || Array.isArray(s.matches)&&s.matches.length<=3&&s.matches.every(m=>m&&m.n===7&&m.board?.length===49&&Array.isArray(m.score))))return upgradeBackdrop(s);
+          (s.used?.length===8||s.used?.length===10) && s.available?.length===3 && s.jobIds?.length===3 && Array.isArray(s.units) && s.units.length<=600 &&
+          (s.matches===undefined || Array.isArray(s.matches)&&s.matches.length<=6&&s.matches.every(m=>m&&m.n===7&&m.board?.length===49&&Array.isArray(m.score))))return upgradeBackdrop(s);
     } catch {}
   };
   const save=()=>{
@@ -709,10 +718,10 @@ function mountBackdrop(host) {
         group.hasAttribute('data-fading')?Number(getComputedStyle(group).opacity):1,
         previous[0],previous[1],previous[2],previous[3]??'',group.hasAttribute('data-ambient-match'),
       ]);
-      sessionStorage.setItem(backdropPosterStorage,JSON.stringify({bounds,groups}));
+      sessionStorage.setItem(backdropPosterStorage,JSON.stringify({bounds,groups,grid}));
     } catch {}
   };
-  let delay = 0, due = 0, bounds;
+  let delay = 0, due = 0, bounds, grid;
   const navigating = () => document.documentElement.hasAttribute('data-dots-navigating');
   const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.hasAttribute('data-menu-morph') || document.documentElement.dataset.motion==='off';
   const limit = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
@@ -727,6 +736,14 @@ function mountBackdrop(host) {
     if (!bounds?.[0] || !bounds?.[1]) return;
     const [w,h]=bounds, board=frame.board, n=frame.width;
     const plane=backdropLattice(n,frame.height,w,h);
+    const nextGrid=[plane.step,...plane.offset];
+    if(!grid||nextGrid.some((v,i)=>v!==grid[i])) {
+      grid=nextGrid;
+      const style=document.body.style;
+      style.setProperty('--dots-grid-step',grid[0]+'px');
+      style.setProperty('--dots-grid-x',grid[1]+'px');
+      style.setProperty('--dots-grid-y',grid[2]+'px');
+    }
     const r=limit(plane.step*(w<700?.24:.26),2,12.2);
     const paths=new Map(), figures=new Map(frame.figures.map(f=>[f.id,f])), fadingDots=new Map(frame.fadingDots.map(dot=>[dot.id,dot.retireMs]));
     const placements=new Map(frame.figures.map(f=>[f.id,plane.place(f.box)]));
@@ -869,7 +886,7 @@ function mountBackdrop(host) {
   function start() {
     size();
     if (!bounds?.[0]||!bounds?.[1]) {schedule(180,start);return;}
-    const [w,h]=bounds, width=limit(Math.round(w/31),backdropMinWidth,58), height=limit(Math.round(h/29),backdropMinHeight,58);
+    const [w,h]=bounds, width=limit(Math.round(w/22),backdropMinWidth,backdropMaxWidth), height=limit(Math.round(h/22),backdropMinHeight,backdropMaxHeight);
     if (typeof Worker==='function'&&!workerTried) {
       workerTried=true;
       try {
@@ -893,7 +910,7 @@ function mountBackdrop(host) {
   function warm() {
     const frame=primeBackdrop(game,24);
     warmSteps+=24;
-    if(readyGallery(frame)||warmSteps>=720)apply(frame,game.checkpoint());
+    if(readyGallery(frame)||warmSteps>=backdropWarmLimit(frame.width,frame.height))apply(frame,game.checkpoint());
     else schedule(0,warm);
   }
   function step() {

@@ -108,7 +108,7 @@
   function bridgeBackdrop() {
     if(typeof MutationObserver!=='function'||typeof document.createElementNS!=='function')return;
     let picture;
-    try {picture=JSON.parse(sessionStorage.getItem('dots-backdrop-poster-v1'));} catch {return;}
+    try {picture=JSON.parse(sessionStorage.getItem('dots-backdrop-poster-v2'));} catch {return;}
     if(!Array.isArray(picture?.bounds)||picture.bounds.length!==2||
        !picture.bounds.every(n=>Number.isFinite(n)&&n>0&&n<=20000)||!Array.isArray(picture.groups)||picture.groups.length>120)return;
     const paint=()=>{
@@ -132,7 +132,18 @@
         }
         svg.append(group);
       }
-      if(svg.childElementCount)host.prepend(svg);
+      if(svg.childElementCount) {
+        host.prepend(svg);
+        // The carried SVG is cropped with xMidYMid slice; carry the same
+        // transform to the dotted wallpaper until the live renderer takes over.
+        const g=picture.grid, w=host.clientWidth,h=host.clientHeight;
+        if(Array.isArray(g)&&g.length===3&&g.every(Number.isFinite)&&g[0]>0&&w>0&&h>0) {
+          const scale=Math.max(w/picture.bounds[0],h/picture.bounds[1]), style=document.body.style;
+          style.setProperty('--dots-grid-step',g[0]*scale+'px');
+          style.setProperty('--dots-grid-x',g[1]*scale+(w-picture.bounds[0]*scale)/2+'px');
+          style.setProperty('--dots-grid-y',g[2]*scale+(h-picture.bounds[1]*scale)/2+'px');
+        }
+      }
       return true;
     };
     if(!paint()) {

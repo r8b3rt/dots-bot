@@ -163,7 +163,7 @@
     body { background: none; isolation: isolate; }
     body::after {
       content: ""; position: fixed; pointer-events: none; inset: 0; z-index: -1;
-      background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) center / 22px 22px;
+      background: radial-gradient(circle, var(--field-dot) 1px, transparent 1.35px) var(--dots-grid-x, center) var(--dots-grid-y, center) / var(--dots-grid-step, 22px) var(--dots-grid-step, 22px);
     }
     .player-header {
       --header-control: 38px;
