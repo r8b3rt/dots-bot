@@ -1610,8 +1610,9 @@
   }
 
   function announce(id, message) {
-    $(id).textContent = message;
-    $(id).hidden = !message;
+    const element = $(id);
+    if (element.textContent !== message) element.textContent = message;
+    if (element.hidden !== !message) element.hidden = !message;
   }
 
   function syncSettings() {
@@ -1648,7 +1649,9 @@
 
   function showProjectServerStatus(status) {
     for (const color of ['red', 'blue']) {
-      $(color + 'Server').querySelector('option[value="project"]').textContent = 'Наш сервер · ' + status;
+      const option = $(color + 'Server').querySelector('option[value="project"]');
+      const label = 'Наш сервер · ' + status;
+      if (option.textContent !== label) option.textContent = label;
     }
     const selected = ['red', 'blue'].some((color) => $(color + 'Server').value === 'project');
     announce('duelStatus', selected ? 'Наш сервер: ' + status + '.' : '');

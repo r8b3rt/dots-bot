@@ -1,0 +1,35 @@
+
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const html = readFileSync(new URL('../dashboard/index.html', import.meta.url), 'utf8');
+const refresh = html.slice(html.indexOf('    async function refreshGames('), html.indexOf('    function scoreBar('));
+test('idle polling does not reinsert the initial empty-history skeleton or redraw the empty board', async () => {
+  let request, emptyRenders = 0, skeletonShows = 0, hidden = true;
+  const elements = new Map();
+  elements.set('games-loading', { get hidden() { return hidden; }, set hidden(value) { if (!value) skeletonShows++; hidden = value; } });
+  const byId = id => { if (!elements.has(id)) elements.set(id, {}); return elements.get(id); };
+  const ctx = { byId, AbortController, fetchJson: () => new Promise(resolve => { request = resolve; }),
+    refreshRecent: async () => {}, filteredGames: () => [], selectAvailable: () => {}, renderGames: () => {},
+    notice: () => {}, renderGame() { emptyRenders++; ctx.markRendered(); } };
+  runInNewContext('let games=[], game=null, selected=null, gamesRequest, gamesInitialRequestStarted=false, emptyGameRendered=false; ' + refresh +
+    '\nthis.refreshGames=refreshGames; this.markRendered=()=>{emptyGameRendered=true;};',ctx);
+  const initial = ctx.refreshGames();
+  assert.equal(hidden, false);
+  request([]); await initial;
+  assert.equal(hidden, true);
+  assert.equal(emptyRenders, 1);
+  for (let i=0;i<4;i++) {
+    const poll=ctx.refreshGames();
+    assert.equal(hidden,true,'already loaded empty history must stay visually stable');
+    request([]); await poll;
+  }
+  assert.equal(skeletonShows,1);
+  assert.equal(emptyRenders,1);
+});
+test('shared styles preserve document width during background data updates', () => {
+  const css = readFileSync(new URL('../dashboard/theme.css', import.meta.url), 'utf8');
+  assert.match(css, /html:has\(body:not\(\.menu-page\)\)\s*\{\s*scrollbar-gutter:\s*stable/);
+});

@@ -25,6 +25,8 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 var(--body-font); }
 html { scroll-behavior: smooth; scrollbar-color: var(--line) var(--paper); }
+/* Live data may change document height, but not the width of the layout. */
+html:has(body:not(.menu-page)) { scrollbar-gutter: stable; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .entry-page {

@@ -40,7 +40,9 @@
     .github-link, .menu-link { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
     .github-link { margin-left: auto; }
     .tools { justify-content: flex-end; }
-    .meta { color: var(--muted); font: .78rem/1.5 var(--mono); }
+    .meta { color: var(--muted); font: .78rem/1.5 var(--mono); font-variant-numeric: tabular-nums; }
+    #health { min-inline-size: 19ch; white-space: nowrap; }
+    #uptime { min-inline-size: 8ch; white-space: nowrap; }
     #health { color: var(--green); font-weight: bold; }
     #health[data-state="error"] { color: var(--red); }
     #health[data-state="pending"] { color: var(--muted); }
@@ -608,16 +610,29 @@
     let game = null;
     let statusRequest;
     let gamesRequest;
+    let gamesInitialRequestStarted = false;
+    let emptyGameRendered = false;
     let timer;
     let replayTimer;
     let frames = [];
     let placements = null;
     let frameMoveNo = null;
 
-    function notice(id, text) {
-      const element = byId(id);
+    function setText(id, value) {
+      const element = byId(id), text = String(value);
       if (element.textContent !== text) element.textContent = text;
-      element.hidden = !text;
+    }
+    function notice(id, text) {
+      setText(id, text);
+      const element = byId(id);
+      if (element.hidden !== !text) element.hidden = !text;
+    }
+    function setHealth(alive, enabled) {
+      const state = enabled === false ? 'pending' : alive ? 'ok' : 'error';
+      const text = enabled === false ? 'Бот выключен' : alive ? 'Бот на связи' : 'Нет связи с ботом';
+      const element = byId('health');
+      if (element.dataset.state !== state) element.dataset.state = state;
+      setText('health', text);
     }
 
     async function fetchJson(path, options = {}) {
@@ -648,9 +663,8 @@
       if (statusRequest) return statusRequest;
       statusRequest = Promise.allSettled([fetchJson('/v1/health'), fetchJson('/api/status')]).then(([health, status]) => {
         const alive = health.status === 'fulfilled' && health.value.status === 'ok';
-        byId('health').dataset.state = alive ? 'ok' : 'error';
-        byId('health').textContent = alive ? 'Бот на связи' : 'Нет связи с ботом';
         if (status.status !== 'fulfilled') {
+          setHealth(alive, botEnabled);
           notice('status-message', 'Метрики сейчас недоступны. Панель попробует снова при обновлении.');
           return;
         }
@@ -658,16 +672,17 @@
         byId('refresh').hidden = !data.canRestart;
         byId('toggle-bot').hidden = !data.canControl;
         updateBotState(data.botEnabled);
-        byId('version').textContent = `v${data.version}`;
-        byId('uptime').textContent = uptime(data.uptimeSeconds);
+        setHealth(alive, data.botEnabled);
+        setText('version', `v${data.version}`);
+        setText('uptime', uptime(data.uptimeSeconds));
         byId('uptime').title = 'Время работы бота';
-        byId('last-request').textContent = date(data.lastRequestAt);
-        byId('moves').textContent = numbers.format(data.moves);
-        byId('average').textContent = ms(data.averageMoveMs);
-        byId('maximum').textContent = ms(data.maxMoveMs);
+        setText('last-request', date(data.lastRequestAt));
+        setText('moves', numbers.format(data.moves));
+        setText('average', ms(data.averageMoveMs));
+        setText('maximum', ms(data.maxMoveMs));
         const share = data.moves ? timings.format(100 * data.fallbackMoves / data.moves) : '0';
-        byId('fallbacks').textContent = `${numbers.format(data.fallbackMoves)} · ${share}%`;
-        byId('errors').textContent = numbers.format(data.errors);
+        setText('fallbacks', `${numbers.format(data.fallbackMoves)} · ${share}%`);
+        setText('errors', numbers.format(data.errors));
         notice('status-message', data.recordingErrors ? `Сбоев записи истории: ${numbers.format(data.recordingErrors)}.` : '');
       }).finally(() => { statusRequest = null; });
       return statusRequest;
@@ -699,8 +714,8 @@
       const count = markedGames.size;
       button.hidden = !game && count === 0;
       button.disabled = Boolean(deleteRequest);
-      button.textContent = deleteRequest ? 'Удаляем…' :
-        count ? `Удалить выбранные партии (${count})` : 'Удалить выбранные партии';
+      setText('delete-game', deleteRequest ? 'Удаляем…' :
+        count ? `Удалить выбранные партии (${count})` : 'Удалить выбранные партии');
     }
 
     function renderGames() {
@@ -708,7 +723,7 @@
       const scored = games.filter((item) => item.score.red !== null && item.score.blue !== null);
       const mean = (color) => timings.format(scored.reduce((sum, item) => sum + item.score[color], 0) / scored.length);
       const count = `Партий в истории: ${numbers.format(games.length)}.`;
-      byId('games-summary').textContent = scored.length ? `${count} Средний счёт: ${mean('red')} : ${mean('blue')}.` : count;
+      setText('games-summary', scored.length ? `${count} Средний счёт: ${mean('red')} : ${mean('blue')}.` : count);
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset : {};
       const activeId = focused.id;
       const activeExport = focused.exportId;
@@ -830,7 +845,12 @@
       gamesRequest = controller;
       const options = { signal: controller.signal };
       let recentRequest;
-      if (!games.length) byId('games-loading').hidden = false;
+      // An empty history is a valid result, not a pending request. Never
+      // reinsert the skeleton during background polling.
+      if (!gamesInitialRequestStarted) {
+        gamesInitialRequestStarted = true;
+        byId('games-loading').hidden = false;
+      }
       try {
         const data = await fetchJson('/api/games', options);
         if (controller.signal.aborted) return;
@@ -850,13 +870,13 @@
           if (controller.signal.aborted) return;
           game = nextGame;
           renderGame();
-        } else if (!summary) {
+        } else if (!summary && !emptyGameRendered) {
           renderGame();
         }
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error.status === 401 || error.status === 403) return;
-        if (!game) renderGame();
+        if (!game && !emptyGameRendered) renderGame();
         notice('game-message', error.status === 404 ? 'Эта партия уже недоступна. Список обновится.' : 'История сейчас недоступна. Попробуйте обновить панель.');
       } finally {
         await recentRequest;
@@ -952,6 +972,7 @@
 
     function renderGame() {
       const snapshot = game?.snapshot;
+      emptyGameRendered = !snapshot;
       byId('game-title').textContent = game?.title ?? game?.id ?? 'Поле партии';
       byId('game-meta').textContent = snapshot ? `${snapshot.field.width} × ${snapshot.field.height} · ${score(snapshot.score)}` : '';
       byId('empty-board').hidden = Boolean(snapshot);
@@ -1748,11 +1769,8 @@
       const ownTeamRow = teamAddresses.querySelector(`[data-address="${ownTeamAddress}"]`);
       if (ownTeamRow) renderTeamStatus(ownTeamRow);
       toggleBot.disabled = typeof enabled !== 'boolean';
-      toggleBot.textContent = enabled === false ? 'Включить бота' : 'Выключить бота';
-      if (enabled === false) {
-        byId('health').dataset.state = 'pending';
-        byId('health').textContent = 'Бот выключен';
-      }
+      setText('toggle-bot', enabled === false ? 'Включить бота' : 'Выключить бота');
+      if (enabled === false) setHealth(false, false);
     }
     function openControl(enabled) {
       requestedState = enabled;

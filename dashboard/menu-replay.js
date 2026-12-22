@@ -717,8 +717,11 @@ function mountBackdrop(host) {
   const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.hasAttribute('data-menu-morph') || document.documentElement.dataset.motion==='off';
   const limit = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
   const size = () => {
-    bounds = [host.clientWidth,host.clientHeight];
-    if (bounds[0]&&bounds[1]) display.setAttribute('viewBox','0 0 '+bounds.join(' '));
+    const next = [host.clientWidth,host.clientHeight];
+    if (!next[0] || !next[1] || (bounds && next[0]===bounds[0] && next[1]===bounds[1])) return false;
+    bounds = next;
+    display.setAttribute('viewBox','0 0 '+bounds.join(' '));
+    return true;
   };
   const draw = (frame, animate = true) => {
     if (!bounds?.[0] || !bounds?.[1]) return;
@@ -865,7 +868,7 @@ function mountBackdrop(host) {
   }
   function start() {
     size();
-    if (!bounds[0]||!bounds[1]) {schedule(180,start);return;}
+    if (!bounds?.[0]||!bounds?.[1]) {schedule(180,start);return;}
     const [w,h]=bounds, width=limit(Math.round(w/31),backdropMinWidth,58), height=limit(Math.round(h/29),backdropMinHeight,58);
     if (typeof Worker==='function'&&!workerTried) {
       workerTried=true;
@@ -909,8 +912,7 @@ function mountBackdrop(host) {
     host.toggleAttribute('data-paused',off());
   }
   new ResizeObserver(()=>{
-    size();
-    if (current) draw(current,false);
+    if (size() && current) draw(current,false);
   }).observe(host);
   document.addEventListener('dots-exhibition-pause',event=>{stopped=event.detail;sync();});
   document.addEventListener('visibilitychange',sync);
