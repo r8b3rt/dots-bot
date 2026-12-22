@@ -42,8 +42,15 @@ export function preemptTwoGapWall(board, width, height, redCode, choice, root, d
   if (selected[choice] !== OURS || material !== materialScore(board)) return -1;
   const own = enclosed(selected,width,height,OURS), foe = enclosed(selected,width,height,THEIRS);
   if (captureMoves(selected,width,height,THEIRS,OURS,own,redCode).length) return -1;
-  const risk = twoGapRisk(selected,width,height,redCode,deadline);
-  if (!risk || risk.peak < Math.max(8,Math.ceil(Math.sqrt(board.length)/3))) return -1;
+  // Act before a four-point gap grows into a forced ladder. While a game is
+  // close, or the concession allowance is already used, smaller alarms matter.
+  const losses = board.reduce((n,cell)=>n+Number(cell===3),0);
+  const inDanger = materialScore(board) <= 6 || losses >= 4;
+  const threshold = inDanger ? 3 : 5;
+  const risk = twoGapRisk(selected,width,height,redCode,deadline,threshold);
+  const minPeak = inDanger ? Math.max(4,Math.ceil(Math.sqrt(board.length)/5))
+    : Math.max(8,Math.ceil(Math.sqrt(board.length)/3));
+  if (!risk || risk.peak < minPeak) return -1;
   const reserve = reserveMargin(selected,width,height);
   const attack = captureMoves(selected,width,height,OURS,THEIRS,foe,redCode)[0]?.count ?? 0;
   const candidates = new Set();
@@ -51,22 +58,31 @@ export function preemptTwoGapWall(board, width, height, redCode, choice, root, d
     candidates.add(index);
     for (const end of endings.slice(0,3)) candidates.add(end.index);
   }
-  let best = -1, bestRisk = risk;
+  let best = -1, bestRisk = risk, bestCost = Infinity;
   for (const i of candidates) {
     if (performance.now() >= deadline) break;
     if (i === choice || board[i] !== 0) continue;
     const result = play(i);
-    if (result[i] !== OURS || materialScore(result) < material || reserveMargin(result,width,height) < reserve) continue;
+    if (result[i] !== OURS || materialScore(result) < material) continue;
     const ours = enclosed(result,width,height,OURS), theirs = enclosed(result,width,height,THEIRS);
-    if (own.some((v,j)=>v && !foe[j] && !selected[j] && (!ours[j] || theirs[j]))
-      || captureMoves(result,width,height,THEIRS,OURS,ours,redCode).length
-      || (captureMoves(result,width,height,OURS,THEIRS,theirs,redCode)[0]?.count ?? 0) < attack) continue;
-    const next = twoGapRisk(result,width,height,redCode,deadline);
+    // Never dismantle an already completed safe pool. It is permissible to
+    // postpone creating one new waiting cell in order to avoid a major trap.
+    if (root.masks[OURS].some((v,j)=>v && !root.masks[THEIRS][j] && !board[j] &&
+      j !== i && (!ours[j] || theirs[j])) || captureMoves(result,width,height,THEIRS,OURS,ours,redCode).length) continue;
+    const lostNew = own.reduce((n,v,j)=>n+Number(v && !foe[j] && !selected[j] && (!ours[j] || theirs[j])),0);
+    const reserveCost = Math.max(0,reserve-reserveMargin(result,width,height));
+    const attackCost = Math.max(0,attack-(captureMoves(result,width,height,OURS,THEIRS,theirs,redCode)[0]?.count ?? 0));
+    if (lostNew > 1 || reserveCost > 1 || ((lostNew || reserveCost || attackCost) && (!inDanger || risk.peak < 8))) continue;
+    const next = twoGapRisk(result,width,height,redCode,deadline,threshold);
     if (!next) break;
-    if (next.peak > risk.peak - 2 || next.burden > risk.burden) continue;
-    if (next.peak < bestRisk.peak || (next.peak === bestRisk.peak && next.burden < bestRisk.burden)) {
-      best = i; bestRisk = next;
-      if (!next.peak) break;
+    const cost = Math.max(lostNew,reserveCost)*2 + attackCost*2;
+    if (next.peak > risk.peak - 2 - cost || next.burden > risk.burden) continue;
+    // Compare net risk reduction, not just the raw number of enclosed dots.
+    // A speculative attack is not material, but is still priced in the choice.
+    const net = next.peak + cost, bestNet = bestRisk.peak + (best < 0 ? 0 : bestCost);
+    if (net < bestNet || (net === bestNet && (cost < bestCost || next.burden < bestRisk.burden))) {
+      best = i; bestRisk = next; bestCost = cost;
+      if (!next.peak && !cost) break;
     }
   }
   return best;
