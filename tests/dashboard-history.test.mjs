@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { scryptSync } from 'node:crypto';
+import { createHash, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,8 +21,8 @@ async function historyFile(t) {
   return join(directory, 'history.json');
 }
 
-async function start(t, dashboard, restart) {
-  const server = createBotServer({ botToken: '', dashboardToken: token, dashboardAccessPasswordHash: passwordHash, dashboardAccessTokenHash: 'a'.repeat(64), dashboard, restart });
+async function start(t, dashboard, restart, configuredPasswordHash = passwordHash) {
+  const server = createBotServer({ botToken: '', dashboardToken: token, dashboardAccessPasswordHash: configuredPasswordHash, dashboardAccessTokenHash: 'a'.repeat(64), dashboard, restart });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
@@ -226,4 +226,52 @@ test('снимок после хода включает замкнутый ко�
   assert.deepEqual(game.afterResponse.points.blue.at(-1), [2, 3]);
   assert.deepEqual(game.afterResponse.dead.red, [[2, 2]]);
   assert.deepEqual(game.afterResponse.score, { red: 0, blue: 1 });
+});
+
+test('password length is not disclosed or restricted; rolling throttling protects sign-in', async t => {
+  const longPassword = '9384756102938475';
+  const configured = salt.toString('hex') + ':' + scryptSync(longPassword, salt, 32).toString('hex');
+  const api = await start(t, createDashboard(), undefined, configured);
+  const html = await (await api('/developer')).text();
+  assert.doesNotMatch(html, /credential\.maxLength\s*=|credential\.pattern\s*=|maxlength="\d+"/);
+  const login = await api('/api/dashboard-session', post({password:longPassword}, {Origin:'https://d03.projectset.ru','Sec-Fetch-Site':'same-origin'}));
+  assert.equal(login.status,200);
+  assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict; Secure/);
+  const cookie = sessionCookie(login);
+  assert.equal((await api('/api/status',{headers:cookie})).status,200);
+  let error;
+  for (const password of ['1','1234','123456789012345','bad-value']) {
+    const response = await api('/api/dashboard-session',post({password}));
+    assert.equal(response.status,401);
+    const body = await response.json();
+    if (error) assert.deepEqual(body,error);
+    error=body;
+  }
+  const limited=await api('/api/dashboard-session',post({password:longPassword}));
+  assert.equal(limited.status,429);
+  assert.ok(Number(limited.headers.get('retry-after'))>0);
+  // A locked password entry cannot affect arena health or manual token entry.
+  assert.equal((await api('/v1/health')).status,200);
+  assert.equal((await api('/api/dashboard-session',post({},auth))).status,200);
+});
+test('page policy allows the exact original scripts but not injected inline code, and rejects mismatched origins', async t => {
+  const api=await start(t,createDashboard());
+  const login=await api('/api/dashboard-session',post({password}));
+  const headers=sessionCookie(login);
+  for(const [route, opts] of [['/',{}],['/play',{}],['/developer',{}],['/developer',{headers}]]) {
+    const response=await api(route,opts);
+    const html=(await response.text()).replace(/\r\n?/g,'\n');
+    const policy=response.headers.get('content-security-policy');
+    const directive=policy.split(';').map(v=>v.trim()).find(v=>v.startsWith('script-src '));
+    assert.ok(directive.includes("'self'"));
+    assert.doesNotMatch(directive,/unsafe-inline|unsafe-eval/);
+    for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+      if (!/\bsrc\s*=/i.test(m[1])) assert.ok(directive.includes('sha256-'+createHash('sha256').update(m[2]).digest('base64')));
+    }
+    assert.match(policy,/script-src-attr 'none'/);
+    if(route==='/play')assert.match(policy,/connect-src 'self' http: https:/);
+    else assert.match(policy,/connect-src 'self'(?:;|$)/);
+  }
+  const mismatch=await api('/api/dashboard-session',post({password},{origin:'https://unrelated.invalid','sec-fetch-site':'same-origin'}));
+  assert.equal(mismatch.status,403);
 });

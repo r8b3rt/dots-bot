@@ -64,7 +64,7 @@ function sendError(res, statusCode, code, message) {
 
 function dashboardRequestFromOutside(req) {
   const site = req.headers['sec-fetch-site'];
-  if (site !== undefined) return site !== 'same-origin';
+  if (site !== undefined && site !== 'same-origin') return true;
   const originHeader = req.headers.origin;
   // Older browsers may only send Origin. Origin-less CLI requests still
   // follow the original session/token authentication.
@@ -242,7 +242,7 @@ export function createBotServer({
   const endedBeforeMove = new Set();
   let activityOrder = 0;
   const fallbackResponses = new WeakSet();
-  const expectedAuthorization = dashboardToken && Buffer.from(`Bearer ${dashboardToken}`);
+  const expectedAuthorization = dashboardToken && createHash('sha256').update(`Bearer ${dashboardToken}`).digest();
   const dashboardAccess = createDashboardAccess({
     tokenHash: dashboardAccessTokenHash,
     passwordHash: dashboardAccessPasswordHash,
@@ -282,9 +282,9 @@ export function createBotServer({
   }
 
   function validDashboardToken(authorization) {
-    const supplied = Buffer.from(authorization);
-    return expectedAuthorization && supplied.length === expectedAuthorization.length &&
-      timingSafeEqual(supplied, expectedAuthorization);
+    if (!expectedAuthorization || typeof authorization !== 'string') return false;
+    const supplied = createHash('sha256').update(authorization).digest();
+    return timingSafeEqual(supplied, expectedAuthorization);
   }
 
   function requireDashboardAccess(req, res) {
@@ -397,9 +397,11 @@ export function createBotServer({
           sendError(res, 503, 'login_unavailable', 'Вход по паролю не настроен');
           return;
         }
-        const status = dashboardAccess.signIn(req, res, body?.password);
+        const status = await dashboardAccess.signIn(req, res, body?.password);
+        if (res.destroyed) return;
         if (status === 200) sendJson(res, 200, { ok: true });
         else if (status === 429) sendError(res, 429, 'too_many_attempts', 'Слишком много попыток');
+        else if (status === 503) sendError(res, 503, 'login_unavailable', 'Вход сейчас недоступен');
         else sendError(res, 401, 'unauthorized', 'Неверный пароль');
         return;
       }

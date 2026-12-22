@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/ink-flow.css">
   <script type="module" src="/ink-pointer.js"></script>
   <script type="module" src="/menu-replay.js"></script>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
   <title>Точки · Вход</title>
   <link rel="stylesheet" href="/theme.css">
   <style>
@@ -57,7 +57,7 @@
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12h4l2.4-5.8 4 11.6 2.5-5.8h6.1"/><path class="motion-slash" d="m4 20 16-16"/></svg>
         </button>
       </div>
-      <div class="entry-brand"><img src="/favicon.svg" width="34" height="34" alt=""><h1 id="title">Вход в панель</h1></div>
+      <div class="entry-brand"><img src="/favicon.svg?v=2" width="34" height="34" alt=""><h1 id="title">Вход в панель</h1></div>
     </header>
     <nav aria-label="Способ входа">
       <button class="entry-control" id="project-access" type="button" hidden>Наш токен</button>
@@ -95,13 +95,9 @@
       manual.setAttribute('aria-pressed', String(!usePassword));
       byId('credential-label').textContent = usePassword ? 'Пароль' : 'Токен панели';
       credential.inputMode = usePassword ? 'numeric' : 'text';
-      if (usePassword) {
-        credential.pattern = '[0-9]{4}';
-        credential.maxLength = 4;
-      } else {
-        credential.removeAttribute('pattern');
-        credential.removeAttribute('maxlength');
-      }
+      // The form must not reveal or assume the length of the secret.
+      credential.removeAttribute('pattern');
+      credential.removeAttribute('maxlength');
       credential.value = '';
       showMessage('');
       credential.focus();
@@ -120,7 +116,7 @@
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (submit.disabled) return;
-      const value = credential.value.trim();
+      const value = passwordMode ? credential.value : credential.value.trim();
       credential.value = '';
       submit.disabled = project.disabled = manual.disabled = true;
       showMessage('Входим…');
@@ -141,7 +137,9 @@
         } else if (response.status === 401) {
           showMessage(passwordMode ? 'Неверный пароль.' : 'Неверный токен.');
         } else if (response.status === 429) {
-          showMessage('Слишком много попыток. Попробуйте через минуту.');
+          const seconds = Number(response.headers.get('Retry-After'));
+          const minutes = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds / 60) : 1;
+          showMessage('Слишком много попыток. Повторите вход через ' + minutes + ' мин.');
         } else {
           showMessage('Вход сейчас недоступен.');
         }

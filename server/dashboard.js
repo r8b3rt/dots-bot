@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyMove, BOT_VERSION } from '../bot/index.js';
@@ -17,6 +18,20 @@ const TYPES = new Map([
   ['.js', 'text/javascript; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
 ]);
+
+function pageScriptPolicy(html, isPlayer) {
+  // Only actual page scripts receive a hash. HTML parsing normalizes CRLF.
+  const hashes = [...html.replace(/\r\n?/g, '\n').matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+    .filter(match => !/\bsrc\s*=/i.test(match[1]))
+    .map(match => "'sha256-" + createHash('sha256').update(match[2]).digest('base64') + "'");
+  const connections = isPlayer ? "'self' http: https:" : "'self'";
+  return [
+    "default-src 'self'", "script-src 'self' " + hashes.join(' '),
+    "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "worker-src 'self'",
+    "connect-src " + connections,
+  ].join('; ');
+}
 
 export async function serveDashboardFile(req, res, rawPath, { signedIn, passwordAccess, tokenAccess }) {
   if (!['GET', 'HEAD'].includes(req.method) || !rawPath.startsWith('/')) return false;
@@ -43,7 +58,7 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
   const isLogin = isDeveloper && !signedIn;
   const type = isPage ? 'text/html; charset=utf-8' : TYPES.get(path.extname(relative));
   if (!type) return false;
-  if (!isPage && !signedIn && !['favicon.svg', 'theme.css', 'theme-preference.js', 'ink-flow.css', 'ink-pointer.js', 'atlas.svg', 'menu-replay.js', 'backdrop-motifs.js'].includes(relative)) return false;
+  if (!isPage && !['favicon.svg', 'theme.css', 'theme-preference.js', 'ink-flow.css', 'ink-pointer.js', 'atlas.svg', 'menu-replay.js', 'backdrop-motifs.js'].includes(relative)) return false;
   const root = isPlayer ? WEB_ROOT : ROOT;
   const rootPrefix = root + path.sep;
   const filename = isLogin ? 'login.html' : isDeveloper || isPlayer ? 'index.html' : relative || 'menu.html';
@@ -80,12 +95,16 @@ export async function serveDashboardFile(req, res, rawPath, { signedIn, password
         return true;
       }
     }
-    if (isLogin || isPlayer) {
-      const html = await readFile(target, 'utf8');
-      const bodyTag = isLogin
-        ? `<body data-password-access="${passwordAccess}" data-token-access="${tokenAccess}" class="entry-page">`
-        : '<body data-hosted-player>';
-      const page = Buffer.from(html.replace('<body>', bodyTag).replace(/(src|href)="\.\.\/dashboard\//g, '$1="/'));
+    if (isPage) {
+      let html = await readFile(target, 'utf8');
+      if (isLogin || isPlayer) {
+        const bodyTag = isLogin
+          ? `<body data-password-access="${passwordAccess}" data-token-access="${tokenAccess}" class="entry-page">`
+          : '<body data-hosted-player>';
+        html = html.replace('<body>', bodyTag).replace(/(src|href)="\.\.\/dashboard\//g, '$1="/');
+      }
+      headers['Content-Security-Policy'] += '; ' + pageScriptPolicy(html, isPlayer);
+      const page = Buffer.from(html);
       size = page.length;
       if (req.method === 'GET') body = page;
     } else if (req.method === 'GET') {

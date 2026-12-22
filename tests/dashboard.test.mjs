@@ -47,11 +47,12 @@ test('панель и фавиконы доступны через GET и HEAD',
     assert.equal(page.headers['access-control-allow-origin'], undefined);
     assert.match(page.body, /<title>Точки · Вход<\/title>/);
     assert.doesNotMatch(page.body, /id="(?:metrics-title|board|games|toggle-bot)"/);
-    assert.match(page.body, /href="\/favicon\.svg"/);
+    assert.match(page.body, /href="\/favicon\.svg\?v=2"/);
     assert.match(page.body, /href="\/">В главное меню/);
-    const icon = await get(port, '/favicon.svg');
+    const icon = await get(port, '/favicon.svg?v=2');
     assert.equal(icon.status, 200);
     assert.equal(icon.headers['content-type'], 'image/svg+xml');
+    assert.equal(icon.body, await readFile(new URL('../web/favicon.svg', import.meta.url), 'utf8'));
 
     const head = await get(port, route, 'HEAD');
     assert.equal(head.status, 200);
@@ -141,7 +142,8 @@ test('главное меню и режим игрока открываются 
     .replaceAll('../dashboard/theme-preference.js', '/theme-preference.js')
     .replaceAll('../dashboard/ink-flow.css', '/ink-flow.css')
     .replaceAll('../dashboard/ink-pointer.js', '/ink-pointer.js')
-    .replaceAll('../dashboard/menu-replay.js', '/menu-replay.js'));
+    .replaceAll('../dashboard/menu-replay.js', '/menu-replay.js')
+    .replaceAll('../dashboard/favicon.svg', '/favicon.svg'));
   assert.match(player.body, /href="\/">В главное меню/);
   for (const [route, page] of [['/', menu], ['/play', player]]) {
     assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');

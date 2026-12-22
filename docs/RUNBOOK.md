@@ -137,10 +137,10 @@ curl --version
 
 До входа сервер отдаёт только страницу авторизации. Для кнопки «Наш токен» используются существующие `DASHBOARD_ACCESS_PASSWORD_HASH` и `DASHBOARD_ACCESS_TOKEN_HASH`. После входа через «Наш токен» перезапуск, включение и выключение бота работают по сессии и требуют лишь подтверждения действия. Ручной вход через `DASHBOARD_TOKEN` открывает метрики и историю партий. При включённой панели `/api/status` также требует сессию или `Authorization: Bearer <DASHBOARD_TOKEN>`.
 
-Чтобы получить хеш PIN, введите его в скрытом приглашении Bash. В серверный `.env` переносится выведенное значение целиком, включая соль. Для Docker Compose этот файл находится рядом с `docker-compose.yml`.
+Чтобы получить хеш пароля, введите его в скрытом приглашении Bash. Предпочтителен длинный случайный пароль. В серверный `.env` переносится выведенное значение целиком, включая соль. Для Docker Compose этот файл находится рядом с `docker-compose.yml`.
 
 ```bash
-read -rsp 'PIN панели: ' dots_panel_pin
+read -rsp 'Пароль панели: ' dots_panel_pin
 echo
 printf '%s' "$dots_panel_pin" | node -e 'const { randomBytes, scryptSync } = require("node:crypto"); const pin = require("node:fs").readFileSync(0); const salt = randomBytes(16); console.log(salt.toString("hex") + ":" + scryptSync(pin, salt, 32).toString("hex"));'
 unset dots_panel_pin
