@@ -217,3 +217,89 @@ export function preemptCounterblock(board,w,h,red,choice,root,deadline) {
   const rest=twoGapRisk(continuation,w,h,red,deadline,1);
   return rest&&rest.peak===0?cut:-1;
 }
+
+// A quiet opening that leaves two separate gaps can develop actively instead
+// of spending a turn waiting: cut the larger gap while threatening a capture.
+// Do not replace an existing attack or use this as a general opening heuristic.
+export function activeOpeningCut(board,w,h,red,choice,root,deadline) {
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  if(occupied<8||occupied>scale||materialScore(board)!==0||reserveMargin(board,w,h)!==0||
+    root.captures[OURS].length||root.captures[THEIRS].length||board[choice])return -1;
+  const selected=play(board,choice,OURS,w,h,red);
+  if(selected[choice]!==OURS||materialScore(selected)!==0||reserveMargin(selected,w,h)!==0||
+    hostileCaptures(selected,w,h,red).length||captureMoves(selected,w,h,OURS,THEIRS,enclosed(selected,w,h,THEIRS),red).length)return -1;
+  const prior=twoGapRisk(selected,w,h,red,deadline,1);
+  if(!prior||prior.peak!==2||prior.burden!==3)return -1;
+  const initial=twoGapRisk(board,w,h,red,deadline,1);
+  if(!initial||initial.peak!==prior.peak||initial.burden!==prior.burden)return -1;
+  const candidates=new Set(prior.alarms.filter(a=>a.count===2).flatMap(a=>[a.index,...a.endings.map(e=>e.index)]));
+  for(const i of candidates) {
+    if(board[i]||performance.now()>=deadline)continue;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||materialScore(save)!==0||reserveMargin(save,w,h)<0||hostileCaptures(save,w,h,red).length)continue;
+    const attack=captureMoves(save,w,h,OURS,THEIRS,enclosed(save,w,h,THEIRS),red);
+    if(attack.length!==1||attack[0].count<1)continue;
+    const risk=twoGapRisk(save,w,h,red,deadline,1);
+    if(risk&&risk.peak===1&&risk.burden===1)return i;
+  }
+  return -1;
+}
+
+// A mature strong position can have no two-gap exposure yet still permit
+// an opponent preparation that creates a large two-gap wall. Look one move
+// earlier only around the two active frontiers, and require a completed
+// comparison of every such local preparation before changing the move.
+export function preemptThreeGapWall(board,w,h,red,last,choice,root,deadline) {
+  const scale=Math.sqrt(board.length), material=materialScore(board);
+  if(!last||board[choice]||board.length-root.free.length<board.length*0.45||
+    material<scale/2||reserveMargin(board,w,h)<scale/2||
+    root.captures[OURS].length||root.captures[THEIRS].length)return -1;
+  const selected=play(board,choice,OURS,w,h,red),base=conceded(board);
+  if(selected[choice]!==OURS||materialScore(selected)!==material||hostileCaptures(selected,w,h,red).length||
+    captureMoves(selected,w,h,OURS,THEIRS,enclosed(selected,w,h,THEIRS),red).length)return -1;
+  const before=twoGapRisk(selected,w,h,red,deadline,1);
+  if(!before||before.peak!==0)return -1;
+  const threshold=Math.max(7,Math.ceil(scale/3));
+  const frontier=new Set([...nearby(choice,w,h,2),...nearby(last[0]+last[1]*w,w,h,2)]);
+  const preps=(b,more=[])=>[...new Set([...frontier,...more])].filter(i=>!b[i]&&nearby(i,w,h,1).some(j=>b[j]===THEIRS));
+  const proof=(b,more=[],stopAtFirst=false)=>{
+    const triples=[];
+    for(const i of preps(b,more)){
+      if(performance.now()>=deadline)return null;
+      const p=play(b,i,THEIRS,w,h,red);
+      if(p[i]!==THEIRS||conceded(p)>base)continue;
+      // The local check considers plausible wall joins, not arbitrary moves.
+      // An immediate capture is handled by the existing faster guards.
+      if(hostileCaptures(p,w,h,red).length)continue;
+      const r=twoGapRisk(p,w,h,red,deadline,threshold);
+      if(!r)return null;
+      for(const a of r.alarms)for(const e of a.endings) {
+        triples.push([i,a.index,e.index]);
+        if(stopAtFirst)return triples;
+      }
+    }
+    return triples;
+  };
+  const walls=proof(selected,[],true);
+  if(!walls?.length)return -1;
+  // Only an already present major three-gap wall warrants interrupting
+  // development; speculative enlargement alone is not enough.
+  const [pivot,first,second]=walls[0];
+  if(board[pivot])return -1;
+  const original=twoGapRisk(play(board,pivot,THEIRS,w,h,red),w,h,red,deadline,threshold);
+  if(!original||!original.alarms.some(a=>a.index===first&&a.endings.some(e=>e.index===second)))return -1;
+  const distance=(i,j)=>Math.max(Math.abs(i%w-j%w),Math.abs(Math.floor(i/w)-Math.floor(j/w)));
+  const candidates=[...new Set(walls.flat())].filter(i=>!board[i]&&i!==choice).sort((a,b)=>walls[0].reduce((n,j)=>n+distance(a,j)-distance(b,j),0)||a-b);
+  for(const i of candidates){
+    if(performance.now()>=deadline)return -1;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||
+      reserveMargin(save,w,h)<reserveMargin(selected,w,h)||!retainsReserve(root,board,save,i,w,h)||
+      hostileCaptures(save,w,h,red).length)continue;
+    const r=twoGapRisk(save,w,h,red,deadline,1);
+    if(!r||r.peak!==0)continue;
+    const rest=proof(save,nearby(i,w,h,2),true);
+    if(rest&&rest.length===0)return i;
+  }
+  return -1;
+}

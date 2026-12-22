@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -249,7 +249,20 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if(performance.now()<until) {
         const root=scanField(board,width,height,redCode);
         const cut=preemptCounterblock(board,width,height,redCode,best,root,until);
-        if(cut>=0)remember(coordinates(cut,width));
+        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+      }
+    }
+    if (!alreadyProtected && board.length >= 100 && board.length <= 1024 && remaining >= 8 && budget >= 330) {
+      const occupied=board.length-remaining;
+      if(occupied<=Math.sqrt(board.length)||occupied>=board.length*0.45){
+        const until=Math.min(started+budget*0.96,started+clockShare,performance.now()+Math.min(420,budget*0.45));
+        if(performance.now()<until){
+          const root=scanField(board,width,height,redCode);
+          const cut=occupied<=Math.sqrt(board.length)
+            ? activeOpeningCut(board,width,height,redCode,best,root,until)
+            : preemptThreeGapWall(board,width,height,redCode,request.last,best,root,until);
+          if(cut>=0)remember(coordinates(cut,width));
+        }
       }
     }
     return coordinates(best, width);
