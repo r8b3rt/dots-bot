@@ -4,6 +4,7 @@ import argparse
 from collections import deque
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import random
 
@@ -12,7 +13,7 @@ from torch.nn import functional as F
 
 from export_resnet import create_model, load_weights
 
-def load_replay(path, capacity):
+def load_replay(path, capacity, score_targets=False):
     replay = deque(maxlen=capacity)
     starts = set()
     latest_count = 0
@@ -58,6 +59,12 @@ def load_replay(path, capacity):
                                for index, visits in target)
                 else:
                     assert target is None or (0 <= target < cells and target not in occupied)
+                if score_targets and game.get("source") == "selfplay":
+                    value = (0.8 * result + 0.2 * math.tanh(margin / size)) * (1 if red_turn else -1)
+                    search_value = row.get("searchValue")
+                    if search_value is not None and not correction:
+                        assert math.isfinite(search_value) and -1 <= search_value <= 1
+                        value = 0.85 * value + 0.15 * search_value
                 replay.append((size, planes, target, value, int(not red_turn), 2 if correction else int(teacher_label)))
     if not replay or not any(row[2] is not None for row in replay):
         raise ValueError("Replay must contain completed games and teacher moves")
@@ -123,12 +130,15 @@ def main():
     parser.add_argument("--init", type=Path, help="Initialize from an earlier weights checkpoint")
     parser.add_argument("--seed", type=int, default=5161)
     parser.add_argument("--first-size", type=int, choices=(10, 15, 20, 50))
+    parser.add_argument("--anchor", type=Path, help="Stable calibrated teacher for conservative self-play updates")
+    parser.add_argument("--learning-rate", type=float)
+    parser.add_argument("--reset-optimizer", action="store_true")
     args = parser.parse_args()
     if min(args.steps, args.batch, args.capacity, args.threads) < 1:
         parser.error("steps, batch, capacity and threads must be positive")
     torch.set_num_threads(args.threads)
     rng = random.Random(args.seed)
-    replay, games, latest_count, selfplay = load_replay(args.replay, args.capacity)
+    replay, games, latest_count, selfplay = load_replay(args.replay, args.capacity, score_targets=bool(args.anchor))
     fresh = [row for row in replay[-latest_count:] if row[2] is not None]
     latest_size = replay[-1][0]
     buckets = {}
@@ -148,19 +158,32 @@ def main():
     size_offset = rng.randrange(len(sizes)) if selfplay else 0
     print(json.dumps({"games": games, "positions": len(replay), "policyTargets": policy_count,
                       "sizes": {size: len(rows) for size, rows in buckets.items()}}), flush=True)
-    model = create_model().train()
+    model = create_model()
+    model.train(not bool(args.anchor))
     optimizer_state = load_weights(model, args.init) if args.init else None
+    anchor = None
+    if args.anchor:
+        anchor = create_model().eval()
+        load_weights(anchor, args.anchor)
     before = learned_hash(model)
     colors_before = model.color_embedding.weight.detach().clone()
     sizes_before = model.size_embedding[2].weight.detach().clone()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
-    if optimizer_state is not None:
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate or 1e-4)
+    if optimizer_state is not None and not args.reset_optimizer:
         optimizer.load_state_dict(optimizer_state)
-        del optimizer_state
         print(json.dumps({"optimizerResumed": True}), flush=True)
+    del optimizer_state
+    if args.learning_rate is not None:
+        if not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
+            parser.error("learning rate must be finite and positive")
+        for group in optimizer.param_groups:
+            group["lr"] = args.learning_rate
+    size_schedule = [size for size in (20, 15, 20, 10, 20, 15, 20, 10) if size in buckets] if anchor is not None else sizes
+    if not size_schedule:
+        size_schedule = sizes
     for step in range(1, args.steps + 1):
         size = args.first_size if step == 1 and args.first_size else (
-            sizes[(size_offset + step - 2) % len(sizes)] if selfplay else rng.choice(sizes))
+            size_schedule[(size_offset + step - 2) % len(size_schedule)] if selfplay else rng.choice(sizes))
         batch_size = min(args.batch, 2) if size == 50 else args.batch
         rows = sample_phases(phases[size], batch_size, rng) if selfplay else rng.choices(buckets[size], k=batch_size)
         if selfplay and decisive_phases[size]:
@@ -168,6 +191,8 @@ def main():
             rows[:count] = sample_phases(decisive_phases[size], count, rng)
             rng.shuffle(rows)
         fresh_count = min(batch_size // 2 if selfplay else 2, batch_size) if size == latest_size and fresh else 0
+        if anchor is not None:
+            fresh_count = min(fresh_count, max(1, batch_size // 4))
         if selfplay and fresh_count and fresh[0][3] == 0:
             fresh_count = min(fresh_count, 2)
         if fresh_count:
@@ -187,9 +212,24 @@ def main():
         logits = policy.flatten(1).masked_fill(occupied, float("-inf"))
         count = targets.any(dim=1).sum()
         log_prob = F.log_softmax(logits, dim=1).masked_fill(occupied, 0)
-        policy_loss = -(targets * log_prob).sum() / count.clamp_min(1)
+        if anchor is not None:
+            confidence = boards.new_tensor([1.5 if row[-1] > 0 else min(1.0, math.sqrt(sum(v for _, v in row[2]) / 64))
+                                            if isinstance(row[2], list) else float(row[2] is not None) for row in rows])
+            policy_loss = (-(targets * log_prob).sum(dim=1) * confidence).sum() / confidence.sum().clamp_min(1)
+        else:
+            policy_loss = -(targets * log_prob).sum() / count.clamp_min(1)
         value_loss = F.mse_loss(value.squeeze(1), values)
         loss = policy_loss + value_loss
+        if anchor is not None:
+            with torch.no_grad():
+                anchor_policy, anchor_value = anchor(boards, colors, board_sizes)
+                anchor_logits = anchor_policy.flatten(1).masked_fill(occupied, float("-inf")) / 2
+                anchor_prob = F.softmax(anchor_logits, dim=1)
+                anchor_log = F.log_softmax(anchor_logits, dim=1).masked_fill(occupied, 0)
+            student_log = F.log_softmax(logits / 2, dim=1).masked_fill(occupied, 0)
+            policy_kl = (anchor_prob * (anchor_log - student_log)).sum(dim=1).mean() * 4
+            value_anchor = F.mse_loss(value, anchor_value)
+            loss = policy_loss + 0.5 * value_loss + 0.35 * policy_kl + 0.2 * value_anchor
         if not torch.isfinite(loss):
             raise RuntimeError("Non-finite training loss")
         optimizer.zero_grad(set_to_none=True)

@@ -34,21 +34,25 @@ function exactMove(game) {
 async function expand(game, node, model) {
   const request = { ...game.snapshot(), you: NAME[game.turn] };
   const { logits, value } = await model.evaluate(request, { withValue: true });
-  const { tactical } = tacticalWindowSeeds(request);
+  const { tactical, attacks, dangers } = tacticalWindowSeeds(request);
   const ranked = game.freeCells().map(([x, y]) => y * game.w + x)
     .sort((a, b) => logits[b] - logits[a] || a - b);
   const tacticalSet = new Set(tactical.filter(index => !game.owner[index]));
+  const urgency = new Map();
+  for (const { index, count } of attacks) if (tacticalSet.has(index)) urgency.set(index, count);
+  for (const { index, count } of dangers) if (tacticalSet.has(index)) urgency.set(index, (urgency.get(index) ?? 0) + 2 * count);
+  const urgencyTotal = [...urgency.values()].reduce((sum, count) => sum + Math.sqrt(count), 0);
   const candidates = [...new Set([...tacticalSet, ...ranked.slice(0, ROOT_WIDTH)])];
   const best = Math.max(...candidates.map(index => logits[index]));
   const weights = candidates.map(index => Math.exp((logits[index] - best) / 1.25));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(value)) throw new Error('Invalid policy/value output');
-  const tacticalShare = tacticalSet.size ? 0.2 : 0;
+  const tacticalShare = tacticalSet.size ? (dangers.some(move => move.count >= 3) ? 0.4 : 0.2) : 0;
   node.tactical = tacticalSet.size > 0;
   node.edges = candidates.map((index, i) => ({
     index, prior: (1 - tacticalShare) * (0.95 * weights[i] / total + 0.05 / candidates.length) +
-      (tacticalSet.has(index) ? tacticalShare / tacticalSet.size : 0),
-    visits: 0, sum: 0, node: {},
+      (urgency.has(index) ? tacticalShare * Math.sqrt(urgency.get(index)) / urgencyTotal : 0),
+    urgency: urgency.get(index) ?? 0, visits: 0, sum: 0, node: {},
   }));
   node.visits = 0;
   return value;
@@ -137,6 +141,11 @@ export async function searchResnetMove(game, model, moveMs, simulations, options
           edge = candidate;
         }
       }
+      if (node === root && completed < Math.min(4, Math.floor(limit / 4))) {
+        const urgent = node.edges.filter(candidate => !candidate.visits && candidate.urgency >= 3)
+          .sort((a, b) => b.urgency - a.urgency || b.prior - a.prior)[0];
+        if (urgent) edge = urgent;
+      }
       position.play(edge.index % position.w, Math.floor(edge.index / position.w));
       path.push({ node, edge });
       node = edge.node;
@@ -158,9 +167,10 @@ export async function searchResnetMove(game, model, moveMs, simulations, options
   }
   const selected = chooseByVisits(root.edges, options.random, temperature);
   const visits = root.edges.filter(edge => edge.visits > 0).map(edge => [edge.index, edge.visits]);
+  const searchValue = root.visits ? root.edges.reduce((sum, edge) => sum + edge.sum, 0) / root.visits : undefined;
   return {
     move: { x: selected.index % game.w, y: Math.floor(selected.index / game.w) },
     visits: visits.length ? visits : [[selected.index, 1]],
-    root: selected.node, simulations: completed, reusedVisits, inferences, inferenceMs,
+    root: selected.node, simulations: completed, reusedVisits, inferences, inferenceMs, searchValue,
   };
 }

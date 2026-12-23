@@ -639,6 +639,7 @@ export function tacticalWindowSeeds(request) {
   const { attacks, dangers, ours, enemy } = threats(board, width, height, redCode);
   return {
     tactical: [...dangers, ...attacks].map(({ index }) => index),
+    attacks, dangers,
     quiet: findFreeIndex(board, width, height, ours, enemy),
   };
 }

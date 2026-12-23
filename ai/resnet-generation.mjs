@@ -20,3 +20,11 @@ export function shouldPromote(games, sizes) {
       return field.games >= 4 && field.score >= 0.375;
     });
 }
+
+export function shouldAdvanceGuide(games, sizes) {
+  const result = arenaSummary(games);
+  return result.games >= 12 && result.score >= 2 / 3 && result.margin > 0 && sizes.every(size => {
+    const field = arenaSummary(games.filter(game => game.size === size));
+    return field.games >= 4 && field.score >= (size === 20 ? 0.5 : 0.375);
+  });
+}

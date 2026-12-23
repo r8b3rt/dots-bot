@@ -44,6 +44,7 @@ assert(Number.isSafeInteger(deepSimulations) && deepSimulations >= simulations);
 assert(Number.isSafeInteger(tacticalSimulations) && tacticalSimulations >= simulations);
 const runId = randomUUID();
 const reviewLosses = !evaluateOnly && !selfPlay && !external;
+const reviewSelfPlay = !evaluateOnly && selfPlay && process.env.DOTS_RESNET_REVIEW_SELFPLAY === '1';
 const minimumLoss = size === 10 ? 1 : 3;
 const minimumGain = size === 10 ? 1 : 2;
 const teacherBudget = Math.min(400, budget);
@@ -69,6 +70,7 @@ try {
       let inferenceMs;
       const statistics = { moves: 0, simulations: 0, reusedVisits: 0, inferences: 0, exactMoves: 0, milliseconds: 0, maxMoveMs: 0 };
       let previousDecision;
+      let selfplayPrevious;
       for (let ply = 0; ply < 2; ply++) {
         const free = game.freeCells();
         assert(game.play(...free[Math.floor(random() * free.length)]).ok);
@@ -84,7 +86,7 @@ try {
         const search = selfPlay && !arenaHybrid ? await searchResnetMove(game, turnModel, budget, moveSimulations, {
           root: reuseTree ? (arenaModel ? arenaRoots[turn] : searchRoot) : undefined, inferenceMs,
           tacticalSimulations, earlyStop: !evaluateOnly,
-          random: !evaluateOnly && ply < 0.75 * cells ? exploration : undefined,
+          random: !evaluateOnly && ply < (reviewSelfPlay ? 0.25 : 0.75) * cells ? exploration : undefined,
           temperature: !evaluateOnly && ply < Math.min(24, Math.ceil(0.15 * cells)) ? 1 : 0,
         }) : null;
         if (search) {
@@ -119,7 +121,9 @@ try {
         });
         const index = move?.y * size + move?.x;
         assert.equal(legalMask[index], 1, 'Игрок вернул недопустимый ход');
-        const row = { ply, turn, features, policy: search ? search.visits : turn !== learner ? index : null };
+        const row = { ply, turn, features, policy: search ? search.visits : turn !== learner ? index : null,
+          ...(reviewSelfPlay && Number.isFinite(search?.searchValue) && { searchValue: Math.max(-1, Math.min(1, search.searchValue)) }) };
+        const decision = reviewSelfPlay ? { position: game.clone(), row, move, color: turn } : null;
         if (reviewLosses && turn === learner) {
           previousDecision = { position: game.clone(), row, move };
           const phase = Math.floor(ply * lessonPhases / cells);
@@ -129,6 +133,16 @@ try {
         }
         const result = game.play(move.x, move.y);
         assert(result.ok);
+        if (reviewSelfPlay && selfplayPrevious) {
+          const lost = result.killed.filter(point => point.color === selfplayPrevious.color).length;
+          if (lost > 0) captureLosses.push({ ply, color: NAME[selfplayPrevious.color], lost });
+          if (lost >= (size === 10 ? 2 : 3)) {
+            losses.push({ ...selfplayPrevious, reply: move, lost });
+            losses.sort((a, b) => b.lost - a.lost);
+            losses.splice(size === 20 ? 6 : 3);
+          }
+        }
+        selfplayPrevious = decision;
         if (reviewLosses && turn !== learner && previousDecision) {
           const lost = result.killed.filter(point => point.color === learner).length;
           if (lost > 0) captureLosses.push({ ply, lost });
@@ -141,11 +155,12 @@ try {
         }
         positions.push(row);
       }
-      for (const { position, row, move, reply } of losses) {
-        const audit = reviewMoves(position, `lesson-${runId}-${row.ply}`, learner, NAME, move, null, teacherBudget, reply);
+      for (const { position, row, move, reply, color = learner } of losses) {
+        const audit = reviewMoves(position, `lesson-${runId}-${row.ply}`, color, NAME, move, null, teacherBudget, reply);
         const better = audit.probes.slice(1).sort((a, b) => b.margin - a.margin)[0];
         if (better && better.margin - audit.probes[0].margin >= minimumGain) {
-          row.policy = better.move.y * size + better.move.x;
+          const target = better.move.y * size + better.move.x;
+          row.policy = selfPlay ? [[target, 1]] : target;
           row.correction = true;
         }
       }
@@ -173,7 +188,7 @@ try {
         corrections: positions.filter(position => position.correction).length,
         teacherLabels: positions.filter(position => position.teacherLabel).length,
         ...(selfPlay && { search: statistics }),
-        ...(reviewLosses && { captureLosses }),
+        ...((reviewLosses || reviewSelfPlay) && { captureLosses, reviewedLosses: losses.length }),
         margin: game.scoreOf(learner) - game.scoreOf(opp(learner)) }) + '\n');
     }
   }

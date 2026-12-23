@@ -33,3 +33,21 @@ test('точный эндшпиль выбирает захват и не обр
   assert.ok(game.play(result.move.x, result.move.y).ok);
   assert.equal(game.score.red, 1);
 });
+
+test('крупная угроза обязательно проверяется даже при слабом приоритете нейросети', async () => {
+  const game = new DotsGame(10, 10);
+  for (const [x, y] of [[4, 4], [5, 4], [4, 5]]) game.play(x, y, 1);
+  for (let y = 3; y <= 6; y++) {
+    for (let x = 3; x <= 6; x++) {
+      if ((x === 3 || x === 6 || y === 3 || y === 6) && (x !== 5 || y !== 3)) game.play(x, y, 2);
+    }
+  }
+  const gap = 3 * game.w + 5;
+  const model = { async evaluate() {
+    const logits = new Float32Array(100);
+    logits[gap] = -100;
+    return { logits, value: 0 };
+  } };
+  const result = await searchResnetMove(game, model, 2000, 16);
+  assert.ok(result.visits.some(([index]) => index === gap));
+});
