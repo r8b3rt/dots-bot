@@ -148,10 +148,27 @@
     }
     .arena-menu a { display: block; padding: .4rem .6rem; color: var(--ink); border-radius: 3px; }
     .arena-menu a:hover, .arena-menu a:focus-visible { color: var(--accent); background: var(--panel); }
-    .team-menu ul { width: min(22rem, calc(100vw - 3rem)); }
-    .team-menu li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-    .team-menu button { border-color: transparent; text-align: left; }
-    .team-status { display: inline-flex; align-items: center; gap: .35rem; padding-right: .4rem; white-space: nowrap; }
+    .team-menu ul {
+      width: min(23rem, calc(100vw - 3rem)); display: grid; gap: .18rem; padding: .35rem;
+      border-radius: calc(var(--control-radius) + 3px); box-shadow: var(--shadow);
+    }
+    .team-menu li { min-width: 0; }
+    .team-menu li:has(> .team-address) { border-radius: var(--control-radius); }
+    .team-menu .team-address {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+      gap: .65rem; min-height: 2.45rem; padding: .4rem .7rem;
+      border: 1px solid transparent; border-radius: var(--control-radius);
+      text-decoration: none; color: var(--ink);
+      transition: background-color .15s ease, border-color .15s ease;
+    }
+    .team-menu .team-address:is(:hover, :focus-visible) {
+      background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+      color: var(--ink);
+    }
+    .team-menu .team-address:active { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
+    .team-name { min-width: 0; overflow-wrap: anywhere; font-weight: 550; }
+    .team-status { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
     .team-status::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: var(--muted); }
     .team-status[data-online="true"]::before { background: var(--green); }
     .team-status[data-online="false"]::before { background: var(--red); }
@@ -286,9 +303,8 @@
       .metrics div:last-child { grid-column: 1 / -1; }
       .address-tools, .address-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; }
       .address-actions > *, .address-tools > * { box-sizing: border-box; max-width: 100%; }
-      .team-menu li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; }
-      .team-menu li > :first-child { min-width: 0; overflow-wrap: anywhere; }
-      .team-menu button { width: 100%; }
+      .team-menu .team-address { min-height: 44px; gap: .4rem; padding-inline: .5rem; }
+      .team-menu .team-status { font-size: .76rem; }
       .box-head :is(.tools,.meta) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
       .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .filters select { min-width: 0; }
@@ -1709,7 +1725,7 @@
     const ownTeamAddress = 'https://d03.projectset.ru';
 
     function renderTeamStatus(row) {
-      const status = row.lastElementChild;
+      const status = row.querySelector('.team-status');
       const disabled = row.dataset.address === ownTeamAddress && botEnabled === false;
       status.toggleAttribute('data-bot-disabled', disabled);
       if (disabled) status.textContent = 'Бот выключен';
@@ -1726,7 +1742,7 @@
 
     async function refreshTeamAddresses() {
       if (!teamMenu.open || document.hidden || teamRequest) return;
-      if (!teamAddresses.querySelector('button')) showTeamMessage('Проверяем серверы…');
+      if (!teamAddresses.querySelector('.team-address')) showTeamMessage('Проверяем серверы…');
       teamRequest = fetchJson('/api/team-addresses');
       try {
         const teams = await teamRequest;
@@ -1736,27 +1752,33 @@
           if (!row) {
             row = document.createElement('li');
             row.dataset.address = address;
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = name;
-            button.title = address;
+            const link = document.createElement('a');
+            link.className = 'team-address';
+            link.href = address;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.title = `${address} · Клик — копировать, колёсико — открыть`;
+            const nameLabel = document.createElement('span');
+            nameLabel.className = 'team-name';
+            nameLabel.textContent = name;
             const status = document.createElement('span');
             status.className = 'team-status caption';
-            row.append(button, status);
+            link.append(nameLabel, status);
+            row.append(link);
           }
-          const status = row.lastElementChild;
+          const status = row.querySelector('.team-status');
           status.dataset.online = String(online);
           renderTeamStatus(row);
           return row;
         });
-        if (rows.some((row, index) => teamAddresses.children[index] !== row)) {
+        if (rows.length !== teamAddresses.children.length || rows.some((row, index) => teamAddresses.children[index] !== row)) {
           teamAddresses.replaceChildren(...rows);
         }
       } catch {
-        if (!teamAddresses.querySelector('button')) showTeamMessage('Не удалось загрузить список.');
+        if (!teamAddresses.querySelector('.team-address')) showTeamMessage('Не удалось загрузить список.');
         for (const status of teamAddresses.querySelectorAll('.team-status')) {
           delete status.dataset.online;
-          renderTeamStatus(status.parentElement);
+          renderTeamStatus(status.closest('li'));
         }
       } finally {
         teamRequest = undefined;
@@ -1773,9 +1795,11 @@
     });
     document.addEventListener('visibilitychange', refreshTeamAddresses);
     teamAddresses.addEventListener('click', async (event) => {
-      const button = event.target.closest('button');
-      if (!button) return;
-      const { address } = button.parentElement.dataset;
+      const link = event.target.closest('a.team-address');
+      // Keep native middle-click and modified-click navigation intact.
+      if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const { address } = link.closest('li').dataset;
       try {
         await navigator.clipboard.writeText(address);
         notice('copy-message', 'Адрес скопирован.');

@@ -51,3 +51,62 @@ test('bot status distinguishes enabled, disabled and unreachable without relying
   assert.match(html, /id="health"[^>]+role="status"/);
   assert.match(html, /class="bot-control"[\s\S]*?id="toggle-bot"/);
 });
+
+test('team links copy on ordinary activation, preserve native new-tab gestures and update status in place', async () => {
+  const block = html.slice(html.indexOf("    const teamMenu = byId('team-menu');"), html.indexOf("    for (const menu of [teamMenu, byId('arena-menu')])"));
+  const events = new Map(), copied = [], notices = [];
+  class Element {
+    constructor(tag) { this.tag = tag; this.children = []; this.dataset = {}; this.attributes = new Set(); }
+    append(...items) { for (const item of items) { item.parentElement = this; this.children.push(item); } }
+    replaceChildren(...items) { this.children = []; this.append(...items); }
+    matches(selector) {
+      return selector === 'li' ? this.tag === 'li' : selector === 'a.team-address' ? this.tag === 'a' && this.className === 'team-address'
+        : selector.startsWith('.') && (this.className || '').split(' ').includes(selector.slice(1));
+    }
+    querySelectorAll(selector) { return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0]; }
+    closest(selector) { return this.matches(selector) ? this : this.parentElement?.closest(selector); }
+    toggleAttribute(name, state) { state ? this.attributes.add(name) : this.attributes.delete(name); }
+    addEventListener(type, fn) { events.set(type, fn); }
+  }
+  const list = new Element('ul'), menu = new Element('details');
+  menu.open = true;
+  menu.querySelector = () => ({ focus() {} });
+  const doc = { hidden: false, createElement: tag => new Element(tag), addEventListener() {} };
+  const address = 'https://d03.projectset.ru';
+  let teams = [{ name: 'Team', address, online: true }];
+  const context = { byId: id => id === 'team-menu' ? menu : list,
+    document: doc, fetchJson: async () => teams, setInterval() {}, clearInterval() {},
+    navigator: { clipboard: { writeText: async value => copied.push(value) } },
+    notice: (...args) => notices.push(args) };
+  runInNewContext('let botEnabled = true;\n' + block + '\nthis.refresh=refreshTeamAddresses; this.disable=()=>{botEnabled=false;};', context);
+  await context.refresh();
+  const link = list.querySelector('.team-address'), status = link.querySelector('.team-status');
+  assert.equal(link.tag, 'a');
+  assert.equal(link.href, address);
+  assert.equal(link.target, '_blank');
+  assert.equal(link.rel, 'noopener noreferrer');
+  assert.equal(status.textContent, 'На связи');
+  context.disable();
+  await context.refresh();
+  assert.equal(list.querySelector('.team-address'), link);
+  assert.equal(status.textContent, 'Бот выключен');
+  assert.ok(status.attributes.has('data-bot-disabled'));
+  const click = events.get('click');
+  let prevented = 0;
+  const event = { target: link.querySelector('.team-name'), button: 0, preventDefault() { prevented++; } };
+  await click({ ...event, button: 1 });
+  await click({ ...event, ctrlKey: true });
+  assert.equal(prevented, 0);
+  assert.equal(copied.length, 0);
+  assert.equal(menu.open, true);
+  await click(event);
+  assert.equal(prevented, 1);
+  assert.deepEqual(copied, [address]);
+  assert.equal(menu.open, false);
+  assert.equal(notices.at(-1)[1], 'Адрес скопирован.');
+  menu.open = true;
+  teams = [];
+  await context.refresh();
+  assert.equal(list.children.length, 0);
+});
