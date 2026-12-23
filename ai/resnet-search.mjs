@@ -98,7 +98,7 @@ function settledRoot(root) {
 
 export async function searchResnetMove(game, model, moveMs, simulations, options = {}) {
   const started = performance.now();
-  const deadline = started + moveMs;
+  const deadline = started + moveMs - Math.min(40, moveMs * 0.05);
   if (game.freeCount <= EXACT_CELLS) {
     const indices = exactMove(game);
     const index = indices[0];
