@@ -11,7 +11,7 @@ import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
-import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall } from './two-gap-defense-v6.js';
+import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall } from './zero-concession-v6.js';
 
 const OURS = 1;
@@ -280,10 +280,13 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   }
   // Protect major early/midgame walls before the broad search spends its
   // wall-clock budget on development (especially under simultaneous requests).
-  if(board.length>=100&&board.length<=1024&&occupied>=4*scale&&occupied<=7*scale&&
-    budget>=330&&materialScore(board)>=0&&materialScore(board)<=6){
+  const openingMaterial=materialScore(board);
+  if(board.length>=100&&board.length<=1024&&occupied>=4*scale&&occupied<=9*scale&&
+    budget>=330&&openingMaterial>=0&&(openingMaterial>0||occupied<=7*scale)){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(420,budget*0.33));
-    const cut=guardCriticalOpeningWall(board,width,height,redCode,scanField(board,width,height,redCode),until);
+    const root=scanField(board,width,height,redCode);
+    let cut=guardCriticalOpeningWall(board,width,height,redCode,root,until);
+    if(cut<0&&openingMaterial>0)cut=guardLeadingWall(board,width,height,redCode,root,until,request.last);
     if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }

@@ -118,3 +118,47 @@ export function guardCriticalOpeningWall(board,width,height,redCode,root,deadlin
   }
   return -1;
 }
+
+// A positive score is not a license to concede a growing wall. Before
+// development, compare complete two-gap threat maps, including small forks.
+// A cut must protect existing reserves and never trade away captured points.
+export function guardLeadingWall(board,width,height,redCode,root,deadline,last){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  const material=materialScore(board);
+  if(board.length<100||board.length>1024||occupied<4*scale||occupied>9*scale||
+    material<1||root.captures[OURS].length||root.captures[THEIRS].length||
+    performance.now()>=deadline)return -1;
+  const losses=board.reduce((n,cell)=>n+Number(cell===3),0);
+  const floor=reserveMargin(board,width,height);
+  const risk=twoGapRisk(board,width,height,redCode,deadline,1);
+  if(!risk||risk.peak<2)return -1;
+  const candidates=new Set();
+  for(const alarm of risk.alarms.slice(0,6)){
+    candidates.add(alarm.index);
+    for(const end of alarm.endings.slice(0,4))candidates.add(end.index);
+  }
+  let best=-1,bestRisk=risk;
+  // When two cuts remove exactly the same risk, stay close to the active
+  // enemy frontier rather than selecting by array-index order.
+  const distance=i=>last?Math.abs(i%width-last[0])+Math.abs(Math.floor(i/width)-last[1]):0;
+  for(const i of candidates){
+    if(performance.now()>=deadline)break;
+    if(board[i])continue;
+    const save=applyMove(board,i,width,height,OURS,THEIRS,root.masks[THEIRS],redCode).board;
+    if(save[i]!==OURS||materialScore(save)<material||reserveMargin(save,width,height)<floor||
+      save.reduce((n,cell)=>n+Number(cell===3),0)>losses)continue;
+    const own=enclosed(save,width,height,OURS),foe=enclosed(save,width,height,THEIRS);
+    if(root.masks[OURS].some((v,j)=>v&&!root.masks[THEIRS][j]&&!board[j]&&j!==i&&(!own[j]||foe[j])))continue;
+    if(captureMoves(save,width,height,THEIRS,OURS,own,redCode).length)continue;
+    const residual=twoGapRisk(save,width,height,redCode,deadline,1);
+    if(!residual)break;
+    if(residual.peak>=risk.peak||residual.burden>=risk.burden)continue;
+    if(residual.peak<bestRisk.peak||residual.peak===bestRisk.peak&&(residual.burden<bestRisk.burden||
+      residual.burden===bestRisk.burden&&distance(i)<distance(best))){
+      best=i;bestRisk=residual;
+      if(!residual.peak)break;
+    }
+  }
+  // Only fully evaluated candidates can become best, even on budget expiry.
+  return best;
+}
