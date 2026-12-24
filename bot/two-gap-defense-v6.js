@@ -87,3 +87,34 @@ export function preemptTwoGapWall(board, width, height, redCode, choice, root, d
   }
   return best;
 }
+
+// A large, already existing two-gap wall must be cut before the clock-sensitive
+// development/search stages. In a close opening the loss of a large group is
+// irreversible even if a later immediate-block guard finds a legal move.
+export function guardCriticalOpeningWall(board,width,height,redCode,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  const material=materialScore(board);
+  if(board.length<100||board.length>1024||occupied<4*scale||occupied>7*scale||
+    material<0||material>6||root.captures[OURS].length||root.captures[THEIRS].length||
+    performance.now()>=deadline)return -1;
+  const floor=reserveMargin(board,width,height);
+  const risk=twoGapRisk(board,width,height,redCode,deadline,Math.max(6,Math.ceil(scale/4)));
+  if(!risk||!risk.alarms.length)return -1;
+  const candidates=new Set();
+  for(const a of risk.alarms.slice(0,4)){
+    candidates.add(a.index);
+    for(const e of a.endings.slice(0,3))candidates.add(e.index);
+  }
+  for(const i of candidates){
+    if(performance.now()>=deadline)return -1;
+    if(board[i])continue;
+    const save=applyMove(board,i,width,height,OURS,THEIRS,root.masks[THEIRS],redCode).board;
+    if(save[i]!==OURS||materialScore(save)<material||reserveMargin(save,width,height)<floor)continue;
+    const own=enclosed(save,width,height,OURS),foe=enclosed(save,width,height,THEIRS);
+    if(root.masks[OURS].some((v,j)=>v&&!root.masks[THEIRS][j]&&!board[j]&&j!==i&&(!own[j]||foe[j])))continue;
+    if(captureMoves(save,width,height,THEIRS,OURS,own,redCode).length)continue;
+    const residual=twoGapRisk(save,width,height,redCode,deadline,4);
+    if(residual&&residual.peak===0&&performance.now()<deadline)return i;
+  }
+  return -1;
+}

@@ -16,6 +16,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createDashboardAccess } from './dashboard-access.js';
 import { createGameLogs } from './game-logs.js';
+import { matchingSandboxGame } from './sandbox-session.js';
 
 const BODY_LIMIT_BYTES = 8 * 1024 * 1024;
 const SITE_HISTORY_BATCH = 50;
@@ -239,6 +240,8 @@ export function createBotServer({
   gameLogs = createGameLogs({ directory: process.env.GAME_LOG_DIR, botVersion: BOT_VERSION }),
 } = {}) {
   const games = new Map();
+  const sandboxGames = new Map();
+  let sandboxNumber = 0;
   const endedBeforeMove = new Set();
   let activityOrder = 0;
   const fallbackResponses = new WeakSet();
@@ -276,8 +279,15 @@ export function createBotServer({
       game.moves.set(game.lastMoveNo, { fingerprint: game.lastFingerprint, response: snapshot.move });
       if (snapshot.fallback) fallbackResponses.add(snapshot.move);
     }
-    games.set(session.gameId, game);
-    if (games.size > MAX_CACHED_GAMES) games.delete(games.keys().next().value);
+    if(session.gameId==='sandbox'&&Number.isSafeInteger(number))sandboxNumber=Math.max(sandboxNumber,number);
+    if(session.sandboxShared&&snapshot){
+      game.sandboxYou=snapshot.you;
+      game.sandboxPoints=snapshot.points;
+      sandboxGames.set(session.id,game);
+    }else{
+      games.set(session.gameId, game);
+      if (games.size > MAX_CACHED_GAMES) games.delete(games.keys().next().value);
+    }
     activityOrder = Math.max(activityOrder, session.activityOrder);
   }
 
@@ -554,7 +564,7 @@ export function createBotServer({
         try { if (key && !key.includes('/')) id = decodeURIComponent(key); } catch {}
         const game = id && dashboard.get(id);
         if (game) {
-          const latest = games.get(game.gameId);
+          const latest = sandboxGames.get(id) ?? games.get(game.gameId);
           const state = latest?.session.id === id ? latest : gameMetadata(game);
           const { lastMoveNo, lastFingerprint, pointCount } = state;
           try {
@@ -655,6 +665,14 @@ export function createBotServer({
         sendError(res, 400, 'bad_request', 'gameId должен быть непустой строкой');
         return;
       }
+      // The public sandbox has no unique game id in its end notification.
+      // An ambiguous notification must not end any of the other live boards.
+      if(gameId==='sandbox'&&req.headers.origin==='https://arena.projectset.ru'&&sandboxGames.size){
+        const open=[...sandboxGames.values()].filter(g=>g.session.endedAt===undefined);
+        if(open.length===1){open[0].session.endedAt=Date.now();dashboard.sessionChanged();}
+        sendJson(res,200,{ok:true});
+        return;
+      }
       const game = games.get(gameId);
       if (game) {
         game.session.endedAt ??= Date.now();
@@ -686,7 +704,7 @@ export function createBotServer({
           // Панель и обучающий архив принимают только конечную сетку.
           const finitePosition = position?.field.infinite === true ? undefined : position;
           try {
-            dashboard.record({ request: finitePosition, session, mode, opponent, move: playedMove, fallback, receivedAt, durationMs, status, replayed });
+            dashboard.record({ request: finitePosition, session, mode: session?.sandboxShared?'practice':mode, opponent, move: playedMove, fallback, receivedAt, durationMs, status, replayed });
           } catch {
             dashboard.recordError();
           }
@@ -753,7 +771,11 @@ export function createBotServer({
 
       const { gameId, moveNo } = request;
       const now = Date.now();
-      if (endedBeforeMove.has(gameId)) {
+      const sharedSandbox=gameId==='sandbox'&&req.headers.origin==='https://arena.projectset.ru'&&
+        (mode===undefined||mode==='sandbox')&&request.field.infinite!==true&&
+        request.field.width*request.field.height<=10000&&
+        request.points.red.length+request.points.blue.length<=request.field.width*request.field.height;
+      if (!sharedSandbox&&endedBeforeMove.has(gameId)) {
         sendError(res, 409, 'game_ended', 'Партия уже завершена');
         return;
       }
@@ -762,15 +784,15 @@ export function createBotServer({
       const infinite = request.field.infinite === true;
       const sessionField = infinite ? { infinite: true } : { width, height };
       const pointCount = request.points.red.length + request.points.blue.length;
-      let game = games.get(gameId);
+      let game = sharedSandbox?matchingSandboxGame(sandboxGames.values(),request,fingerprint):games.get(gameId);
       let entry = game?.moves.get(moveNo);
       const exact = entry?.fingerprint === fingerprint ||
         (game?.lastMoveNo === moveNo && game.lastFingerprint === fingerprint);
       if (!game || (!exact && (moveNo <= game.lastMoveNo || pointCount < game.pointCount ||
           infinite !== (game.session.field.infinite === true) ||
           sessionField.width !== game.session.field.width || sessionField.height !== game.session.field.height))) {
-        let number = game?.number ?? 0;
-        if (game) {
+        let number = sharedSandbox?sandboxNumber:(game?.number ?? 0);
+        if (game && !sharedSandbox) {
           game.session.endedAt ??= now;
           dashboard.sessionChanged();
         }
@@ -778,8 +800,9 @@ export function createBotServer({
         do {
           number += 1;
           id = number === 1 ? gameId : `${gameId}#${number}`;
-        } while (dashboard.hasSession(id) || Array.from(games.values()).some((current) => current.session.id === id));
-        game = { number, session: { id, gameId, startedAt: now, field: sessionField }, moves: new Map() };
+        } while (dashboard.hasSession(id) || sandboxGames.has(id) || Array.from(games.values()).some((current) => current.session.id === id));
+        if(sharedSandbox)sandboxNumber=number;
+        game = { number, session: { id, gameId, startedAt: now, field: sessionField, ...(sharedSandbox?{sandboxShared:true}:{}) }, moves: new Map() };
         entry = undefined;
       }
       if (game.session.endedAt !== undefined && !entry?.response) {
@@ -793,10 +816,12 @@ export function createBotServer({
         game.lastMoveNo = moveNo;
         game.lastFingerprint = fingerprint;
         game.pointCount = pointCount;
+        if(sharedSandbox){game.sandboxYou=request.you;game.sandboxPoints=request.points;}
       }
-      games.delete(gameId);
-      games.set(gameId, game);
-      if (games.size > MAX_CACHED_GAMES) games.delete(games.keys().next().value);
+      const registry=sharedSandbox?sandboxGames:games,key=sharedSandbox?session.id:gameId;
+      registry.delete(key);
+      registry.set(key, game);
+      if (registry.size > (sharedSandbox?40:MAX_CACHED_GAMES)) registry.delete(registry.keys().next().value);
 
       if (!entry) {
         entry = { fingerprint };

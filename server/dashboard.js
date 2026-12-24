@@ -321,6 +321,7 @@ export function createDashboard({ historyFile } = {}) {
   }
 
   function movePrefix(session, field, moveNo) {
+    if(session.sandboxShared)return null;
     for (const previous of games.values()) {
       if (previous.session.gameId !== session.gameId || previous.session.id === session.id) continue;
       const prefix = prefixes.get(previous);
