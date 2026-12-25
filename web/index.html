@@ -720,10 +720,18 @@
 
   function notifyGameEnd(game) {
     for (const [gameId, { address, token }] of game?.remotes ?? []) {
+      const reasons = { 'Поле заполнено': 'board_full', 'Время бота истекло': 'timeout',
+        'Время партии истекло': 'timeout', 'Техническое поражение бота': 'technical',
+        'Сдача': 'resignation', 'Матч остановлен': 'stopped' };
+      const reason = reasons[game.end?.reason];
+      const final = game.ended && reason ? {
+        position: requestBody(game, gameId), winner: game.end.winner, reason,
+      } : undefined;
+      const body = JSON.stringify({ gameId, ...(final ? { final } : {}) });
       void fetch(address + '/v1/game/end', {
-        method: 'POST', keepalive: true, redirect: 'error',
+        method: 'POST', keepalive: body.length < 60000, redirect: 'error',
         headers: { 'Content-Type': 'application/json', ...headers(token) },
-        body: JSON.stringify({ gameId }),
+        body,
       }).catch(() => {});
     }
     game?.remotes?.clear();
@@ -1617,8 +1625,41 @@
         checkScore(move.scoreAfter, 'ход ' + move.moveNo);
         if (i % 40 === 39 || Date.now() >= yieldAt) { await new Promise(resolve => setTimeout(resolve, 0)); if (!stillCurrent()) throw new Error('Импорт отменён'); yieldAt = Date.now() + 12; }
       }
+      // A server-side end snapshot may contain the one opponent move that
+      // was never sent to /v1/move. Verify it by replay, not by trusting the score.
+      const terminal = data.finalPosition;
+      if (terminal && ['reported', 'forced_opponent'].includes(terminal.source)) {
+        if (terminal.field?.width !== n || terminal.field?.height !== n || terminal.you !== own) invalid();
+        const missing = [];
+        const seen = new Set();
+        for (const color of ['red', 'blue']) {
+          if (!Array.isArray(terminal.points?.[color])) invalid();
+          for (const p of terminal.points[color]) {
+            if (!validPoint(p)) invalid();
+            const index = p[1] * n + p[0];
+            if (seen.has(index)) invalid();
+            seen.add(index);
+            if (free(game, ...p)) missing.push({ p, color });
+            else if (game.owners[p[1] * n + p[0]] !== ids[color]) invalid();
+          }
+        }
+        if (missing.length > 1 || (missing.length && missing[0].color !== foe)) invalid('В итоговой позиции отсутствуют промежуточные ходы.');
+        if (terminal.source === 'forced_opponent' && (missing.length !== 1 || game.placed !== n*n-1)) invalid();
+        if (missing.length) {
+          if (!validPoint(terminal.last) || !terminal.last.every((v,i)=>v===missing[0].p[i])) invalid();
+          place(missing[0].p, foe);
+        }
+        if (seen.size !== game.placed) invalid();
+        checkScore(terminal.score, 'итоговая позиция');
+      }
       checkScore(data.finalScore, 'итог записи');
-      status = game.ended ? 'Завершена' : 'Запись заканчивается последним ответом бота';
+      if (terminal?.source === 'reported' && !game.ended) {
+        const reasons = { timeout: 'Время партии истекло', technical: 'Техническое поражение бота',
+          resignation: 'Сдача', stopped: 'Матч остановлен' };
+        if (!reasons[terminal.reason] || !['red', 'blue', null].includes(terminal.winner)) invalid();
+        finish(game, reasons[terminal.reason], terminal.winner);
+      }
+      status = terminal?.source === 'forced_opponent' ? 'Расчётное завершение: последняя клетка соперника' : game.ended ? 'Завершена' : 'Запись заканчивается последним ответом бота';
       if (game.skips) status += ' · пропуски соперника: ' + game.skips;
       if (start) status += ' · последний матч из повторно использованного ID';
     }

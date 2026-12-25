@@ -62,16 +62,18 @@ export function moveAnalysis(request, snapshot, after, budget) {
   };
 }
 
-export function describeAnalysis(game, after, botVersion) {
+export function describeAnalysis(game, after, botVersion, finalPosition) {
   const { snapshot, session } = game;
   const startedAt = game.historyStartedAt ?? session.startedAt;
   const endedAt = session.endedAt ?? null;
   const enemy = opposite(snapshot.you);
-  const placed = snapshot.points.red.length + snapshot.points.blue.length + Number(snapshot.status === 200 && Boolean(snapshot.move));
-  const full = placed === snapshot.field.width * snapshot.field.height;
-  const finalScore = endedAt === null ? null : after?.score ?? (snapshot.status === 200 ? null : snapshot.score);
+  const resultSource = finalPosition?.source ?? null;
+  const finalScore = finalPosition?.score ?? null;
   let outcome = endedAt === null ? 'unfinished' : 'unknown';
-  if (knownScore(finalScore)) {
+  if (resultSource === 'reported') {
+    outcome = finalPosition.reason === 'stopped' ? 'unknown' : finalPosition.winner === null ? 'draw' :
+      finalPosition.winner === snapshot.you ? 'win' : 'loss';
+  } else if (knownScore(finalScore)) {
     outcome = finalScore[snapshot.you] === finalScore[enemy] ? 'draw' :
       finalScore[snapshot.you] > finalScore[enemy] ? 'win' : 'loss';
   }
@@ -96,11 +98,11 @@ export function describeAnalysis(game, after, botVersion) {
   const lastObserved = Math.max(startedAt, game.lastMoveAt);
   return {
     botVersion, endedAt, durationMs: Math.max(0, (endedAt ?? lastObserved) - startedAt),
-    outcome, endReason: endedAt === null ? null : full ? 'board_full' :
-      snapshot.timeLeftMs === 0 ? 'inactivity' : 'unknown',
+    outcome, resultSource, endReason: resultSource === 'reported' ? finalPosition.reason :
+      resultSource ? 'board_full' : endedAt === null ? null : 'unknown',
     finalScore, scoreAfter: after?.score ?? snapshot.score,
-    botMoveCount: snapshot.points[snapshot.you].length + Number(snapshot.status === 200 && Boolean(snapshot.move)),
-    opponentMoveCount: snapshot.points[enemy].length, observedBotMoveCount: turns.size,
+    botMoveCount: finalPosition?.points[snapshot.you].length ?? (snapshot.points[snapshot.you].length + Number(snapshot.status === 200 && Boolean(snapshot.move))),
+    opponentMoveCount: finalPosition?.points[enemy].length ?? snapshot.points[enemy].length, observedBotMoveCount: turns.size,
     latency: {
       averageMs: length ? times.reduce((total, value) => total + value, 0) / length : null,
       medianMs: length ? (times[midpoint] + times[Math.floor((length - 1) / 2)]) / 2 : null,

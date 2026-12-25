@@ -70,3 +70,25 @@ test('website JSON retains earlier format and controls link to local viewer',asy
   const panel=readFileSync(new URL('../dashboard/index.html',import.meta.url),'utf8');
   assert.match(panel,/href="\/play\?importReplay=developer"/);
 });
+
+// A missing last opponent move may be restored only when forced and verified.
+test('imports the calculated last opponent point, rejects conflicting final snapshots', async()=>{
+  const app=setup();
+  const game=new DotsGame(3,3);
+  const records=[];
+  for(let i=0;i<8;i++){
+    const [x,y]=game.freeCells()[0];
+    const you=i%2?'blue':'red';const before=game.snapshot();
+    assert.ok(game.play(x,y).ok);
+    if(you==='blue')records.push({...logMove(i+1,before.last,x,y,you),score:before.score,scoreAfter:game.score});
+  }
+  const [x,y]=game.freeCells()[0]; assert.ok(game.play(x,y).ok);
+  const terminal={...game.snapshot(),you:'blue',source:'forced_opponent',moveNo:9};
+  const data={...log(records,'blue'),finalPosition:terminal,finalScore:game.score};
+  const replay=await app.parseReplay(data);
+  assert.equal(replay.placed,9);assert.equal(replay.ended,true);
+  assert.deepEqual({...replay.stats.score},game.score);
+  assert.match(replay.arenaMeta.status,/Расчётное/);
+  await assert.rejects(app.parseReplay({...data,finalPosition:{...terminal,last:[0,0]}}));
+  await assert.rejects(app.parseReplay({...data,finalPosition:{...terminal,points:{...terminal.points,red:[...terminal.points.red.slice(0,-1),terminal.points.red[0]]}}}));
+});

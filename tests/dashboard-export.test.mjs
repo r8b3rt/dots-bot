@@ -251,3 +251,21 @@ test('выбор архива и имя используют список пан
   assert.equal(JSON.stringify(archiveIds('selected', all, [], new Set(['a']))), '["a"]');
   assert.equal(archiveName(new Date(2026, 10, 25, 23, 30)), 'games_2026-11-25.zip');
 });
+
+test('ZIP manifest and individual replay expose the calculated final position and source', async t => {
+  const api=await start(t);
+  const field={width:2,height:2};
+  await play(api,{...opening,gameId:'sandbox',moveNo:3,you:'red',field,points:{red:[[0,0]],blue:[[1,1]]},last:[1,1]}, {Origin:'https://arena.projectset.ru'});
+  const [entry]=await games(api);
+  const response=await api('/api/games/export.zip',{headers:auth});
+  assert.equal(response.status,200);
+  const files=unzip(Buffer.from(await response.arrayBuffer()));
+  const [manifest]=JSON.parse(files.get('manifest.json')).files;
+  const document=JSON.parse(files.get(manifest.name));
+  assert.equal(document.resultSource,'forced_opponent');
+  assert.equal(document.finalPosition.moveNo,4);
+  assert.deepEqual(manifest.finalScore,document.finalScore);
+  assert.deepEqual(manifest.score,document.finalScore);
+  assert.equal(manifest.outcome,entry.outcome);
+  assert.equal(manifest.resultSource,'forced_opponent');
+});

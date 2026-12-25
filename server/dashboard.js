@@ -190,6 +190,67 @@ function positionAfterResponse(snapshot) {
   return { ...snapshot, points, dead, score: { red: dead.blue.length, blue: dead.red.length }, afterResponse: true };
 }
 
+// The last opponent move is never sent as a move request. Only reconstruct it
+// when exactly one legal cell remains; a timeout or resignation is still possible.
+function terminalPosition(snapshot, after, allowForcedOpponent) {
+  if (!after?.points || snapshot.field.width * snapshot.field.height > 10000) return null;
+  const { width, height } = snapshot.field;
+  const occupied = new Set([...after.points.red, ...after.points.blue].map(([x,y]) => y * width + x));
+  if (occupied.size !== after.points.red.length + after.points.blue.length) return null;
+  if (occupied.size === width * height) return { ...after, finalFrame: true, source: 'bot_last' };
+  if (!allowForcedOpponent || occupied.size !== width * height - 1) return null;
+  let index = 0;
+  while (occupied.has(index)) index++;
+  const point = [index % width, Math.floor(index / width)];
+  const enemy = snapshot.you === 'red' ? 'blue' : 'red';
+  const position = positionAfterResponse({ ...after, you: enemy, move: { x: point[0], y: point[1] } });
+  if (!position) return null;
+  return { ...position, you: snapshot.you, moveNo: snapshot.moveNo + 1, move: null,
+    last: point, finalFrame: true, source: 'forced_opponent' };
+}
+
+// A client that owns the board can send its actual final position. Validate
+// dimensions, all coordinates, ownership, score and continuity before storing.
+function readFinalPosition(game, report) {
+  const snapshot = game.snapshot;
+  const p = report?.position;
+  const { width, height } = snapshot.field;
+  if (!p || p.field?.width !== width || p.field?.height !== height ||
+      width * height > 22500 || !Number.isSafeInteger(p.moveNo) ||
+      p.moveNo < snapshot.moveNo || p.moveNo > width * height * 4 + 20 ||
+      (p.gameId !== undefined && p.gameId !== game.session.gameId) ||
+      !['red', 'blue', null].includes(report.winner) ||
+      !['board_full','timeout','technical','resignation','stopped'].includes(report.reason)) return null;
+  const key = ([x,y]) => y * width + x;
+  const valid = q => Array.isArray(q) && q.length === 2 && q.every(Number.isSafeInteger) &&
+    q[0] >= 0 && q[0] < width && q[1] >= 0 && q[1] < height;
+  const occupied = new Set();
+  for (const c of COLORS) {
+    if (!Array.isArray(p.points?.[c]) || !Array.isArray(p.dead?.[c]) ||
+        p.points[c].length > width * height || p.dead[c].length > p.points[c].length) return null;
+    const own = new Set();
+    for (const q of p.points[c]) {
+      if (!valid(q) || occupied.has(key(q))) return null;
+      own.add(key(q)); occupied.add(key(q));
+    }
+    const dead = new Set();
+    for (const q of p.dead[c]) {
+      if (!valid(q) || !own.has(key(q)) || dead.has(key(q))) return null;
+      dead.add(key(q));
+    }
+    if (!snapshot.points[c].every(q => own.has(key(q)))) return null;
+  }
+  if (p.last !== null && (!valid(p.last) || !occupied.has(key(p.last)))) return null;
+  const score = { red: p.dead.blue.length, blue: p.dead.red.length };
+  if (p.score?.red !== score.red || p.score?.blue !== score.blue) return null;
+  if (report.reason === 'board_full' && occupied.size !== width * height) return null;
+  const scoreWinner = score.red === score.blue ? null : score.red > score.blue ? 'red' : 'blue';
+  if (report.reason === 'board_full' && report.winner !== scoreWinner) return null;
+  return { field: { width, height }, points: p.points, dead: p.dead, score,
+    you: snapshot.you, moveNo: Math.max(0, p.moveNo - 1), last: p.last, move: null, afterResponse: true, finalFrame: true,
+    source: 'reported', winner: report.winner, reason: report.reason };
+}
+
 function compareActivity(a, b) {
   return a.session.lastActivityAt - b.session.lastActivityAt || a.session.activityOrder - b.session.activityOrder;
 }
@@ -301,10 +362,18 @@ export function createDashboard({ historyFile } = {}) {
   function gameAnalysis(game) {
     let cached = analysis.get(game);
     if (cached?.revision !== game.sequence || cached.endedAt !== game.session.endedAt) {
-      const after = game.snapshot.scoreAfter ? { score: game.snapshot.scoreAfter } : null;
+      const snapshot = game.snapshot;
+      if (!responses.has(snapshot) && snapshot.field.width * snapshot.field.height <= 10000) {
+        let computed = null;
+        try { computed = positionAfterResponse(snapshot); } catch { /* Missing or invalid historic state. */ }
+        responses.set(snapshot, computed);
+      }
+      const after = responses.get(snapshot) ?? (snapshot.scoreAfter ? { score: snapshot.scoreAfter } : null);
+      const finalPosition = game.finalPosition ?? terminalPosition(snapshot, after, game.session.sandboxShared);
       cached = {
+        finalPosition,
         revision: game.sequence, endedAt: game.session.endedAt, exportedAt: new Date().toISOString(),
-        summary: describeAnalysis(game, after, BOT_VERSION),
+        summary: describeAnalysis(game, after, BOT_VERSION, finalPosition),
       };
       analysis.set(game, cached);
     }
@@ -461,6 +530,19 @@ export function createDashboard({ historyFile } = {}) {
       dirty = true;
       scheduleSave();
     },
+    reportEnd(id, report) {
+      const game = games.get(id);
+      if (!game) return false;
+      const final = readFinalPosition(game, report);
+      if (!final) return false;
+      if (game.finalPosition) return JSON.stringify(game.finalPosition) === JSON.stringify(final);
+      game.finalPosition = final;
+      game.sequence++;
+      game.session.endedAt ??= Date.now();
+      dirty = true;
+      scheduleSave();
+      return true;
+    },
     restore() {
       clean();
       return [
@@ -535,12 +617,13 @@ export function createDashboard({ historyFile } = {}) {
       const game = games.get(id);
       if (!game) return null;
       if (!responses.has(game.snapshot)) responses.set(game.snapshot, positionAfterResponse(game.snapshot));
-      const { summary, exportedAt } = gameAnalysis(game);
+      const { summary, exportedAt, finalPosition } = gameAnalysis(game);
       return {
         ...describeGame(game), ...summary, schemaVersion: DASHBOARD_SCHEMA_VERSION, exportedAt,
         moves: Array.from(game.moves.values(), record => ({ ...record, latencyMs: record.durationMs })),
         snapshot: game.snapshot,
         afterResponse: responses.get(game.snapshot),
+        finalPosition: finalPosition ?? null,
       };
     },
   };

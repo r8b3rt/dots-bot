@@ -334,7 +334,8 @@ export function createBotServer({
         const { id, mode, field, moveCount, score } = document;
         const name = gameFilename(id, used);
         files.push({ name, document });
-        manifest.files.push({ name, id, mode, field, moveCount, score });
+        manifest.files.push({ name, id, mode, field, moveCount, score: document.finalScore ?? score,
+          finalScore: document.finalScore, outcome: document.outcome, resultSource: document.resultSource });
       }
       if (!files.length) {
         sendError(res, 404, 'no_games', 'Выбранные партии не найдены');
@@ -655,7 +656,7 @@ export function createBotServer({
       }
       let body;
       try {
-        body = await readJson(req, 16 * 1024);
+        body = await readJson(req, 512 * 1024);
       } catch (error) {
         sendError(res, error.statusCode || 400, error.code || 'invalid_request', error.message);
         return;
@@ -668,13 +669,17 @@ export function createBotServer({
       // The public sandbox has no unique game id in its end notification.
       // An ambiguous notification must not end any of the other live boards.
       if(gameId==='sandbox'&&req.headers.origin==='https://arena.projectset.ru'&&sandboxGames.size){
-        const open=[...sandboxGames.values()].filter(g=>g.session.endedAt===undefined);
-        if(open.length===1){open[0].session.endedAt=Date.now();dashboard.sessionChanged();}
+        // Even a single remaining open game could be a different board from
+        // a delayed/duplicate notification. No exact ID means no confirmed end.
         sendJson(res,200,{ok:true});
         return;
       }
       const game = games.get(gameId);
       if (game) {
+        if (body.final && !dashboard.reportEnd(game.session.id, body.final)) {
+          sendError(res, 400, 'invalid_final_position', 'Некорректная итоговая позиция');
+          return;
+        }
         game.session.endedAt ??= Date.now();
         dashboard.sessionChanged();
       } else {

@@ -568,7 +568,7 @@
           </div>
           <div class="box-body replay">
             <button id="play" type="button">Воспроизвести</button>
-            <label for="replay">Ход бота</label><input id="replay" type="range" min="0" max="0" value="0">
+            <label for="replay">Ход партии</label><input id="replay" type="range" min="0" max="0" value="0">
             <output id="frame" for="replay" class="caption"></output>
           </div>
           <div class="box-head"><h3>Время хода</h3><span class="caption">мс по номерам ходов</span></div>
@@ -585,7 +585,7 @@
           <label id="follow-label" class="caption follow-session"><input id="follow-latest" type="checkbox" checked> Следить за последней</label>
           <div id="filters" class="filters">
             <label class="caption game-search">Поиск партии<input type="search" id="game-search" placeholder="Домен или ID" autocomplete="off"></label>
-            <label class="caption">Состояние<select id="state-filter"><option value="">Все</option><option value="active">Идут</option><option value="ended">Завершены</option></select></label>
+            <label class="caption">Состояние<select id="state-filter"><option value="">Все</option><option value="active">Идут</option><option value="ended">Завершены</option><option value="calculated">Расчётный итог</option></select></label>
             <label class="caption">Режим<select id="mode-filter"><option value="">Все</option><option value="check">Проверка</option><option value="practice">Тренировка</option><option value="round">Раунд</option><option value="unknown">Неизвестен</option></select></label>
             <label class="caption">Цвет бота<select id="color-filter"><option value="">Любой</option><option value="red">Красный</option><option value="blue">Синий</option></select></label>
           </div>
@@ -615,7 +615,7 @@
       if (!followLatest && games.some((item) => item.id === selected)) return selected;
       const candidates = filtered.length ? filtered : games;
       const newestActive = candidates.reduce((newest, item) =>
-        item.active && (!newest || item.startedAt > newest.startedAt) ? item : newest, null);
+        item.active && item.resultSource !== 'forced_opponent' && (!newest || item.startedAt > newest.startedAt) ? item : newest, null);
       return (newestActive ?? candidates[0])?.id ?? null;
     }
   </script>
@@ -827,7 +827,8 @@
       const state = byId('state-filter').value;
       const query = byId('game-search').value.trim().toLowerCase();
       return games.filter(item => (!mode || item.mode === mode) && (!color || item.you === color)
-        && (!state || item.active === (state === 'active'))
+        && (!state || (state === 'calculated' ? item.resultSource === 'forced_opponent' :
+          item.resultSource !== 'forced_opponent' && item.active === (state === 'active')))
         && (!query || `${item.title ?? item.id} ${item.gameId}`.toLowerCase().includes(query)));
     }
 
@@ -854,10 +855,10 @@
 
     function renderGames() {
       const list = byId('games');
-      const scored = games.filter((item) => item.score.red !== null && item.score.blue !== null);
-      const mean = (color) => timings.format(scored.reduce((sum, item) => sum + item.score[color], 0) / scored.length);
+      const scored = games.filter(item => item.finalScore && item.resultSource !== 'forced_opponent');
+      const mean = color => timings.format(scored.reduce((sum, item) => sum + item.finalScore[color], 0) / scored.length);
       const count = `Партий в истории: ${numbers.format(games.length)}.`;
-      setText('games-summary', scored.length ? `${count} Средний счёт: ${mean('red')} : ${mean('blue')}.` : count);
+      setText('games-summary', scored.length ? `${count} Средний итог: ${mean('red')} : ${mean('blue')}.` : count);
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset : {};
       const activeId = focused.id;
       const activeExport = focused.exportId;
@@ -895,7 +896,7 @@
         title.className = 'game-title';
         title.textContent = item.title ?? item.id;
         details.className = 'caption game-details';
-        details.textContent = `${item.field.width} × ${item.field.height} · ${item.moveCount} зап. · ${score(item.score)} · ${date(item.lastMoveAt)}`;
+        details.textContent = `${item.field.width} × ${item.field.height} · ${item.moveCount} зап. · ${score(item.finalScore ?? item.score)} · ${date(item.lastMoveAt)}`;
         badge.className = 'mode';
         badge.dataset.mode = item.mode;
         badge.textContent = modeNames[item.mode];
@@ -907,7 +908,7 @@
           side.textContent = `Бот: ${colors[item.you].toLowerCase()}`;
           badges.append(side);
         }
-        for (const label of [item.active ? 'Идёт' : 'Завершена', newFlags[index] ? 'Новая' : '']) {
+        for (const label of [item.resultSource === 'forced_opponent' ? 'Расчётное завершение' : item.active ? 'Идёт' : 'Завершена', newFlags[index] ? 'Новая' : '']) {
           if (!label) continue;
           const state = document.createElement('span');
           state.className = 'mode';
@@ -918,7 +919,7 @@
           const outcome = document.createElement('span');
           outcome.className = 'mode';
           outcome.dataset.outcome = item.outcome;
-          outcome.textContent = outcomeNames[item.outcome];
+          outcome.textContent = outcomeNames[item.outcome] + (item.resultSource === 'forced_opponent' ? ' (расчёт)' : '');
           badges.append(outcome);
         }
         const observed = item.botMoveCount;
@@ -1041,7 +1042,7 @@
       byId('board-tools').hidden = !game;
       if (!game) return;
       const value = game.finalScore ?? game.score;
-      byId('game-outcome').textContent = `${outcomeNames[game.outcome] ?? 'Сводка партии'} · ${score(value)}`;
+      byId('game-outcome').textContent = `${outcomeNames[game.outcome] ?? 'Сводка партии'}${game.resultSource === 'forced_opponent' ? ' (расчёт)' : ''} · ${score(value)}`;
       byId('analysis-bar').replaceChildren(scoreBar(value));
       const latency = game.latency ?? {};
       const time = value => Number.isFinite(value) ? ms(value) : '—';
@@ -1052,6 +1053,7 @@
         ['Запасные ходы', game.fallbackCount ?? '—'],
         ['Ходы бота / соперника', `${game.botMoveCount ?? '—'} / ${game.opponentMoveCount ?? '—'}`],
         ['Ошибки', game.errorCount ?? '—'],
+        ['Источник итога', ({ reported: 'Получен от клиента', bot_last: 'Последняя точка бота', forced_opponent: 'Расчёт: единственная свободная клетка, ход соперника не подтверждён' })[game.resultSource] ?? 'Нет итоговой позиции'],
       ];
       const list = byId('analysis-values');
       list.replaceChildren();
@@ -1093,6 +1095,29 @@
         row.cells[1].className = record.you;
         rows.append(row);
       }
+      const final = game?.finalPosition;
+      const opponent = game?.you === 'red' ? 'blue' : 'red';
+      if (filter === 'all' && final?.last && final.moveNo > game.snapshot.moveNo &&
+          final.points[opponent].some(p => p[0] === final.last[0] && p[1] === final.last[1])) {
+        const row = document.createElement('tr');
+        row.dataset.moveNo = final.moveNo;
+        const number = document.createElement('td');
+        const jump = document.createElement('button');
+        jump.type = 'button';
+        jump.className = 'jump-turn';
+        jump.textContent = final.moveNo;
+        jump.setAttribute('aria-label', 'Перейти к последнему ходу соперника');
+        number.append(jump);
+        row.append(number);
+        for (const value of [colors[game.you], coord(final.last), '—', '—',
+          final.source === 'reported' ? 'Последний ход соперника' : 'Последний ход соперника (расчёт)']) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        }
+        row.cells[1].className = game.you;
+        rows.append(row);
+      }
       if (!rows.childNodes.length && game && filter !== 'all') {
         const row = document.createElement('tr');
         const note = document.createElement('td');
@@ -1130,6 +1155,7 @@
         .sort((a, b) => a.moveNo - b.moveNo);
       placements = snapshot ? replayPlacements(snapshot, frames) : null;
       if (game?.afterResponse) frames.push(game.afterResponse);
+      if (game?.finalPosition && game.finalPosition.source !== 'bot_last') frames.push(game.finalPosition);
       byId('replay').max = Math.max(0, frames.length - 1);
       byId('replay').disabled = frames.length < 2;
       byId('play').disabled = frames.length < 2;
@@ -1156,7 +1182,7 @@
     function renderFrame() {
       if (!frames.length) return;
       const snapshot = game.snapshot;
-      let index = frames.findIndex((entry) => entry.moveNo === frameMoveNo);
+      let index = frames.findIndex((entry) => frameMoveNo === 'afterResponse' ? entry.afterResponse && !entry.finalFrame : entry.moveNo === frameMoveNo);
       if (index < 0) {
         index = frames.length - 1;
         frameMoveNo = null;
@@ -1164,7 +1190,7 @@
       const frame = frames[index];
       byId('replay').value = index;
       shownPosition = boardPosition();
-      const caption = frame.afterResponse ? 'после ответа бота, расчёт' :
+      const caption = frame.finalFrame ? (frame.source === 'reported' ? 'итоговая позиция клиента' : 'последняя клетка соперника, расчёт') : frame.afterResponse ? 'после ответа бота, расчёт' :
         frame === snapshot ? 'снимок до ответа бота' :
         shownPosition.exact ? 'восстановлено из снимка и дельт' : 'приближённо, без данных о мёртвых точках';
 
@@ -1175,7 +1201,7 @@
     }
 
     function showFrame(index) {
-      frameMoveNo = index === frames.length - 1 ? null : frames[index].moveNo;
+      frameMoveNo = index === frames.length - 1 ? null : frames[index].afterResponse ? 'afterResponse' : frames[index].moveNo;
       renderFrame();
       drawCanvases();
     }
