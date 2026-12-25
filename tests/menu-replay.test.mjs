@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMove } from '../bot/index.js';
-import { backdropGallerySize, backdropDotLimit, backdropLattice, boxesOverlap, createBackdropGame, createExhibition, planBackdropMotif, primeBackdrop, territoryPaths } from '../dashboard/menu-replay.js';
+import { backdropGallerySize, backdropDotLimit, backdropLattice, backdropCoverage, boxesOverlap, createBackdropGame, createExhibition, planBackdropMotif, primeBackdrop, territoryPaths } from '../dashboard/menu-replay.js';
 import { backdropMotifs } from '../dashboard/backdrop-motifs.js';
 
 function randomFrom(seed) {
@@ -263,5 +263,34 @@ test('dense desktop gallery contains more art, scatter and concurrent matches wi
       assert.ok(!boxes.slice(0,i).some(other=>boxesOverlap(other,box,1)));
       assert.ok(box[0]>=0&&box[1]>=0&&box[2]<width&&box[3]<height);
     }
+  }
+});
+
+
+test('screen-space gap filler covers sparse wide and portrait scenes without touching art', () => {
+  for(const [width,height] of [[46,42],[87,49],[100,55],[46,108],[109,42]]) {
+    const points=[[2,2],[3,4],[width-3,2],[width-3,height-3],[3,height-4]];
+    const reserved=[[Math.floor(width*.42),Math.floor(height*.37),Math.floor(width*.62),Math.floor(height*.62)]];
+    const isReserved=(x,y)=>reserved.some(([l,t,r,b])=>x>=l-1&&x<=r+1&&y>=t-1&&y<=b+1);
+    const fills=backdropCoverage(width,height,points,reserved);
+    assert.ok(fills.length>0&&fills.length<=120);
+    const distance=(x,y,px,py)=>Math.max(Math.abs(x-px),Math.abs(y-py));
+    for(const [i,[x,y,color]] of fills.entries()) {
+      assert.ok(x>=0&&y>=0&&x<width&&y<height);
+      assert.ok(color===1||color===2);
+      assert.ok(!isReserved(x,y),'keep planned artwork unobstructed');
+      assert.ok(points.every(([px,py])=>distance(x,y,px,py)>1));
+      assert.ok(fills.slice(0,i).every(([px,py])=>distance(x,y,px,py)>2));
+    }
+    const all=[...points,...fills];
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(!isReserved(x,y))
+      assert.ok(all.some(([px,py])=>distance(x,y,px,py)<=6),
+        'large empty patch at '+x+','+y+' on '+width+'x'+height);
+    assert.deepEqual(backdropCoverage(width,height,points,reserved,fills),fills,
+      'existing markers remain stable when consecutive frames are unchanged');
+    const [x,y]=fills[0];
+    const next=backdropCoverage(width,height,[...points,[x,y]],reserved,fills);
+    assert.ok(!next.some(([px,py])=>distance(x,y,px,py)<=1),
+      'real gameplay replaces nearby decorative filler without overlapping');
   }
 });

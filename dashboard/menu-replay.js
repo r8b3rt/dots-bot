@@ -367,7 +367,55 @@ export function backdropLattice(width,height,w,h) {
   }
   const project=(x,y)=>[Math.round((x0+x*step)*10)/10,Math.round((y0+y*step)*10)/10];
   const scatter=(x,y)=>place([x,y,x,y]);
-  return {place,scatter,step,origin:[x0,y0],offset:[x0-step/2,y0-step/2]};
+  return {place,scatter,project,columns:xSlots,rows:ySlots,step,origin:[x0,y0],offset:[x0-step/2,y0-step/2]};
+}
+
+// A little neutral scatter fills only genuine gaps on the projected screen lattice.
+// The logical board stays legal and unchanged, including saved games. We reserve
+// the artwork and match footprints, and never put a decoration over a live dot.
+export function backdropCoverage(width,height,points=[],reserved=[],previous=[]) {
+  const area=width*height;
+  if(!Number.isSafeInteger(area)||width<1||height<1||area>100000)return [];
+  const radius=Math.max(6,Math.ceil(Math.sqrt(area/110)/1.35));
+  const budget=Math.min(120,Math.max(8,Math.ceil(area/(radius*radius*.65))));
+  const covered=new Uint8Array(area), blocked=new Uint8Array(area), near=new Uint8Array(area);
+  const stamp=(mask,x,y,r)=>{
+    for(let yy=Math.max(0,y-r);yy<=Math.min(height-1,y+r);yy++)
+      mask.fill(1,yy*width+Math.max(0,x-r),yy*width+Math.min(width-1,x+r)+1);
+  };
+  const valid=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<width&&y>=0&&y<height;
+  for(const [x,y] of points)if(valid(x,y)) {
+    stamp(covered,x,y,radius);stamp(near,x,y,2);stamp(blocked,x,y,1);
+  }
+  for(const [l,t,r,b] of reserved) {
+    for(let y=Math.max(0,t-1);y<=Math.min(height-1,b+1);y++)
+      blocked.fill(1,y*width+Math.max(0,l-1),y*width+Math.min(width-1,r+1)+1);
+  }
+  const hash=(x,y)=>(Math.imul(x+17,73856093)^Math.imul(y+31,19349663))>>>0;
+  const result=[];
+  const add=(x,y,color=1+(hash(x,y)>>>7)%2)=>{
+    if(!valid(x,y)||blocked[y*width+x]||result.length>=budget)return false;
+    result.push([x,y,color]);stamp(covered,x,y,radius);stamp(blocked,x,y,2);return true;
+  };
+  // Hold existing markers until real activity reaches them, rather than
+  // choosing a completely new arrangement on every animated move.
+  for(const [x,y,color] of previous) if(valid(x,y)&&!near[y*width+x])add(x,y,color);
+  const span=radius+1;
+  for(let top=0;top<height;top+=span)for(let left=0;left<width;left+=span) {
+    const right=Math.min(width,left+span),bottom=Math.min(height,top+span);
+    const jitter=hash(left,top), ax=left+jitter%(right-left), ay=top+(jitter>>>11)%(bottom-top);
+    let best=-1,bestScore=Infinity;
+    for(let y=top;y<bottom;y++)for(let x=left;x<right;x++) {
+      const i=y*width+x;
+      if(covered[i]||blocked[i])continue;
+      const score=(x-ax)**2+(y-ay)**2;
+      if(score<bestScore){best=i;bestScore=score;}
+    }
+    if(best>=0)add(best%width,Math.floor(best/width));
+  }
+  // Fill leftover narrow strips and corners too, not only complete tiles.
+  for(let i=0;i<area&&result.length<budget;i++)if(!covered[i]&&!blocked[i])add(i%width,Math.floor(i/width));
+  return result;
 }
 
 export function createBackdropGame({ width, height, random = Math.random, checkpoint }) {
@@ -396,6 +444,13 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
   let motifStride=Number.isSafeInteger(savedStride)&&savedStride>0&&savedStride<motifs.length?savedStride:7+design%13;
   while(gcd(motifStride,motifs.length)!==1)motifStride++;
   const activeShapes=()=>[...units.values()].filter(unit=>unit.name);
+  const localSpace=(x,y,radius=5)=>{
+    let density=0,nearest=radius+1;
+    for(let yy=Math.max(0,y-radius);yy<=Math.min(height-1,y+radius);yy++)
+      for(let xx=Math.max(0,x-radius);xx<=Math.min(width-1,x+radius);xx++)
+        if(board[yy*width+xx]){density++;nearest=Math.min(nearest,Math.max(Math.abs(xx-x),Math.abs(yy-y)));}
+    return {density,nearest};
+  };
   const insideBox=(x,y,[l,t,r,b],pad=0)=>x>=l-pad&&x<=r+pad&&y>=t-pad&&y<=b+pad;
   const create=(unit)=>{unit.id=++serial;units.set(unit.id,unit);return unit;};
   const complete=unit=>unit.cursor===unit.cells.length;
@@ -418,7 +473,9 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       const edge=Math.max(Math.abs(u-.5),Math.abs(v-.5));
       const distance=last?Math.hypot(u-(last[0]+last[2]+1)/(2*width),v-(last[1]+last[3]+1)/(2*height)):.5;
       const sector=(Math.floor((Math.atan2(v-.5,u-.5)+Math.PI)*4/Math.PI)+8)%8;
-      anchors.push([x,y,sector,random()*1.8+edge*.27+Math.min(distance,.4)*.28]);
+      const space=localSpace(x,y,6);
+      anchors.push([x,y,sector,random()*1.15+edge*.12+Math.min(distance,.4)*.42
+        +space.nearest*.18-Math.min(space.density,30)*.055]);
     }
     anchors.sort((a,b)=>b[3]-a[3]);
     const fits=box=>!shapes.some(s=>boxesOverlap(box,s.box,1))&&!matches.some(m=>boxesOverlap(box,matchBox(m),1));
@@ -446,7 +503,7 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
       const site=[...anchors,...pockets].map(([x,y],id)=>({id,x:3+Math.round(x*(width-7)),y:3+Math.round(y*(height-7))}))
         .filter(p=>!matches.some(m=>boxesOverlap(matchBox(p),matchBox(m),1))&&
           !activeShapes().some(shape=>boxesOverlap(matchBox(p),shape.box,1)))
-        .map(p=>({...p,density:footprint(p.x,p.y),rank:random()*25+(p.id===lastMatchPocket?3:0)}))
+        .map(p=>({...p,density:footprint(p.x,p.y),rank:random()*12+(p.id===lastMatchPocket?3:0)-localSpace(p.x,p.y,6).nearest*.8}))
         .sort((a,b)=>(a.density+a.rank)-(b.density+b.rank))[0];
       if(site){
         matches.push({id:++serial,x:site.x,y:site.y,n:7,board:new Uint8Array(49),moves:0,
@@ -539,7 +596,11 @@ export function createBackdropGame({ width, height, random = Math.random, checkp
           // pocket, advance their clocks without drawing over a reservation.
           if(i>=0) indices.add(i);
         }
-        candidates=[...indices].map(index=>({index,value:localValue(board,width,index,color,tactics[color-1],random,height)-scatter[quadrant(index)]*.38}))
+        candidates=[...indices].map(index=>{
+          const space=localSpace(index%width,Math.floor(index/width));
+          return {index,value:localValue(board,width,index,color,tactics[color-1],random,height)-scatter[quadrant(index)]*.38
+            +space.nearest*.94-Math.min(space.density,18)*.14};
+        })
           .sort((a,b)=>b.value-a.value).slice(0,3);
       }
       const before=count(board);
@@ -721,7 +782,7 @@ function mountBackdrop(host) {
       sessionStorage.setItem(backdropPosterStorage,JSON.stringify({bounds,groups,grid}));
     } catch {}
   };
-  let delay = 0, due = 0, bounds, grid;
+  let delay = 0, due = 0, bounds, grid, coverage=[],coverageSize='';
   const navigating = () => document.documentElement.hasAttribute('data-dots-navigating');
   const off = () => stopped || reduce.matches || contrast.matches || document.hidden || navigating() || document.documentElement.hasAttribute('data-menu-morph') || document.documentElement.dataset.motion==='off';
   const limit = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
@@ -753,7 +814,8 @@ function mountBackdrop(host) {
       if(occupied.some(box=>boxesOverlap(box,mapped.box,1)))continue;
       matchPlacements.set(match.id,mapped);occupied.push(mapped.box);
     }
-    const coordinates=[], hidden=new Uint8Array(board.length);
+    const coordinates=[], hidden=new Uint8Array(board.length), visiblePoints=[];
+    const visible=(x,y)=>visiblePoints.push([Math.round((x-plane.origin[0])/plane.step),Math.round((y-plane.origin[1])/plane.step)]);
     const coord=i=>{
       if(coordinates[i])return coordinates[i];
       const x=i%n,y=Math.floor(i/n), figure=placements.get(frame.unitAt[i]);
@@ -775,6 +837,7 @@ function mountBackdrop(host) {
       if (!value) continue;
       const [x,y]=coord(i), c=value>2?value-2:value, small=r*.56, id=frame.unitAt[i];
       if (hidden[i])continue;
+      visible(x,y);
       if (value>2) {path(c,id)[2]+=circle(x,y,small);continue;}
       path(c,id)[1]+=circle(x,y,r);
       if(figures.has(id))continue;
@@ -799,14 +862,15 @@ function mountBackdrop(host) {
       if(!match.moves||!placement)continue;
       const {id,n,board,score}=match;
       matchIds.add(id);
+      const [left,top]=matchBox(match);
+      const xy=i=>placement.point(left+i%n,top+Math.floor(i/n));
+      for(let i=0;i<board.length;i++)if(board[i])visible(...xy(i));
       const cached=matchGeometry.get(id);
       if(cached?.moves===match.moves&&cached.w===w&&cached.h===h) {
         for(const [color,lines] of cached.lines)paths.set('match-'+id+'-'+color,{color,id,lines,match});
         continue;
       }
       const image=[];
-      const [left,top]=matchBox(match);
-      const xy=i=>placement.point(left+i%n,top+Math.floor(i/n));
       const tick=r*.36;
       const connections=exhibitionThreads(board,n,{allowCrossings:false});
       for(const color of [1,2]) {
@@ -832,6 +896,13 @@ function mountBackdrop(host) {
       matchGeometry.set(id,{moves:match.moves,w,h,lines:image});
     }
     for(const id of matchGeometry.keys())if(!matchIds.has(id))matchGeometry.delete(id);
+    const coverageKey=plane.columns+'x'+plane.rows;
+    if(coverageKey!==coverageSize){coverage=[];coverageSize=coverageKey;}
+    coverage=backdropCoverage(plane.columns,plane.rows,visiblePoints,occupied,coverage);
+    for(const [x,y,color] of coverage) {
+      const [px,py]=plane.project(x,y);
+      path(color,0)[1]+=circle(px,py,r*.84);
+    }
     for(const [key,{color,id,lines,match}] of paths) {
       const figure=match?null:figures.get(id), node=layer(key,color,match?match.retireMs:figure?.retireMs??fadingDots.get(id),figure,match);
       if(!node.previous||node.previous[0]!==lines[0])node.links.setAttribute('d',lines[0]);
