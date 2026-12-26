@@ -36,3 +36,24 @@ for(const f of fixtures)for(const mirror of [false,true])test('developing wall '
   }
   t.mock.method(performance,'now',()=>0);const m=chooseMove(req);assert.equal(m.x+20*m.y,i);
 });
+
+// A deterministic simulated deadline, not a machine-speed assertion. The
+// older ordering spends the same clock on generic walls and picks 95; the
+// priority proof must finish in time and preserve every existing reserve.
+test('quiet developing wall completes under a constrained simulated clock',t=>{
+  const f=fixtures.find(f=>f.ply===111),g=new DotsGame(20,20);
+  for(const [x,y,c] of f.moves)assert.ok(g.play(x,y,c).ok);
+  const req={...g.snapshot(),you:f.side,moveNo:f.ply,last:f.last,moveTimeoutMs:5000,timeLeftMs:900000};
+  const previous=process.env.MAX_RESPONSE_TIME_MS;
+  process.env.MAX_RESPONSE_TIME_MS='500';
+  let tick=0;
+  t.mock.method(performance,'now',()=>tick+=0.005);
+  try{
+    const m=chooseMove(req);
+    assert.equal(m.x+20*m.y,92);
+    assert.ok(tick<500);
+  }finally{
+    if(previous===undefined)delete process.env.MAX_RESPONSE_TIME_MS;
+    else process.env.MAX_RESPONSE_TIME_MS=previous;
+  }
+});

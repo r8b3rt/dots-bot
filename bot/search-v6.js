@@ -281,6 +281,27 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   // Protect major early/midgame walls before the broad search spends its
   // wall-clock budget on development (especially under simultaneous requests).
   const openingMaterial=materialScore(board);
+  // In a developed small lead a completely quiet frontier can conceal a
+  // three-gap wall. Give its existing full proof priority before generic
+  // wall scans consume the clock, but don't override any immediate threat.
+  const developingReserve=board.length>=100&&board.length<=1024&&budget>=330&&
+    occupied>=5*scale&&occupied<=6*scale&&openingMaterial>=8&&openingMaterial<=12&&
+    reserveMargin(board,width,height)>=1&&reserveMargin(board,width,height)<=scale/4;
+  let quietDevelopingChecked=false;
+  const developingLosses=developingReserve?board.reduce((n,cell)=>n+Number(cell===3),0):0;
+  if(developingReserve&&developingLosses>=1&&developingLosses<=3){
+    const t=performance.now(),root=scanField(board,width,height,redCode);
+    if(!root.captures[OURS].length&&!root.captures[THEIRS].length){
+      const until=Math.min(started+clockShare,started+budget*0.88,t+Math.min(760,budget*0.79));
+      const risk=twoGapRisk(board,width,height,redCode,until,1,true);
+      if(risk&&risk.peak===0){
+        quietDevelopingChecked=true;
+        const cut=guardDevelopingThreeGapWall(board,width,height,redCode,root,until,request.last);
+        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+      }
+    }
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
   const sparseWall=board.length>=100&&board.length<=1024&&budget>=330&&
     occupied>=scale&&occupied<4*scale&&openingMaterial===0&&reserveMargin(board,width,height)===0;
   if(board.length>=100&&board.length<=1024&&(sparseWall||occupied>=4*scale&&occupied<=9*scale)&&
@@ -319,7 +340,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=6){
     const early=occupied>=3.5*scale&&occupied<4*scale&&openingMaterial<=12;
     const matureWall=occupied>=7*scale&&occupied<=9*scale&&openingMaterial>=scale&&openingMaterial<=scale*1.25&&reserveMargin(board,width,height)>=scale;
-    const developing=occupied>=5*scale&&occupied<=7*scale&&openingMaterial>=8&&openingMaterial<=12||matureWall;
+    const developing=(!quietDevelopingChecked&&occupied>=5*scale&&occupied<=7*scale&&openingMaterial>=8&&openingMaterial<=12)||matureWall;
     const earlyReserve=occupied>=4*scale&&occupied<=5*scale&&openingMaterial>=6&&openingMaterial<=8&&reserveMargin(board,width,height)>scale/2;
     const settled=occupied>=board.length*0.5&&occupied<board.length*2/3&&openingMaterial>=scale*0.75;
     if(early||developing||settled||earlyReserve){
