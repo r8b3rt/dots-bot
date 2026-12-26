@@ -16,6 +16,7 @@ import { guardActiveEnclosure } from './active-enclosure-v6.js';
 import { guardContourTempo } from './contour-tempo-v6.js';
 import { guardStrategicPerimeter } from './strategic-perimeter-v6.js';
 import { inspectContourRace, chooseContourRace } from './contour-race-v6.js';
+import { inspectHorizon, chooseHorizon, guardGroundedLead } from './contour-horizon-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -852,10 +853,10 @@ function chooseMoveStandard(request, options = {}) {
 // Compare the completed general-engine result with a bounded strategic
 // portfolio. A verified tactical or reserve proof retains priority.
 // No search time is taken from the established algorithm.
-export function chooseMove(request,options={}){
+function chooseMoveContourRace(request,options={}){
   const started=performance.now(),budget=requestBudget(request);
   let protectedChoice=false;
-  const choice=chooseMoveStandard(request,{...options,onProof:()=>{protectedChoice=true;}});
+  const choice=chooseMoveStandard(request,{...options,onProof:()=>{protectedChoice=true;options.onProof?.();}});
   if(!choice||protectedChoice||request.field.infinite||budget<900||
     request.field.width*request.field.height<100||request.field.width*request.field.height>1024)return choice;
   const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS;
@@ -869,5 +870,29 @@ export function chooseMove(request,options={}){
   if(!plan)return choice;
   const proposed=chooseContourRace(board,width,height,red,index,root,plan,end);
   if(proposed<0||proposed===index)return choice;
-  const move=coordinates(proposed,width);options.checkpoint?.(move);return move;
+  const move=coordinates(proposed,width);options.checkpoint?.(move);options.onProof?.();return move;
+}
+
+// A quiet proof is not a guarantee against a new, wider enemy contour. Keep
+// all earlier tactical code unchanged, compare actual completed responses
+// only with unused wall-clock budget, and preserve material and safe pools.
+export function chooseMove(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  let proven=false;const choice=chooseMoveContourRace(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
+  if(!choice||request.field.infinite||budget<900||request.field.width*request.field.height<100||request.field.width*request.field.height>1024)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS,index=moveIndex(choice,board,width,height);
+  if(index<0)return choice;
+  const remaining=board.reduce((n,x)=>n+Number(x===EMPTY),0),share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil(remaining/2)):Infinity;
+  const end=started+Math.min(budget*.96,share);
+  if(proven||end-performance.now()<100)return choice;
+  const root=scanField(board,width,height,red);
+  if(root.captures[OURS].length||root.captures[THEIRS].length)return choice;
+  const grounded=guardGroundedLead(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(180,budget*.12)));
+  if(grounded>=0){const result=coordinates(grounded,width);options.checkpoint?.(result);return result;}
+  if(end-performance.now()<135)return choice;
+  const horizon=inspectHorizon(board,width,height,red,root,Math.min(end,performance.now()+Math.min(100,budget*.07)));
+  if(!horizon)return choice;
+  const proposal=chooseHorizon(board,width,height,red,index,root,horizon,Math.min(end,performance.now()+Math.min(520,budget*.3)));
+  if(proposal<0)return choice;
+  const result=coordinates(proposal,width);options.checkpoint?.(result);return result;
 }
