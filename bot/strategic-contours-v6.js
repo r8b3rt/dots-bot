@@ -36,7 +36,7 @@ function groups8(board,w,h,color){
 // seeds. Both extremal equal-capacity cuts are considered: the maximal
 // source side may contain an entire long chain missed by the smallest cut.
 // Every returned contour is independently closed with the real game rules.
-export function strategicContours(board,w,h,red,deadline,maxGaps=10,minVictims=4){
+export function strategicContours(board,w,h,red,deadline,maxGaps=10,minVictims=4,fast=false){
   const n=board.length,source=2*n,sink=source+1,nn=sink+1,inf=maxGaps+1,
     our=enclosed(board,w,h,OWN),enemy=enclosed(board,w,h,FOE),anchor=anchorDistances(board,w,h,OWN);
   const adj=Array.from({length:nn},()=>[]),to=[],capacity=[];
@@ -53,7 +53,21 @@ export function strategicContours(board,w,h,red,deadline,maxGaps=10,minVictims=4
   // Whole chains first, then individual seeds. A large coherent ring can
   // win a game before the ordinary single-stone tactical search sees it.
   sets.sort((a,b)=>b.length-a.length);
-  for(const i of sources.keys())sets.push([i]);
+  // Orthogonally connected live stones have infinite-capacity paths between
+  // them. Every affordable cut has exactly the same reachable side for each
+  // member, so probing the first representative preserves both extremal cuts.
+  // The legacy search retains its established time allocation. The new
+  // bounded stages use the equivalent faster mode to examine more replies.
+  if(!fast){
+    for(const i of sources.keys())sets.push([i]);
+  }else{
+    const visited=new Uint8Array(n);
+    for(const i of sources.keys())if(!visited[i]){
+      sets.push([i]);visited[i]=1;const cells=[i];
+      for(let k=0;k<cells.length;k++)for(const j of step4(cells[k],w,h))
+        if(j>=0&&!visited[j]&&sources.has(j)){visited[j]=1;cells.push(j);}
+    }
+  }
   const original=Int16Array.from(capacity),pred=new Int32Array(nn),queue=new Int32Array(nn),results=new Map();
   function record(side,flow){
     const cut=[];let inside=0;

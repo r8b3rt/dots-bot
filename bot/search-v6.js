@@ -18,6 +18,8 @@ import { guardStrategicPerimeter } from './strategic-perimeter-v6.js';
 import { inspectContourRace, chooseContourRace } from './contour-race-v6.js';
 import { inspectHorizon, chooseHorizon, guardGroundedLead } from './contour-horizon-v6.js';
 import { develop } from './development-v6.js';
+import { poolMove } from './pool-planner-v6.js';
+import { tactical } from './contour-tactical-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -902,7 +904,7 @@ function chooseMoveHorizon(request,options={}){
 // may substitute a quiet development only after checking material, safe pools,
 // bounded long contours and the strongest tested replies. It never extends
 // the service deadline or removes an existing tactical capability.
-export function chooseMove(request,options={}){
+function chooseMoveDevelopment(request,options={}){
   const started=performance.now(),budget=requestBudget(request);
   const choice=chooseMoveHorizon(request,options);
   const n=request.field.width*request.field.height;
@@ -916,6 +918,32 @@ export function chooseMove(request,options={}){
   if(index<0)return choice;
   const root=scanField(board,width,height,red);
   const proposed=develop(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(280,budget*.15)));
+  if(proposed<0)return choice;
+  const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
+}
+
+// A large prospective capture and a shortage of safe waiting moves require
+// different responses. Search the critical tactical line first, then develop
+// or cut a pool only when the actual reserve/material floor is preserved.
+// These bounded passes use only the remaining deadline, leaving the full
+// established decision path and its legal checkpoint intact.
+export function chooseMove(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  let proven=false;
+  const choice=chooseMoveDevelopment(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
+  const n=request.field.width*request.field.height;
+  if(!choice||proven||request.field.infinite||n<100||n>1024||budget<900)return choice;
+  const occupied=request.points.red.length+request.points.blue.length;
+  if(occupied<12||occupied>n*.7)return choice;
+  const share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil((n-occupied)/2)):Infinity;
+  const end=started+Math.min(budget*.965,share);
+  if(end-performance.now()<100)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS,index=moveIndex(choice,board,width,height);
+  if(index<0)return choice;
+  const root=scanField(board,width,height,red);
+  let proposed=tactical(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(420,budget*.22)));
+  if(proposed<0&&end-performance.now()>=100)
+    proposed=poolMove(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(240,budget*.13)));
   if(proposed<0)return choice;
   const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
 }
