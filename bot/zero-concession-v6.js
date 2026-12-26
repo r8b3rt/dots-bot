@@ -736,3 +736,112 @@ export function guardQuietPairedGap(board,w,h,red,choice,root,deadline){
   }
   return performance.now()<deadline?best:-1;
 }
+
+// A lead with only a small established waiting pool is particularly exposed
+// when the opposing frontier starts enclosing a large connected group. Cut
+// a concrete two-stone threat before spending time on speculative expansion.
+// This complements the opening guard beyond its nine-side occupancy limit.
+export function guardLeadingFrontier(board,w,h,red,root,last,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  const material=materialScore(board),reserve=reserveMargin(board,w,h),base=conceded(board);
+  if(board.length<100||board.length>1024||occupied<=9*scale||occupied>=board.length*2/3||
+    material<scale/2||reserve<1||reserve>scale/3||base<1||base>3||
+    root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const risk=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!risk||risk.peak<Math.max(3,Math.ceil(scale/8)))return -1;
+  const candidates=new Set();
+  for(const a of risk.alarms)if(a.count===risk.peak){
+    candidates.add(a.index);for(const e of a.endings)if(e.count===risk.peak)candidates.add(e.index);
+  }
+  let best=-1,bestRisk=risk,bestReserve=reserve,bestAttack=0;
+  const distance=i=>last?Math.abs(i%w-last[0])+Math.abs(Math.floor(i/w)-last[1]):0;
+  for(const i of candidates){
+    if(performance.now()>=deadline)break;
+    if(board[i])continue;
+    const save=play(board,i,OURS,w,h,red),nextReserve=reserveMargin(save,w,h);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||nextReserve<reserve||
+      !retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const next=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!next)break;
+    // Do not exchange one major exposure for a similar-sized exposure.
+    if(next.peak>=risk.peak||next.burden>=risk.burden||next.peak>2&&next.peak>risk.peak-2)continue;
+    const attack=captureMoves(save,w,h,OURS,THEIRS,enclosed(save,w,h,THEIRS),red)[0]?.count??0;
+    if(best<0||next.peak<bestRisk.peak||next.peak===bestRisk.peak&&(next.burden<bestRisk.burden||
+      next.burden===bestRisk.burden&&(nextReserve>bestReserve||nextReserve===bestReserve&&
+      (attack>bestAttack||attack===bestAttack&&distance(i)<distance(best))))){
+      best=i;bestRisk=next;bestReserve=nextReserve;bestAttack=attack;
+    }
+  }
+  return best;
+}
+
+// A tied opening can still contain a long enclosure several gaps away.
+// A direct block once the wall reaches two gaps can merely add another
+// victim and let the next extension fork. Discover real closure triples
+// near the active front, then verify the whole board after the preventive cut.
+export function guardTiedFrontier(board,w,h,red,root,last,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  const reserve=reserveMargin(board,w,h),base=conceded(board);
+  if(!last||board.length<100||board.length>1024||occupied<scale||occupied>6*scale||
+    materialScore(board)!==0||base!==0||reserve<1||reserve>scale/4||
+    root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const start=last[0]+last[1]*w,threshold=Math.max(5,Math.ceil(scale/4));
+  const risk=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!risk||risk.peak>2)return -1;
+  const scan=(b,positions,stop=false)=>{
+    const triples=new Map();let peak=0;
+    for(const j of positions){
+      if(performance.now()>=deadline)return null;
+      if(b[j]||!threeGapPreparation(b,j,w,h))continue;
+      const p=play(b,j,THEIRS,w,h,red);
+      if(p[j]!==THEIRS||conceded(p)>base)continue;
+      const r=twoGapRisk(p,w,h,red,deadline,threshold,true);
+      if(!r)return null;
+      for(const a of r.alarms)for(const e of a.endings){
+        const tr=[j,a.index,e.index].sort((a,b)=>a-b);
+        triples.set(tr.join(':'),tr);peak=Math.max(peak,e.count);
+        if(stop)return {triples,peak};
+      }
+    }
+    return {triples,peak};
+  };
+  const intersection=triples=>{let common=null;for(const tr of triples.values())common=common===null?tr:common.filter(i=>tr.includes(i));return common??[];};
+  const safe=i=>{
+    if(board[i]||performance.now()>=deadline)return false;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)<0||reserveMargin(save,w,h)<reserve||
+      !retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)return false;
+    const next=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!next||next.peak>risk.peak||next.burden>risk.burden)return false;
+    const rest=scan(save,root.free,true);
+    return rest!==null&&rest.triples.size===0&&performance.now()<deadline;
+  };
+  const local=scan(board,nearby(start,w,h,4));
+  if(!local)return -1;
+  if(local.triples.size>=3){
+    // Require multiple distinct branches, not a single easily blocked line. A complete residual scan
+    // is required even if the remaining preparation is across the field.
+    const distance=i=>Math.abs(i%w-last[0])+Math.abs(Math.floor(i/w)-last[1]);
+    for(const i of intersection(local.triples).sort((a,b)=>distance(a)-distance(b)||a-b))if(safe(i))return i;
+    return -1;
+  }
+  if(local.triples.size||occupied>2.5*scale||risk.peak>1)return -1;
+  // Before the first three-gap alarm, look one extra move ahead only at
+  // contact cells next to two of our stones and the hostile frontier.
+  // At least four distinct triples with no common cut are necessary; this
+  // avoids reacting to a speculative single extension.
+  const adjacent=(i,c)=>nearby(i,w,h,1).filter(j=>board[j]===c).length;
+  const pivots=nearby(start,w,h,2).filter(i=>!board[i]&&adjacent(i,THEIRS)>0&&adjacent(i,OURS)>=2)
+    .sort((a,b)=>adjacent(b,OURS)-adjacent(a,OURS)||a-b);
+  for(const pivot of pivots){
+    if(performance.now()>=deadline)return -1;
+    const p=play(board,pivot,THEIRS,w,h,red);
+    if(p[pivot]!==THEIRS||conceded(p)>base||hostileCaptures(p,w,h,red).length)continue;
+    const pair=twoGapRisk(p,w,h,red,deadline,threshold,true);
+    if(!pair)return -1;if(pair.peak)continue;
+    const future=scan(p,nearby(pivot,w,h,2));
+    if(!future)return -1;
+    if(future.triples.size>=4&&!intersection(future.triples).length&&safe(pivot))return pivot;
+  }
+  return -1;
+}

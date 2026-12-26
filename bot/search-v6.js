@@ -11,8 +11,9 @@ import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
+import { guardOuterPerimeter, guardCompactTiedGap } from './frontier-cut-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -302,6 +303,22 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     }
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
+  if(budget>=330&&openingMaterial===0&&occupied>=scale&&occupied<=4*scale&&
+    (board.length>=576&&board.length<=1024||board.length>=100&&board.length<=256)){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(460,budget*0.52));
+    const root=scanField(board,width,height,redCode);
+    const cut=board.length>=576?guardOuterPerimeter(board,width,height,redCode,root,request.last,until)
+      :guardCompactTiedGap(board,width,height,redCode,root,request.last,until);
+    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial===0&&occupied>=scale&&occupied<=6*scale&&
+    reserveMargin(board,width,height)>=1&&reserveMargin(board,width,height)<=scale/4){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(760,budget*0.65));
+    const cut=guardTiedFrontier(board,width,height,redCode,scanField(board,width,height,redCode),request.last,until);
+    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
   const sparseWall=board.length>=100&&board.length<=1024&&budget>=330&&
     occupied>=scale&&occupied<4*scale&&openingMaterial===0&&reserveMargin(board,width,height)===0;
   if(board.length>=100&&board.length<=1024&&(sparseWall||occupied>=4*scale&&occupied<=9*scale)&&
@@ -333,6 +350,16 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial===0&&occupied>=3*scale&&occupied<3.5*scale&&reserveMargin(board,width,height)===0){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(390,budget*0.45));
     const cut=guardOpeningPressure(board,width,height,redCode,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  // In the midgame the opening wall guard is no longer applicable. A large
+  // exposed frontier can still erase the lead, so afford a complete bounded
+  // scan before the clock-sensitive search chooses quiet development.
+  if(board.length>=100&&board.length<=1024&&budget>=330&&occupied>9*scale&&
+    occupied<board.length*2/3&&openingMaterial>=scale/2&&reserveMargin(board,width,height)<=scale/3){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(380,budget*0.40));
+    const cut=guardLeadingFrontier(board,width,height,redCode,scanField(board,width,height,redCode),request.last,until);
     if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
