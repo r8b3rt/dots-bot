@@ -441,3 +441,58 @@ export function guardLateThreeGapWall(board,w,h,red,root,last,deadline){
   }
   return -1;
 }
+// A quiet legacy move must not leave the only isolated, proved opening
+// fork alive merely because broad search runs out of clock. Do not trade
+// away an existing attack or reserve to remove one potential concession.
+export function guardSparseIsolatedFork(board,w,h,red,choice,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  if(board.length<100||board.length>1024||occupied<scale||occupied>2*scale||
+    materialScore(board)!==0||reserveMargin(board,w,h)!==0||board[choice]||
+    root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const selected=play(board,choice,OURS,w,h,red);
+  if(selected[choice]!==OURS||materialScore(selected)!==0||hostileCaptures(selected,w,h,red).length||
+    captureMoves(selected,w,h,OURS,THEIRS,enclosed(selected,w,h,THEIRS),red).length)return -1;
+  const risk=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!risk||risk.peak!==1||risk.burden!==2)return -1;
+  const forks=risk.alarms.filter(a=>a.endings.length===2);
+  if(forks.length!==1)return -1;
+  const i=forks[0].index,save=play(board,i,OURS,w,h,red);
+  if(save[i]!==OURS||materialScore(save)!==0||conceded(save)>conceded(board)||
+    reserveMargin(save,w,h)<reserveMargin(selected,w,h)||!retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)return -1;
+  const residual=twoGapRisk(save,w,h,red,deadline,1,true);
+  if(!residual||residual.peak)return -1;
+  const prep=play(board,i,THEIRS,w,h,red);
+  return provesConcessionFork(prep,hostileCaptures(prep,w,h,red),w,h,red,conceded(board),deadline)===true&&performance.now()<deadline?i:-1;
+}
+
+// When a capture is guaranteed by two independent closures, use that tempo
+// to break a separate dangerous fork. An all-reply proof must still yield
+// the entire original net gain, while the existing reserve remains intact.
+export function guardDeferredForkCapture(board,w,h,red,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board);
+  const gain=root.captures[OURS][0]?.count??0,losses=conceded(board),reserve=reserveMargin(board,w,h);
+  if(board.length<100||board.length>1024||occupied<3*scale||occupied>5*scale||material<4||material>10||
+    losses<1||losses>3||reserve<1||root.captures[THEIRS].length||gain<4||
+    root.captures[OURS].filter(a=>a.count>=gain).length<2||performance.now()>=deadline)return -1;
+  const risk=twoGapRisk(board,w,h,red,deadline,3,true);
+  if(!risk||risk.peak<3)return -1;
+  const forks=risk.alarms.filter(a=>a.endings.length>=2);
+  if(!forks.length)return -1;
+  for(const a of forks){
+    if(performance.now()>=deadline)return -1;
+    if(board[a.index])continue;
+    const save=play(board,a.index,OURS,w,h,red);
+    if(save[a.index]!==OURS||conceded(save)>losses||materialScore(save)<material||reserveMargin(save,w,h)<reserve||
+      !retainsReserve(root,board,save,a.index,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const after=twoGapRisk(save,w,h,red,deadline,3,true);
+    if(!after)return -1;
+    if(after.peak>risk.peak||after.burden*2>risk.burden||after.alarms.some(x=>x.endings.length>=2))continue;
+    const attacks=captureMoves(save,w,h,OURS,THEIRS,enclosed(save,w,h,THEIRS),red).filter(x=>x.count>=gain);
+    if(attacks.length<2||!root.captures[OURS].filter(x=>x.count>=gain).every(x=>attacks.some(y=>y.index===x.index)))continue;
+    const prep=play(board,a.index,THEIRS,w,h,red);
+    if(provesConcessionFork(prep,hostileCaptures(prep,w,h,red),w,h,red,losses,deadline)!==true)continue;
+    const sim=(b,i,c)=>play(b,i,c,w,h,red);
+    if(proveForkGain(save,OURS,attacks.map(x=>x.index),sim,deadline,gain)===gain&&performance.now()<deadline)return a.index;
+  }
+  return -1;
+}

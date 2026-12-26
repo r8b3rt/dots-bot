@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -301,6 +301,12 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     if(late>=0){remember(coordinates(late,width));return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=4&&openingMaterial<=10&&occupied>=3*scale&&occupied<=5*scale){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(280,budget*0.25));
+    const cut=guardDeferredForkCapture(board,width,height,redCode,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
   // Protect an existing winning position before the broader search can
   // consume the clock on a quiet move. A qualified fork is fully checked.
   if (remaining >= 10 && remaining * 3 <= board.length
@@ -347,6 +353,11 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   let verified = false;
   remember(legacyMove({ ...request, moveTimeoutMs: Math.max(0, Math.min(budget, deadline - performance.now())) },
     { checkpoint: remember, verified: () => { verified = true; } }));
+  if(sparseWall&&occupied<=2*scale){
+    const t=performance.now(),until=Math.min(started+clockShare,started+budget*0.96,t+Math.min(80,budget*0.12));
+    const cut=guardSparseIsolatedFork(board,width,height,redCode,best,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+  }
   // Established proofs can extend further than the general bounded search.
   if (verified) return protectQuietChoice();
   const legacy = best;
