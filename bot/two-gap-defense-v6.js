@@ -94,10 +94,15 @@ export function preemptTwoGapWall(board, width, height, redCode, choice, root, d
 export function guardCriticalOpeningWall(board,width,height,redCode,root,deadline){
   const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
   const material=materialScore(board);
-  if(board.length<100||board.length>1024||occupied<4*scale||occupied>7*scale||
+  if(board.length<100||board.length>1024||occupied<scale||occupied>7*scale||
     material<0||material>6||root.captures[OURS].length||root.captures[THEIRS].length||
     performance.now()>=deadline)return -1;
   const floor=reserveMargin(board,width,height);
+  // In a sparse tied opening an opponent can prepare a six-point wall
+  // long before the established guard's usual occupancy threshold.
+  // Require a completely neutral reserve and a stronger residual proof.
+  const sparse=occupied<4*scale;
+  if(sparse&&(material!==0||floor!==0))return -1;
   const risk=twoGapRisk(board,width,height,redCode,deadline,Math.max(6,Math.ceil(scale/4)));
   if(!risk||!risk.alarms.length)return -1;
   const candidates=new Set();
@@ -113,7 +118,7 @@ export function guardCriticalOpeningWall(board,width,height,redCode,root,deadlin
     const own=enclosed(save,width,height,OURS),foe=enclosed(save,width,height,THEIRS);
     if(root.masks[OURS].some((v,j)=>v&&!root.masks[THEIRS][j]&&!board[j]&&j!==i&&(!own[j]||foe[j])))continue;
     if(captureMoves(save,width,height,THEIRS,OURS,own,redCode).length)continue;
-    const residual=twoGapRisk(save,width,height,redCode,deadline,4);
+    const residual=twoGapRisk(save,width,height,redCode,deadline,sparse?3:4);
     if(residual&&residual.peak===0&&performance.now()<deadline)return i;
   }
   return -1;

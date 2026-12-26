@@ -281,7 +281,9 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   // Protect major early/midgame walls before the broad search spends its
   // wall-clock budget on development (especially under simultaneous requests).
   const openingMaterial=materialScore(board);
-  if(board.length>=100&&board.length<=1024&&occupied>=4*scale&&occupied<=9*scale&&
+  const sparseWall=board.length>=100&&board.length<=1024&&budget>=330&&
+    occupied>=scale&&occupied<4*scale&&openingMaterial===0&&reserveMargin(board,width,height)===0;
+  if(board.length>=100&&board.length<=1024&&(sparseWall||occupied>=4*scale&&occupied<=9*scale)&&
     budget>=330&&openingMaterial>=0&&(openingMaterial>0||occupied<=7*scale)){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(420,budget*0.33));
     const root=scanField(board,width,height,redCode);
