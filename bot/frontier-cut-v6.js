@@ -8,7 +8,7 @@ const OURS=1,THEIRS=2;
 // This is a conservative candidate generator, not a proof of forced play;
 // every reported cut is independently replayed through the real rules.
 export function enclosureCuts(board,w,h,red,deadline,maxGaps=4,minVictims=3){
-  const own=enclosed(board,w,h,OURS),n=board.length,sink=2*n,nn=sink+1,inf=maxGaps+1;
+  const own=enclosed(board,w,h,OURS),enemy=enclosed(board,w,h,THEIRS),n=board.length,sink=2*n,nn=sink+1,inf=maxGaps+1;
   const adjacency=Array.from({length:nn},()=>[]),edges=[];
   const add=(a,z,capacity)=>{adjacency[a].push(edges.length);adjacency[z].push(edges.length+1);edges.push({z,capacity},{z:a,capacity:0});};
   for(let i=0;i<n;i++){
@@ -47,7 +47,14 @@ export function enclosureCuts(board,w,h,red,deadline,maxGaps=4,minVictims=3){
     for(const j of cut)position=applyMove(position,j,w,h,THEIRS,OURS,undefined,red).board;
     if(!cut.every(j=>position[j]===THEIRS))continue;
     const count=position.reduce((s,x,i)=>s+Number(x===3&&board[i]!==3),0);
-    if(count>=minVictims)results.set(cut.join(','),{cut,count});
+    if(count>=minVictims){
+      // Record the newly established exclusive empty pool, separate from
+      // captured material. A plan with the same attack and more waiting
+      // cells is strategically preferable to a narrow point-only closure.
+      const inside=enclosed(position,w,h,THEIRS),outside=enclosed(position,w,h,OURS);
+      let pool=0;for(let i=0;i<n;i++)if(!position[i]&&inside[i]&&!outside[i]&&(!enemy[i]||own[i]))pool++;
+      results.set(cut.join(','),{cut,count,pool});
+    }
   }
   return performance.now()<deadline?[...results.values()].sort((a,b)=>b.count-a.count||a.cut.length-b.cut.length):null;
 }

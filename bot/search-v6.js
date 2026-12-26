@@ -12,6 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { guardOuterPerimeter, guardCompactTiedGap } from './frontier-cut-v6.js';
+import { guardActiveEnclosure } from './active-enclosure-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -263,8 +264,18 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             ? activeOpeningCut(board,width,height,redCode,best,root,until)
             : occupied>=board.length*0.45?preemptThreeGapWall(board,width,height,redCode,request.last,best,root,until)
             : guardEstablishedReserve(board,width,height,redCode,best,root,until);
-          if(cut>=0)remember(coordinates(cut,width));
+          if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
         }
+      }
+    }
+    // Existing defensive proofs and immediate captures always take priority.
+    // Spend remaining time on a validated large attacking contour instead
+    // of an otherwise quiet placement which merely preserves the position.
+    if(!alreadyProtected&&budget>=330&&board.length>=100&&board.length<=1024){
+      const until=Math.min(started+clockShare,started+budget*0.96,performance.now()+Math.min(330,budget*0.28));
+      if(performance.now()<until){
+        const cut=guardActiveEnclosure(board,width,height,redCode,best,scanField(board,width,height,redCode),request.last,until);
+        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
       }
     }
     return coordinates(best, width);
