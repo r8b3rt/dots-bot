@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -318,12 +318,14 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   // Preserve the material and established reserve before more speculative growth.
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=6){
     const early=occupied>=3.5*scale&&occupied<4*scale&&openingMaterial<=12;
-    const developing=occupied>=5*scale&&occupied<=7*scale&&openingMaterial>=8&&openingMaterial<=12;
+    const matureWall=occupied>=7*scale&&occupied<=9*scale&&openingMaterial>=scale&&openingMaterial<=scale*1.25&&reserveMargin(board,width,height)>=scale;
+    const developing=occupied>=5*scale&&occupied<=7*scale&&openingMaterial>=8&&openingMaterial<=12||matureWall;
+    const earlyReserve=occupied>=4*scale&&occupied<=5*scale&&openingMaterial>=6&&openingMaterial<=8&&reserveMargin(board,width,height)>scale/2;
     const settled=occupied>=board.length*0.5&&occupied<board.length*2/3&&openingMaterial>=scale*0.75;
-    if(early||developing||settled){
-      const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(developing?460:180,budget*(developing?0.48:0.22)));
+    if(early||developing||settled||earlyReserve){
+      const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(matureWall?680:developing?460:180,budget*(matureWall?0.70:developing?0.48:0.22)));
       const root=scanField(board,width,height,redCode);
-      const cut=early?guardOpeningDoubleFork(board,width,height,redCode,root,until):developing?guardDevelopingThreeGapWall(board,width,height,redCode,root,until):guardSettledIsolatedFork(board,width,height,redCode,root,until);
+      const cut=early?guardOpeningDoubleFork(board,width,height,redCode,root,until):developing?guardDevelopingThreeGapWall(board,width,height,redCode,root,until,request.last):earlyReserve?guardEarlyReserveGap(board,width,height,redCode,root,until):guardSettledIsolatedFork(board,width,height,redCode,root,until);
       if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
       deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
     }

@@ -533,15 +533,20 @@ function threeGapPreparation(board,i,w,h){
 // Interrupt a large three-gap wall while its common cut is still available.
 // Find the intersection of real closure triples and check every relevant
 // adversarial preparation after the cut. No existing reserve is consumed.
-export function guardDevelopingThreeGapWall(board,w,h,red,root,deadline){
-  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board),reserve=reserveMargin(board,w,h),base=conceded(board),threshold=Math.max(8,Math.ceil(scale*0.4));
-  if(board.length<100||board.length>1024||occupied<5*scale||occupied>7*scale||material<8||material>12||reserve<1||reserve>scale/4||base<1||base>3||root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+export function guardDevelopingThreeGapWall(board,w,h,red,root,deadline,last){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board),reserve=reserveMargin(board,w,h),base=conceded(board);
+  const developing=occupied>=5*scale&&occupied<=7*scale&&material>=8&&material<=12&&reserve>=1&&reserve<=scale/4&&base>=1&&base<=3;
+  // An established large reserve makes a four-point wall worth stopping
+  // before it becomes an immediate independent fork.
+  const settled=last&&occupied>=7*scale&&occupied<=9*scale&&material>=scale&&material<=scale*1.25&&reserve>=scale&&base<=3;
+  const threshold=settled?Math.max(4,Math.ceil(scale/5)):Math.max(8,Math.ceil(scale*0.4));
+  if(board.length<100||board.length>1024||(!developing&&!settled)||root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
   const initial=twoGapRisk(board,w,h,red,deadline,1,true);
-  if(!initial||initial.peak>1)return -1;
+  if(!initial||initial.peak>1||settled&&(initial.peak!==1||initial.burden!==1))return -1;
   let common=null,triples=0;
   for(const j of root.free){
     if(performance.now()>=deadline)return -1;
-    if(!threeGapPreparation(board,j,w,h))continue;
+    if(settled&&Math.max(Math.abs(j%w-last[0]),Math.abs(Math.floor(j/w)-last[1]))>3||!threeGapPreparation(board,j,w,h))continue;
     const prep=play(board,j,THEIRS,w,h,red);
     if(prep[j]!==THEIRS||conceded(prep)>base)continue;
     const risk=twoGapRisk(prep,w,h,red,deadline,threshold,true);
@@ -634,4 +639,28 @@ export function guardOpeningPressure(board,w,h,red,root,deadline){
     }
   }
   return -1;
+}
+
+// Mature a small lead without allowing the only isolated gap to persist.
+// This position class has an already established reserve; the only valid
+// cut must preserve every exclusive waiting cell and the material floor.
+export function guardEarlyReserveGap(board,w,h,red,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board),reserve=reserveMargin(board,w,h),base=conceded(board);
+  if(board.length<100||board.length>1024||occupied<4*scale||occupied>5*scale||material<6||material>8||reserve<=scale/2||root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const risk=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!risk||risk.peak!==1||risk.burden!==1)return -1;
+  const candidates=new Set(risk.alarms.flatMap(a=>[a.index,...a.endings.map(e=>e.index)]));
+  let best=-1;
+  for(const i of candidates){
+    if(performance.now()>=deadline)return -1;
+    if(board[i])continue;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||reserveMargin(save,w,h)<reserve||!retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const later=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!later)return -1;
+    if(later.peak)continue;
+    if(best>=0)return -1; // do not impose an arbitrary tie on the legacy move
+    best=i;
+  }
+  return performance.now()<deadline?best:-1;
 }
