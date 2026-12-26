@@ -15,6 +15,7 @@ import { guardOuterPerimeter, guardCompactTiedGap } from './frontier-cut-v6.js';
 import { guardActiveEnclosure } from './active-enclosure-v6.js';
 import { guardContourTempo } from './contour-tempo-v6.js';
 import { guardStrategicPerimeter } from './strategic-perimeter-v6.js';
+import { inspectContourRace, chooseContourRace } from './contour-race-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -87,7 +88,7 @@ function preparationCandidates(board, width, height, redCode, scan, deadline) {
   return found;
 }
 
-function chooseMoveCore(request, { checkpoint } = {}) {
+function chooseMoveCore(request, { checkpoint,onProof } = {}) {
   if (request.field.infinite) return legacyMove(request, { checkpoint });
 
   const started = performance.now();
@@ -133,7 +134,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         const cut = guard(board,width,height,redCode,request.last,best,root,until);
         if (cut >= 0) {
           remember(coordinates(cut,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -153,7 +154,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             : frontierDefense(board,width,height,redCode,request.last,best,root,until);
           if (cut >= 0) {
             remember(coordinates(cut,width));
-            return coordinates(best,width);
+            onProof?.();return coordinates(best,width);
           }
         }
       }
@@ -171,7 +172,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         const cut = large >= 0 ? large : ladderDefense(board,width,height,redCode,request.last,best,root,until,true);
         if (cut >= 0) {
           remember(coordinates(cut,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -185,7 +186,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
           scanField(board,width,height,redCode),until,true);
         if (cut >= 0) {
           remember(coordinates(cut,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -201,7 +202,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             scanField(board,width,height,redCode),until,1);
           if (cut >= 0) {
             remember(coordinates(cut,width));
-            return coordinates(best,width);
+            onProof?.();return coordinates(best,width);
           }
         }
       }
@@ -216,7 +217,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const cut = quietRelief(board,width,height,redCode,request.last,best,
           scanField(board,width,height,redCode),until);
-        if (cut >= 0) { remember(coordinates(cut,width)); alreadyProtected = true; }
+        if (cut >= 0) { remember(coordinates(cut,width)); alreadyProtected = true;onProof?.(); }
       }
     }
     // Long two-gap walls are dangerous even before either side has a lead.
@@ -229,7 +230,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const root = scanField(board,width,height,redCode);
         const cut = preemptTwoGapWall(board,width,height,redCode,best,root,until);
-        if (cut >= 0) { remember(coordinates(cut,width)); return coordinates(best,width); }
+        if (cut >= 0) { remember(coordinates(cut,width)); onProof?.();return coordinates(best,width); }
       }
     }
     if (!alreadyProtected && board.length >= 100 && board.length <= 1024 && remaining >= 8
@@ -242,7 +243,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         const fork=cut>=0?cut:preemptConcessionFork(board,width,height,redCode,request.last,best,root,until);
         if(fork>=0) {
           remember(coordinates(fork,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -253,7 +254,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if(performance.now()<until) {
         const root=scanField(board,width,height,redCode);
         const cut=preemptCounterblock(board,width,height,redCode,best,root,until);
-        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+        if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
       }
     }
     if (!alreadyProtected && board.length >= 100 && board.length <= 1024 && remaining >= 8 && budget >= 330) {
@@ -266,7 +267,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             ? activeOpeningCut(board,width,height,redCode,best,root,until)
             : occupied>=board.length*0.45?preemptThreeGapWall(board,width,height,redCode,request.last,best,root,until)
             : guardEstablishedReserve(board,width,height,redCode,best,root,until);
-          if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+          if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
         }
       }
     }
@@ -305,7 +306,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     budget>=330&&materialScore(board)===0&&reserveMargin(board,width,height)>=scale/2){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(220,budget*0.25));
     const cut=guardNeutralWall(board,width,height,redCode,request.last,scanField(board,width,height,redCode),until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   // Protect major early/midgame walls before the broad search spends its
@@ -327,7 +328,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if(risk&&risk.peak===0){
         quietDevelopingChecked=true;
         const cut=guardDevelopingThreeGapWall(board,width,height,redCode,root,until,request.last);
-        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+        if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
       }
     }
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
@@ -338,14 +339,14 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     const root=scanField(board,width,height,redCode);
     const cut=board.length>=576?guardOuterPerimeter(board,width,height,redCode,root,request.last,until)
       :guardCompactTiedGap(board,width,height,redCode,root,request.last,until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial===0&&occupied>=scale&&occupied<=6*scale&&
     reserveMargin(board,width,height)>=1&&reserveMargin(board,width,height)<=scale/4){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(760,budget*0.65));
     const cut=guardTiedFrontier(board,width,height,redCode,scanField(board,width,height,redCode),request.last,until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   const sparseWall=board.length>=100&&board.length<=1024&&budget>=330&&
@@ -357,7 +358,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     let cut=guardCriticalOpeningWall(board,width,height,redCode,root,until);
     if(cut<0&&sparseWall&&occupied<=2*scale)cut=guardSparseCounterwall(board,width,height,redCode,root,request.last,until);
     if(cut<0&&openingMaterial>0)cut=guardLeadingWall(board,width,height,redCode,root,until,request.last);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=6&&((occupied>=3*scale&&occupied<=4.5*scale&&openingMaterial<=12)||(occupied>=board.length*0.7&&remaining>=12&&openingMaterial<=scale/2))){
@@ -365,13 +366,13 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     const root=scanField(board,width,height,redCode);
     const cut=guardEarlyForkCluster(board,width,height,redCode,root,until);
     const late=cut>=0?cut:guardLateThreeGapWall(board,width,height,redCode,root,request.last,until);
-    if(late>=0){remember(coordinates(late,width));return coordinates(best,width);}
+    if(late>=0){remember(coordinates(late,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=4&&openingMaterial<=10&&occupied>=3*scale&&occupied<=5*scale){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(280,budget*0.25));
     const cut=guardDeferredForkCapture(board,width,height,redCode,scanField(board,width,height,redCode),until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   // Keep the strongest verified dual pressure even when the broad search
@@ -379,7 +380,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial===0&&occupied>=3*scale&&occupied<3.5*scale&&reserveMargin(board,width,height)===0){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(390,budget*0.45));
     const cut=guardOpeningPressure(board,width,height,redCode,scanField(board,width,height,redCode),until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   // In the midgame the opening wall guard is no longer applicable. A large
@@ -389,7 +390,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     occupied<board.length*2/3&&openingMaterial>=scale/2&&reserveMargin(board,width,height)<=scale/3){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(380,budget*0.40));
     const cut=guardLeadingFrontier(board,width,height,redCode,scanField(board,width,height,redCode),request.last,until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   // Preserve the material and established reserve before more speculative growth.
@@ -403,7 +404,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(matureWall?680:developing?460:180,budget*(matureWall?0.70:developing?0.48:0.22)));
       const root=scanField(board,width,height,redCode);
       const cut=early?guardOpeningDoubleFork(board,width,height,redCode,root,until):developing?guardDevelopingThreeGapWall(board,width,height,redCode,root,until,request.last):earlyReserve?guardEarlyReserveGap(board,width,height,redCode,root,until):guardSettledIsolatedFork(board,width,height,redCode,root,until);
-      if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+      if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
       deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
     }
   }
@@ -422,7 +423,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       const defense = protectLead(scanField(board, width, height, redCode), board, until);
       if (defense >= 0) {
         remember(coordinates(defense, width));
-        return coordinates(best, width);
+        onProof?.();return coordinates(best,width);
       }
     } catch (error) {
       if (error !== EXPIRED) throw error;
@@ -443,7 +444,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         scanField(board,width,height,redCode),until,true);
       if (cut >= 0) {
         remember(coordinates(cut,width));
-        return coordinates(best,width);
+        onProof?.();return coordinates(best,width);
       }
       deadline = Math.min(deadline + performance.now() - now, started + budget * 0.95);
     }
@@ -456,10 +457,10 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   if(sparseWall&&occupied<=2*scale){
     const t=performance.now(),until=Math.min(started+clockShare,started+budget*0.96,t+Math.min(80,budget*0.12));
     const cut=guardSparseIsolatedFork(board,width,height,redCode,best,scanField(board,width,height,redCode),until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
   }
   // Established proofs can extend further than the general bounded search.
-  if (verified) return protectQuietChoice();
+  if (verified) { onProof?.();return protectQuietChoice(); }
   const legacy = best;
 
   const density = remaining / board.length;
@@ -687,7 +688,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     if (remaining <= 9) {
       const solved = solveEndgame(board, (position, index, color) => simulate(position, index, color), deadline, 9);
       if (solved?.solved || solved?.depth >= 3) remember(coordinates(solved.move, width));
-      return coordinates(best, width);
+      onProof?.();return coordinates(best,width);
     }
     const root = scanField(board, width, height, redCode);
     let anchor = legacy;
@@ -792,7 +793,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
 // Keep the existing deeper result if it already denies immediate captures.
 // Only replace an unsafe quiet move, rather than overriding a planned
 // counter-capture or a proven long-line defense before search begins.
-export function chooseMove(request, options = {}) {
+function chooseMoveStandard(request, options = {}) {
   const started=performance.now(), budget=requestBudget(request);
   const choice=chooseMoveCore(request,options);
   if(!choice||request.field.infinite||budget<120||request.field.width*request.field.height>1024)return choice;
@@ -823,7 +824,7 @@ export function chooseMove(request, options = {}) {
       }
       return choice;
     }
-    const result=coordinates(cut,width);options.checkpoint?.(result);return result;
+    const result=coordinates(cut,width);options.checkpoint?.(result);options.onProof?.();return result;
   }
   const after=applyMove(board,index,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
   const enemy=captureMoves(after,width,height,THEIRS,OURS,enclosed(after,width,height,OURS),red);
@@ -845,5 +846,28 @@ export function chooseMove(request, options = {}) {
       reserveMargin(save,width,height)<reserveMargin(board,width,height)||
       captureMoves(after,width,height,OURS,THEIRS,enclosed(after,width,height,THEIRS),red).length)return choice;
   }
-  const result=coordinates(cut,width); options.checkpoint?.(result); return result;
+  const result=coordinates(cut,width); options.checkpoint?.(result);options.onProof?.(); return result;
+}
+
+// Compare the completed general-engine result with a bounded strategic
+// portfolio. A verified tactical or reserve proof retains priority.
+// No search time is taken from the established algorithm.
+export function chooseMove(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  let protectedChoice=false;
+  const choice=chooseMoveStandard(request,{...options,onProof:()=>{protectedChoice=true;}});
+  if(!choice||protectedChoice||request.field.infinite||budget<900||
+    request.field.width*request.field.height<100||request.field.width*request.field.height>1024)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS;
+  const index=moveIndex(choice,board,width,height);if(index<0)return choice;
+  const remaining=board.reduce((n,x)=>n+Number(x===EMPTY),0);
+  const share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil(remaining/2)):Infinity;
+  const end=started+Math.min(budget*.97,share);
+  if(end-performance.now()<110)return choice;
+  const root=scanField(board,width,height,red);
+  const plan=inspectContourRace(board,width,height,red,root,Math.min(end,performance.now()+Math.min(85,budget*.05)));
+  if(!plan)return choice;
+  const proposed=chooseContourRace(board,width,height,red,index,root,plan,end);
+  if(proposed<0||proposed===index)return choice;
+  const move=coordinates(proposed,width);options.checkpoint?.(move);return move;
 }
