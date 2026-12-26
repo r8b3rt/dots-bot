@@ -13,6 +13,7 @@ import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { guardOuterPerimeter, guardCompactTiedGap } from './frontier-cut-v6.js';
 import { guardActiveEnclosure } from './active-enclosure-v6.js';
+import { guardContourTempo } from './contour-tempo-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -276,6 +277,13 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if(performance.now()<until){
         const cut=guardActiveEnclosure(board,width,height,redCode,best,scanField(board,width,height,redCode),request.last,until);
         if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+      }
+    }
+    if(!alreadyProtected&&budget>=330&&board.length>=100&&board.length<=1024){
+      const until=Math.min(started+clockShare,started+budget*.96,performance.now()+Math.min(480,budget*.25));
+      if(performance.now()<until){
+        const tempo=guardContourTempo(board,width,height,redCode,best,scanField(board,width,height,redCode),request.last,until);
+        if(tempo>=0){remember(coordinates(tempo,width));return coordinates(best,width);}
       }
     }
     return coordinates(best, width);
@@ -788,7 +796,17 @@ export function chooseMove(request, options = {}) {
   const root=scanField(board,width,height,red);
   if(!root.captures[THEIRS].length){
     const cut=guardQuietPairedGap(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(140,budget*0.18)));
-    if(cut<0||cut===index)return choice;
+    if(cut<0||cut===index){
+      // A sparse zero-reserve opening has no protected waiting pool yet.
+      // Compare early quiet moves before a small ring forks; do not reopen
+      // any developed-position or compact-board proof from the core.
+      if(board.length>=324&&board.length-remaining<=2*Math.sqrt(board.length)&&
+        materialScore(board)===0&&reserveMargin(board,width,height)===0){
+        const tempo=guardContourTempo(board,width,height,red,index,root,request.last,Math.min(end,performance.now()+Math.min(280,budget*.20)));
+        if(tempo>=0){const result=coordinates(tempo,width);options.checkpoint?.(result);return result;}
+      }
+      return choice;
+    }
     const result=coordinates(cut,width);options.checkpoint?.(result);return result;
   }
   const after=applyMove(board,index,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
