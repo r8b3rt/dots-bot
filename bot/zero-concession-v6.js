@@ -544,6 +544,7 @@ export function guardDevelopingThreeGapWall(board,w,h,red,root,deadline,last){
   const initial=twoGapRisk(board,w,h,red,deadline,1,true);
   if(!initial||initial.peak>1||settled&&(initial.peak!==1||initial.burden!==1))return -1;
   let common=null,triples=0;
+  const distinct=new Map();
   for(const j of root.free){
     if(performance.now()>=deadline)return -1;
     if(settled&&Math.max(Math.abs(j%w-last[0]),Math.abs(Math.floor(j/w)-last[1]))>3||!threeGapPreparation(board,j,w,h))continue;
@@ -555,10 +556,22 @@ export function guardDevelopingThreeGapWall(board,w,h,red,root,deadline,last){
       const triple=[j,a.index,e.index];
       common=common===null?triple:common.filter(i=>triple.includes(i));
       triples++;
+      distinct.set([...triple].sort((a,b)=>a-b).join(':'),triple);
     }
-    if(common?.length===0)return -1;
+    if(common?.length===0&&(settled||initial.peak!==0))return -1;
   }
-  if(triples<2||!common?.length)return -1;
+  if(triples<2)return -1;
+  let partial=false;
+  if(!common?.length){
+    // Two disjoint walls: only a dominant cut leaving one genuine triple
+    // may qualify, and every remaining hostile preparation is answered.
+    if(settled||initial.peak!==0||distinct.size<4)return -1;
+    const counts=new Map();
+    for(const t of distinct.values())for(const i of t)counts.set(i,(counts.get(i)??0)+1);
+    common=[...counts].filter(([,n])=>n===distinct.size-1).map(([i])=>i);
+    if(common.length!==1)return -1;
+    partial=true;
+  }
   for(const i of common.sort((a,b)=>a-b)){
     if(performance.now()>=deadline)return -1;
     if(board[i])continue;
@@ -576,7 +589,27 @@ export function guardDevelopingThreeGapWall(board,w,h,red,root,deadline,last){
       if(conceded(prep)>base){safe=false;break;}
       const next=twoGapRisk(prep,w,h,red,deadline,threshold,true);
       if(!next)return -1;
-      if(next.peak){safe=false;break;}
+      if(next.peak){
+        if(!partial){safe=false;break;}
+        // A second defensive move must jointly cut every dangerous pair.
+        let response=null;
+        for(const a of next.alarms)for(const e of a.endings){
+          const pair=[a.index,e.index];
+          response=response===null?pair:response.filter(k=>pair.includes(k));
+        }
+        let answered=false;
+        for(const k of response??[]){
+          if(performance.now()>=deadline)return -1;
+          if(prep[k])continue;
+          const b=play(prep,k,OURS,w,h,red);
+          if(b[k]!==OURS||conceded(b)>base||materialScore(b)<material||reserveMargin(b,w,h)<reserve||
+            !retainsReserve(root,board,b,i,w,h)||hostileCaptures(b,w,h,red).length)continue;
+          const rest=twoGapRisk(b,w,h,red,deadline,threshold,true);
+          if(!rest)return -1;
+          if(!rest.peak){answered=true;break;}
+        }
+        if(!answered){safe=false;break;}
+      }
     }
     if(safe&&performance.now()<deadline)return i;
   }
@@ -661,6 +694,45 @@ export function guardEarlyReserveGap(board,w,h,red,root,deadline){
     if(later.peak)continue;
     if(best>=0)return -1; // do not impose an arbitrary tie on the legacy move
     best=i;
+  }
+  return performance.now()<deadline?best:-1;
+}
+
+// A quiet tempo must not leave the sole paired gap alive when its safe cut
+// retains the complete established reserve and does not trade any attack.
+// This also catches a quiet move which makes a single-point gap larger.
+export function guardQuietPairedGap(board,w,h,red,choice,root,deadline){
+  const material=materialScore(board),reserve=reserveMargin(board,w,h),base=conceded(board),occupied=board.length-root.free.length;
+  const scale=Math.sqrt(board.length);
+  if(board.length<100||board.length>1024||occupied<6*scale||occupied>9*scale||reserve<1||board[choice]||
+    root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const tied=material===0&&base===0&&reserve<=scale/4;
+  const lead=material>=scale/2&&base>=1&&base<=3&&reserve>=scale/2;
+  if(!tied&&!lead)return -1;
+  const chosen=play(board,choice,OURS,w,h,red),chosenReserve=reserveMargin(chosen,w,h);
+  if(chosen[choice]!==OURS||conceded(chosen)>base||materialScore(chosen)!==material||
+    hostileCaptures(chosen,w,h,red).length||captureMoves(chosen,w,h,OURS,THEIRS,enclosed(chosen,w,h,THEIRS),red).length)return -1;
+  const prior=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!prior||prior.peak!==(tied?2:1)||prior.burden>(tied?4:1))return -1;
+  const pairs=new Map();
+  for(const a of prior.alarms)for(const e of a.endings)if(e.count===prior.peak){
+    const pair=[a.index,e.index].sort((a,b)=>a-b);pairs.set(pair.join(':'),pair);
+  }
+  if(pairs.size!==1)return -1;
+  const current=twoGapRisk(chosen,w,h,red,deadline,1,true);
+  if(!current||current.peak<=(lead?prior.peak:prior.peak-1))return -1;
+  const candidates=[...pairs.values()][0];
+  let best=-1,bestRisk=current;
+  for(const i of candidates){
+    if(performance.now()>=deadline)return -1;
+    if(board[i]||i===choice)continue;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||reserveMargin(save,w,h)<Math.max(reserve,chosenReserve)||
+      !retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const next=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!next)return -1;
+    if(next.peak>=prior.peak||next.burden>=prior.burden)continue;
+    if(next.peak<bestRisk.peak||next.peak===bestRisk.peak&&next.burden<bestRisk.burden){best=i;bestRisk=next;}
   }
   return performance.now()<deadline?best:-1;
 }

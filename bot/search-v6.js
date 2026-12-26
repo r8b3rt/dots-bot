@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -748,7 +748,11 @@ export function chooseMove(request, options = {}) {
   const end=started+Math.min(budget*0.97,clockShare);
   if(performance.now()>=end)return choice;
   const root=scanField(board,width,height,red);
-  if(!root.captures[THEIRS].length)return choice;
+  if(!root.captures[THEIRS].length){
+    const cut=guardQuietPairedGap(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(140,budget*0.18)));
+    if(cut<0||cut===index)return choice;
+    const result=coordinates(cut,width);options.checkpoint?.(result);return result;
+  }
   const after=applyMove(board,index,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
   const enemy=captureMoves(after,width,height,THEIRS,OURS,enclosed(after,width,height,OURS),red);
   if(!enemy.length||materialScore(after)!==materialScore(board))return choice;
@@ -757,6 +761,17 @@ export function chooseMove(request, options = {}) {
   const save=applyMove(board,cut,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
   // Do not dodge one small closure at the price of a much larger developing wall.
   const risk=twoGapRisk(save,width,height,red,Math.min(end,performance.now()+80),Math.max(2,enemy[0].count+1));
-  if(!risk||risk.peak>enemy[0].count)return choice;
+  if(!risk)return choice;
+  if(risk.peak>enemy[0].count){
+    // In a secure lead, do not concede a small immediate capture for a
+    // quiet tempo when the only alternative risk is a bounded future gap.
+    // No attack or established reserve may be lost by the immediate block.
+    const scale=Math.sqrt(board.length),occupied=board.length-remaining;
+    if(occupied<6*scale||occupied>9*scale||materialScore(board)<scale/2||
+      reserveMargin(board,width,height)<scale/2||root.captures[OURS].length||
+      root.captures[THEIRS].length!==1||enemy[0].count>2||risk.peak>3||
+      reserveMargin(save,width,height)<reserveMargin(board,width,height)||
+      captureMoves(after,width,height,OURS,THEIRS,enclosed(after,width,height,THEIRS),red).length)return choice;
+  }
   const result=coordinates(cut,width); options.checkpoint?.(result); return result;
 }
