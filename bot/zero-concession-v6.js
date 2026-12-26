@@ -496,3 +496,101 @@ export function guardDeferredForkCapture(board,w,h,red,root,deadline){
   }
   return -1;
 }
+
+// A double-ended two-point fork is more urgent than quiet expansion. A
+// legal cut must strictly reduce both maximum loss and total exposure.
+export function guardOpeningDoubleFork(board,w,h,red,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board),reserve=reserveMargin(board,w,h);
+  if(board.length<100||board.length>1024||occupied<3.5*scale||occupied>=4*scale||material<6||material>12||reserve<1||reserve>scale/4||root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const old=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!old||old.peak!==2||old.burden<4)return -1;
+  const base=conceded(board);
+  let best=-1,bestBurden=old.burden;
+  for(const a of old.alarms.filter(x=>x.count===2&&x.endings.length>=2)){
+    if(performance.now()>=deadline)return -1;
+    const i=a.index,save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||reserveMargin(save,w,h)<reserve||!retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const risk=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!risk)return -1;
+    if(risk.peak>=old.peak||risk.burden>=bestBurden)continue;
+    const prep=play(board,i,THEIRS,w,h,red);
+    if(provesConcessionFork(prep,hostileCaptures(prep,w,h,red),w,h,red,base,deadline)!==true)continue;
+    best=i;bestBurden=risk.burden;
+  }
+  return performance.now()<deadline?best:-1;
+}
+
+// A three-stone cycle may start on the enemy frontier or on a bridge whose
+// two remaining stones can each touch an existing enemy point. With no
+// present two-gap wall of the relevant size, isolated placements outside
+// this set cannot create one. Three new stones alone enclose no lattice dot.
+function threeGapPreparation(board,i,w,h){
+  const neighbors=nearby(i,w,h,1).filter(j=>j!==i);
+  if(neighbors.some(j=>board[j]===THEIRS))return true;
+  return neighbors.filter(j=>!board[j]&&nearby(j,w,h,1).some(k=>board[k]===THEIRS)).length>=2;
+}
+
+// Interrupt a large three-gap wall while its common cut is still available.
+// Find the intersection of real closure triples and check every relevant
+// adversarial preparation after the cut. No existing reserve is consumed.
+export function guardDevelopingThreeGapWall(board,w,h,red,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board),reserve=reserveMargin(board,w,h),base=conceded(board),threshold=Math.max(8,Math.ceil(scale*0.4));
+  if(board.length<100||board.length>1024||occupied<5*scale||occupied>7*scale||material<8||material>12||reserve<1||reserve>scale/4||base<1||base>3||root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const initial=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!initial||initial.peak>1)return -1;
+  let common=null,triples=0;
+  for(const j of root.free){
+    if(performance.now()>=deadline)return -1;
+    if(!threeGapPreparation(board,j,w,h))continue;
+    const prep=play(board,j,THEIRS,w,h,red);
+    if(prep[j]!==THEIRS||conceded(prep)>base)continue;
+    const risk=twoGapRisk(prep,w,h,red,deadline,threshold,true);
+    if(!risk)return -1;
+    for(const a of risk.alarms)for(const e of a.endings){
+      const triple=[j,a.index,e.index];
+      common=common===null?triple:common.filter(i=>triple.includes(i));
+      triples++;
+    }
+    if(common?.length===0)return -1;
+  }
+  if(triples<2||!common?.length)return -1;
+  for(const i of common.sort((a,b)=>a-b)){
+    if(performance.now()>=deadline)return -1;
+    if(board[i])continue;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||reserveMargin(save,w,h)<reserve||!retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const r=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!r)return -1;
+    if(r.peak>initial.peak||r.burden>initial.burden)continue;
+    let safe=true;
+    for(const j of root.free){
+      if(performance.now()>=deadline)return -1;
+      if(save[j]||!threeGapPreparation(save,j,w,h))continue;
+      const prep=play(save,j,THEIRS,w,h,red);
+      if(prep[j]!==THEIRS)continue;
+      if(conceded(prep)>base){safe=false;break;}
+      const next=twoGapRisk(prep,w,h,red,deadline,threshold,true);
+      if(!next)return -1;
+      if(next.peak){safe=false;break;}
+    }
+    if(safe&&performance.now()<deadline)return i;
+  }
+  return -1;
+}
+
+// In a well-developed material lead, break the only remaining proved fork
+// before spending a move on new reserve growth. Established cells stay safe.
+export function guardSettledIsolatedFork(board,w,h,red,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board),reserve=reserveMargin(board,w,h),base=conceded(board);
+  if(board.length<100||board.length>1024||occupied<board.length*0.5||occupied>=board.length*2/3||material<scale*0.75||reserve<1||base<1||root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const risk=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!risk||risk.peak!==1||risk.burden!==2)return -1;
+  const forks=risk.alarms.filter(a=>a.endings.length===2);
+  if(forks.length!==1)return -1;
+  const i=forks[0].index,save=play(board,i,OURS,w,h,red);
+  if(save[i]!==OURS||conceded(save)>base||materialScore(save)<material||reserveMargin(save,w,h)<reserve||!retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)return -1;
+  const after=twoGapRisk(save,w,h,red,deadline,1,true);
+  if(!after||after.peak)return -1;
+  const prep=play(board,i,THEIRS,w,h,red);
+  return provesConcessionFork(prep,hostileCaptures(prep,w,h,red),w,h,red,base,deadline)===true&&performance.now()<deadline?i:-1;
+}
