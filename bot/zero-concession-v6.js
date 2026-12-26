@@ -362,3 +362,82 @@ export function guardNeutralWall(board,w,h,red,last,root,deadline) {
   }
   return -1;
 }
+// Once the first meaningful capture has been secured, independent small
+// forks are no longer worth ignoring in exchange for speculative growth.
+// A single cut must remove multiple fork pivots without using safe cells.
+export function guardEarlyForkCluster(board,w,h,red,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board);
+  const reserve=reserveMargin(board,w,h);
+  if(board.length<100||board.length>1024||occupied<3*scale||occupied>4.5*scale||
+    material<6||material>12||reserve<1||reserve>scale/4||root.captures[OURS].length||
+    root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const risk=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!risk||risk.peak!==1)return -1;
+  const forks=risk.alarms.filter(a=>a.endings.length>=2);
+  if(forks.length<3)return -1;
+  const baseline=conceded(board);
+  for(const a of forks){
+    if(performance.now()>=deadline)return -1;
+    const save=play(board,a.index,OURS,w,h,red);
+    if(save[a.index]!==OURS||conceded(save)>baseline||materialScore(save)<material||
+      reserveMargin(save,w,h)<reserve||!retainsReserve(root,board,save,a.index,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const next=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!next)return -1;
+    if(next.peak>risk.peak||next.burden>risk.burden-2||next.alarms.filter(x=>x.endings.length>=2).length>forks.length-2)continue;
+    const prep=play(board,a.index,THEIRS,w,h,red);
+    const ends=hostileCaptures(prep,w,h,red);
+    if(provesConcessionFork(prep,ends,w,h,red,baseline,deadline)===true&&performance.now()<deadline)return a.index;
+  }
+  return -1;
+}
+
+// A strong established reserve can outlast the other side, but cannot undo
+// a large late wall. A completed full reply comparison is required before
+// committing to a preventive cut; never sacrifice existing waiting cells.
+export function guardLateThreeGapWall(board,w,h,red,root,last,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length,material=materialScore(board);
+  const reserve=reserveMargin(board,w,h),threshold=Math.max(5,Math.ceil(scale/4));
+  if(!last||board.length<100||board.length>1024||occupied<board.length*0.7||root.free.length<12||
+    material<6||material>scale/2||reserve<scale*0.4||root.captures[OURS].length||root.captures[THEIRS].length||
+    performance.now()>=deadline)return -1;
+  const old=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!old||old.peak>1)return -1;
+  const baseline=conceded(board),origin=last[0]+last[1]*w;
+  // Discover a real major threat near the active front, then verify every
+  // legal opposing continuation of each proposed cut across the full board.
+  const candidates=new Set();
+  for(const j of nearby(origin,w,h,2)){
+    if(performance.now()>=deadline)return -1;
+    if(board[j]||!nearby(j,w,h,1).some(k=>board[k]===THEIRS))continue;
+    const prep=play(board,j,THEIRS,w,h,red);
+    if(prep[j]!==THEIRS||conceded(prep)>baseline)continue;
+    const risk=twoGapRisk(prep,w,h,red,deadline,threshold,true);
+    if(!risk)return -1;
+    if(!risk.peak)continue;
+    candidates.add(j);
+    for(const a of risk.alarms.slice(0,4)){candidates.add(a.index);for(const e of a.endings.slice(0,3))candidates.add(e.index);}
+  }
+  for(const i of candidates){
+    if(performance.now()>=deadline)return -1;
+    if(board[i])continue;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>baseline||materialScore(save)<material||reserveMargin(save,w,h)<reserve||
+      !retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const risk=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!risk)return -1;
+    if(risk.peak>old.peak||risk.burden>old.burden)continue;
+    let safe=true;
+    for(const j of root.free){
+      if(performance.now()>=deadline)return -1;
+      if(save[j])continue;
+      const p=play(save,j,THEIRS,w,h,red);
+      if(p[j]!==THEIRS)continue;
+      if(conceded(p)>baseline){safe=false;break;}
+      const future=twoGapRisk(p,w,h,red,deadline,threshold,true);
+      if(!future)return -1;
+      if(future.peak>=threshold){safe=false;break;}
+    }
+    if(safe&&performance.now()<deadline)return i;
+  }
+  return -1;
+}

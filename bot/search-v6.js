@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -291,6 +291,14 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     if(cut<0&&sparseWall&&occupied<=2*scale)cut=guardSparseCounterwall(board,width,height,redCode,root,request.last,until);
     if(cut<0&&openingMaterial>0)cut=guardLeadingWall(board,width,height,redCode,root,until,request.last);
     if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=6&&((occupied>=3*scale&&occupied<=4.5*scale&&openingMaterial<=12)||(occupied>=board.length*0.7&&remaining>=12&&openingMaterial<=scale/2))){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(350,budget*0.32));
+    const root=scanField(board,width,height,redCode);
+    const cut=guardEarlyForkCluster(board,width,height,redCode,root,until);
+    const late=cut>=0?cut:guardLateThreeGapWall(board,width,height,redCode,root,request.last,until);
+    if(late>=0){remember(coordinates(late,width));return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }
   // Protect an existing winning position before the broader search can
