@@ -11,7 +11,7 @@ import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
-import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall } from './two-gap-defense-v6.js';
+import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall } from './zero-concession-v6.js';
 
 const OURS = 1;
@@ -288,6 +288,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(420,budget*0.33));
     const root=scanField(board,width,height,redCode);
     let cut=guardCriticalOpeningWall(board,width,height,redCode,root,until);
+    if(cut<0&&sparseWall&&occupied<=2*scale)cut=guardSparseCounterwall(board,width,height,redCode,root,request.last,until);
     if(cut<0&&openingMaterial>0)cut=guardLeadingWall(board,width,height,redCode,root,until,request.last);
     if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
