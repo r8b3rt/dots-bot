@@ -14,6 +14,7 @@ import { quietRelief } from './quiet-relief-v6.js';
 import { guardOuterPerimeter, guardCompactTiedGap } from './frontier-cut-v6.js';
 import { guardActiveEnclosure } from './active-enclosure-v6.js';
 import { guardContourTempo } from './contour-tempo-v6.js';
+import { guardStrategicPerimeter } from './strategic-perimeter-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -267,6 +268,15 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             : guardEstablishedReserve(board,width,height,redCode,best,root,until);
           if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
         }
+      }
+    }
+    // Long-range complete-group contours are considered before the smaller
+    // attacking plans, but never override a completed earlier tactical proof.
+    if(!alreadyProtected&&budget>=500&&board.length>=100&&board.length<=1024){
+      const until=Math.min(started+clockShare,started+budget*.96,performance.now()+Math.min(720,budget*.40));
+      if(performance.now()<until){
+        const wide=guardStrategicPerimeter(board,width,height,redCode,best,scanField(board,width,height,redCode),until);
+        if(wide>=0){remember(coordinates(wide,width));return coordinates(best,width);}
       }
     }
     // Existing defensive proofs and immediate captures always take priority.
@@ -804,6 +814,12 @@ export function chooseMove(request, options = {}) {
         materialScore(board)===0&&reserveMargin(board,width,height)===0){
         const tempo=guardContourTempo(board,width,height,red,index,root,request.last,Math.min(end,performance.now()+Math.min(280,budget*.20)));
         if(tempo>=0){const result=coordinates(tempo,width);options.checkpoint?.(result);return result;}
+      }
+      // The exact guards above primarily retain an established lead; when
+      // already behind, keep looking for a way outside a large net.
+      if(materialScore(board)<0&&budget>=500){
+        const wide=guardStrategicPerimeter(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(720,budget*.4)));
+        if(wide>=0){const result=coordinates(wide,width);options.checkpoint?.(result);return result;}
       }
       return choice;
     }
