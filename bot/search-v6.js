@@ -17,6 +17,7 @@ import { guardContourTempo } from './contour-tempo-v6.js';
 import { guardStrategicPerimeter } from './strategic-perimeter-v6.js';
 import { inspectContourRace, chooseContourRace } from './contour-race-v6.js';
 import { inspectHorizon, chooseHorizon, guardGroundedLead } from './contour-horizon-v6.js';
+import { develop } from './development-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -876,7 +877,7 @@ function chooseMoveContourRace(request,options={}){
 // A quiet proof is not a guarantee against a new, wider enemy contour. Keep
 // all earlier tactical code unchanged, compare actual completed responses
 // only with unused wall-clock budget, and preserve material and safe pools.
-export function chooseMove(request,options={}){
+function chooseMoveHorizon(request,options={}){
   const started=performance.now(),budget=requestBudget(request);
   let proven=false;const choice=chooseMoveContourRace(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
   if(!choice||request.field.infinite||budget<900||request.field.width*request.field.height<100||request.field.width*request.field.height>1024)return choice;
@@ -895,4 +896,26 @@ export function chooseMove(request,options={}){
   const proposal=chooseHorizon(board,width,height,red,index,root,horizon,Math.min(end,performance.now()+Math.min(520,budget*.3)));
   if(proposal<0)return choice;
   const result=coordinates(proposal,width);options.checkpoint?.(result);return result;
+}
+
+// Preserve every prior tactical result as the baseline. The opening planner
+// may substitute a quiet development only after checking material, safe pools,
+// bounded long contours and the strongest tested replies. It never extends
+// the service deadline or removes an existing tactical capability.
+export function chooseMove(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  const choice=chooseMoveHorizon(request,options);
+  const n=request.field.width*request.field.height;
+  if(!choice||request.field.infinite||budget<900||n<100||n>1024)return choice;
+  const occupied=request.points.red.length+request.points.blue.length;
+  if(occupied<6||occupied>Math.sqrt(n)*5)return choice;
+  const share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil((n-occupied)/2)):Infinity;
+  const end=started+Math.min(budget*.97,share);
+  if(end-performance.now()<100)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS,index=moveIndex(choice,board,width,height);
+  if(index<0)return choice;
+  const root=scanField(board,width,height,red);
+  const proposed=develop(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(280,budget*.15)));
+  if(proposed<0)return choice;
+  const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
 }
