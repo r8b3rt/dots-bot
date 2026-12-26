@@ -12,7 +12,7 @@ import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork } from './zero-concession-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -304,6 +304,14 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=4&&openingMaterial<=10&&occupied>=3*scale&&occupied<=5*scale){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(280,budget*0.25));
     const cut=guardDeferredForkCapture(board,width,height,redCode,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  // Keep the strongest verified dual pressure even when the broad search
+  // might finish a different number of positional evaluations under load.
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial===0&&occupied>=3*scale&&occupied<3.5*scale&&reserveMargin(board,width,height)===0){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(390,budget*0.45));
+    const cut=guardOpeningPressure(board,width,height,redCode,scanField(board,width,height,redCode),until);
     if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
   }

@@ -1,4 +1,4 @@
-import { applyMove, captureMoves, enclosed, materialScore, reserveMargin } from './index.js';
+import { applyMove, captureMoves, enclosed, materialScore, reserveMargin, rankMoves } from './index.js';
 
 import { proveForkGain } from './fork-defense.js';
 import { twoGapRisk } from './two-gap-defense-v6.js';
@@ -593,4 +593,45 @@ export function guardSettledIsolatedFork(board,w,h,red,root,deadline){
   if(!after||after.peak)return -1;
   const prep=play(board,i,THEIRS,w,h,red);
   return provesConcessionFork(prep,hostileCaptures(prep,w,h,red),w,h,red,base,deadline)===true&&performance.now()<deadline?i:-1;
+}
+
+// Stabilize a tied developed opening with one major existing attack and a
+// second independent pressure cluster. An interrupted positional search can
+// otherwise discard the stronger preparation despite identical material.
+// This compares real closures, not a coordinate or opponent-specific book.
+export function guardOpeningPressure(board,w,h,red,root,deadline){
+  const scale=Math.sqrt(board.length),occupied=board.length-root.free.length;
+  if(board.length<100||board.length>1024||occupied<3*scale||occupied>=3.5*scale||materialScore(board)!==0||reserveMargin(board,w,h)!==0||root.captures[OURS].length||root.captures[THEIRS].length||performance.now()>=deadline)return -1;
+  const base=conceded(board),r=twoGapRisk(board,w,h,red,deadline,1,true);
+  if(!r||r.peak!==1||r.burden<Math.ceil(scale/4))return -1;
+  const swap=b=>b.map(x=>[0,2,1,4,3][x]),threshold=Math.max(5,Math.ceil(scale/4)),old=twoGapRisk(swap(board),w,h,3-red,deadline,threshold,true);
+  if(!old||old.peak<Math.max(8,Math.ceil(scale/2))||old.burden!==old.peak||old.alarms.some(a=>a.endings.length!==1))return -1;
+  const candidates=rankMoves(board,w,h,OURS,THEIRS,32,deadline,root.masks[OURS],root.masks[THEIRS],[],red,true);
+  if(!candidates)return -1;
+  for(const {index:i} of candidates){
+    if(performance.now()>=deadline)return -1;
+    if(board[i])continue;
+    const save=play(board,i,OURS,w,h,red);
+    if(save[i]!==OURS||conceded(save)>base||materialScore(save)!==0||reserveMargin(save,w,h)<0||!retainsReserve(root,board,save,i,w,h)||hostileCaptures(save,w,h,red).length)continue;
+    const attack=twoGapRisk(swap(save),w,h,3-red,deadline,threshold,true);
+    if(!attack)return -1;
+    const established=old.alarms.every(a=>a.endings.every(e=>attack.alarms.some(x=>x.index===a.index&&x.endings.some(y=>y.index===e.index&&y.count>=e.count))));
+    if(!established||attack.burden<old.burden+4*threshold)continue;
+    const forks=attack.alarms.filter(x=>x.endings.length>=2&&x.endings.every(e=>e.count>=threshold));
+    if(forks.length<4)continue;
+    const risk=twoGapRisk(save,w,h,red,deadline,1,true);
+    if(!risk)return -1;
+    if(risk.peak>r.peak||risk.burden>r.burden)continue;
+    const sim=(b,j,c)=>play(b,j,c,w,h,red);
+    let proven=0;
+    for(const a of forks){
+      if(performance.now()>=deadline)return -1;
+      const prep=sim(save,a.index,OURS);
+      if(prep[a.index]!==OURS||conceded(prep)>base||materialScore(prep)<0)continue;
+      const gain=proveForkGain(prep,OURS,a.endings.map(e=>e.index),sim,deadline,threshold);
+      if(gain===null)return -1;
+      if(gain===threshold&&++proven>=2&&performance.now()<deadline)return i;
+    }
+  }
+  return -1;
 }
