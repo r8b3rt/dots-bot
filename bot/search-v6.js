@@ -17,7 +17,7 @@ import { guardContourTempo } from './contour-tempo-v6.js';
 import { guardStrategicPerimeter } from './strategic-perimeter-v6.js';
 import { inspectContourRace, chooseContourRace } from './contour-race-v6.js';
 import { inspectHorizon, chooseHorizon, guardGroundedLead } from './contour-horizon-v6.js';
-import { develop } from './development-v6.js';
+import { develop, nearbyPincer } from './development-v6.js';
 import { poolMove } from './pool-planner-v6.js';
 import { tactical } from './contour-tactical-v6.js';
 import { inspectPortfolio, choosePortfolio } from './portfolio-v6.js';
@@ -926,7 +926,7 @@ function chooseMoveDevelopment(request,options={}){
   const root=scanField(board,width,height,red);
   const proposed=develop(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(280,budget*.15)));
   if(proposed<0)return choice;
-  options.onDecision?.('development');
+  const pincer=occupied<=Math.ceil(Math.sqrt(n)/2)&&nearbyPincer(board,width,height,Array.from(board.keys()).filter(i=>board[i]===OURS)); options.onDecision?.(pincer?'development-pincer':'development');
   const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
 }
 
@@ -976,14 +976,13 @@ function chooseMovePortfolio(request, options = {}) {
   const end = started + Math.min(budget * .965, share);
   if (end - performance.now() < 1500) return chooseMoveExisting(request, options);
   let proven = false;
-  const baseline = chooseMoveExisting({ ...request, moveTimeoutMs: Math.min(budget * .57,
+  options.onDecision?.('portfolio-baseline'); const baseline = chooseMoveExisting({ ...request, moveTimeoutMs: Math.min(budget * .57,
     Math.max(900, end - performance.now() - 760)) }, { ...options, onProof: () => { proven = true; options.onProof?.(); } });
   if (!baseline || proven) return baseline;
   const index = moveIndex(baseline, board, width, height);
   if (index < 0 || end - performance.now() < 100) return baseline;
   const selected = choosePortfolio(board, width, height, red, index, root, end, plans);
-  if (selected < 0) return baseline;
-  const result = coordinates(selected, width); options.checkpoint?.(result); return result;
+  if (selected < 0) return baseline; options.onDecision?.('portfolio-used');const result = coordinates(selected, width); options.checkpoint?.(result); return result;
 }
 
 // Give exact prospective empty-reserve geometry dedicated time only in the
