@@ -269,3 +269,19 @@ test('ZIP manifest and individual replay expose the calculated final position an
   assert.equal(manifest.outcome,entry.outcome);
   assert.equal(manifest.resultSource,'forced_opponent');
 });
+
+test('decision stage is recorded in authenticated archive, never in the public move', async t => {
+  const api = await start(t);
+  const move = await play(api, opening);
+  assert.deepEqual(Object.keys(move).sort(), ['x','y']);
+  const list = await games(api);
+  assert.equal(list.length,1);
+  const saved = await detail(api,list[0].id);
+  assert.equal(saved.moves[0].strategy,'portfolio');
+  assert.equal((await api('/api/games/'+encodeURIComponent(list[0].id))).status,401);
+  const response = await api('/api/games/export.zip',{headers:auth});
+  assert.equal(response.status,200);
+  const files=unzip(Buffer.from(await response.arrayBuffer()));
+  const replay=[...files.entries()].find(([name])=>name!=='manifest.json'&&name.endsWith('.json'));
+  assert.ok(replay); assert.equal(JSON.parse(replay[1]).moves[0].strategy,'portfolio');
+});

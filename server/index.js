@@ -699,6 +699,7 @@ export function createBotServer({
       let position;
       let session;
       let playedMove = null;
+      let strategy;
       let replayed = false;
       let fallback = false;
       // Считаем время до отправки и переносим сбор истории за пределы ответа.
@@ -709,7 +710,7 @@ export function createBotServer({
           // Панель и обучающий архив принимают только конечную сетку.
           const finitePosition = position?.field.infinite === true ? undefined : position;
           try {
-            dashboard.record({ request: finitePosition, session, mode: session?.sandboxShared?'practice':mode, opponent, move: playedMove, fallback, receivedAt, durationMs, status, replayed });
+            dashboard.record({ request: finitePosition, session, mode: session?.sandboxShared?'practice':mode, opponent, move: playedMove, fallback, receivedAt, durationMs, status, replayed, strategy });
           } catch {
             dashboard.recordError();
           }
@@ -836,6 +837,7 @@ export function createBotServer({
       if (entry.response) {
         replayed = true;
         playedMove = entry.response;
+        strategy = entry.strategy;
         fallback = fallbackResponses.has(playedMove);
         sendJson(res, 200, playedMove);
         return;
@@ -847,7 +849,7 @@ export function createBotServer({
       if (res.destroyed) cancel();
       let move;
       try {
-        move = pointCount === 0 ? findAnyFreeMove(request) : await computeMove(request, cancellation.signal, startedAt);
+        move = pointCount === 0 ? findAnyFreeMove(request) : await computeMove(request, cancellation.signal, startedAt, tag => { strategy = tag; });
         if (cancellation.signal.aborted) return;
         // Не позволяем ошибке алгоритма превратиться в пропуск хода.
         // Если стратегия вернула некорректную клетку, выбираем любую свободную.
@@ -880,7 +882,9 @@ export function createBotServer({
       if (entry.response) fallback = fallbackResponses.has(response);
       playedMove = response;
       if (fallback) fallbackResponses.add(response);
+      if (entry.response) strategy = entry.strategy;
       entry.response = response;
+      entry.strategy = fallback ? undefined : strategy;
       if (!infinite && pointCount + 1 === width * height && game.lastMoveNo === moveNo) {
         session.endedAt ??= Date.now();
       }

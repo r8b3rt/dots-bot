@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { requestBudget, sendReserve } from '../bot/time-budget.js';
 
-export function computeMove(request, signal, started = performance.now()) {
+export function computeMove(request, signal, started = performance.now(), onDecision = () => {}) {
   if (signal.aborted) return Promise.reject(signal.reason);
   const budget = requestBudget(request);
   const deadline = started + budget - sendReserve(budget);
@@ -25,7 +25,10 @@ export function computeMove(request, signal, started = performance.now()) {
     let candidate;
     timer = setTimeout(() => candidate ? finish(null, candidate) : finish(new Error('Превышен лимит расчёта хода')), Math.max(1, remaining()));
     worker.on('message', message => {
-      if (message.final) finish(null, message.move);
+      if (message.final) {
+        if (['portfolio', 'pool-baseline', 'pool-race'].includes(message.strategy)) onDecision(message.strategy);
+        finish(null, message.move);
+      }
       else candidate = message.move;
     });
     worker.once('error', error => finish(error));

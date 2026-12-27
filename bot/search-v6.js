@@ -21,6 +21,7 @@ import { develop } from './development-v6.js';
 import { poolMove } from './pool-planner-v6.js';
 import { tactical } from './contour-tactical-v6.js';
 import { inspectPortfolio, choosePortfolio } from './portfolio-v6.js';
+import { inspectPoolRace, choosePoolRace } from './pool-race-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -953,7 +954,7 @@ function chooseMoveExisting(request,options={}){
 // whichever milliseconds remain after the ordinary search. Keep the existing
 // engine unchanged outside this narrow risk class and retain every explicit
 // tactical proof. The original legal checkpoint remains the fallback.
-export function chooseMove(request, options = {}) {
+function chooseMovePortfolio(request, options = {}) {
   const budget = requestBudget(request), n = request.field.width * request.field.height;
   const occupied = request.points.red.length + request.points.blue.length;
   if (request.field.infinite || n < 100 || n > 1024 || budget < 1600
@@ -976,5 +977,35 @@ export function chooseMove(request, options = {}) {
   if (index < 0 || end - performance.now() < 100) return baseline;
   const selected = choosePortfolio(board, width, height, red, index, root, end, plans);
   if (selected < 0) return baseline;
+  const result = coordinates(selected, width); options.checkpoint?.(result); return result;
+}
+
+// Give exact prospective empty-reserve geometry dedicated time only in the
+// quiet risk class. The old portfolio retains priority on tactical positions.
+export function chooseMove(request, options = {}) {
+  const budget = requestBudget(request), n = request.field.width * request.field.height;
+  const occupied = request.points.red.length + request.points.blue.length;
+  options.onDecision?.('portfolio');
+  if (request.field.infinite || n < 100 || n > 625 || budget < 1750 || occupied < 16 || occupied > n * .65)
+    return chooseMovePortfolio(request, options);
+  const started = performance.now();
+  const { board, width, height } = buildBoard(request), red = request.you === 'red' ? OURS : THEIRS;
+  const mat = materialScore(board);
+  if (mat > 0 || (mat === 0 && reserveMargin(board, width, height) >= Math.sqrt(n) * .35))
+    return chooseMovePortfolio(request, options);
+  const share = Number.isFinite(request.timeLeftMs) ? request.timeLeftMs / Math.ceil((n - occupied) / 2) : Infinity;
+  const end = started + Math.min(budget * .965, share), root = scanField(board, width, height, red);
+  const plans = inspectPoolRace(board, width, height, red, root, Math.min(end, started + 265));
+  if (!plans || end - performance.now() < 1450) return chooseMovePortfolio(request, options);
+  options.onDecision?.('pool-baseline');
+  let proven = false;
+  const baseline = chooseMovePortfolio({ ...request, moveTimeoutMs: Math.min(budget * .57,
+    Math.max(900, end - performance.now() - 735)) }, { ...options, onProof: () => { proven = true; options.onProof?.(); } });
+  if (!baseline || proven) return baseline;
+  const index = moveIndex(baseline, board, width, height);
+  if (index < 0 || end - performance.now() < 100) return baseline;
+  const selected = choosePoolRace(board, width, height, red, index, root, end, plans);
+  if (selected < 0) return baseline;
+  options.onDecision?.('pool-race');
   const result = coordinates(selected, width); options.checkpoint?.(result); return result;
 }
