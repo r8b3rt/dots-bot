@@ -1,3 +1,4 @@
+import { inspectRace, race } from './anchor-route-v6.js';
 import {
   chooseHeuristicMove as legacyMove, buildBoard, applyMove, captureMoves, enclosed,
   rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin,
@@ -987,7 +988,7 @@ function chooseMovePortfolio(request, options = {}) {
 
 // Give exact prospective empty-reserve geometry dedicated time only in the
 // quiet risk class. The old portfolio retains priority on tactical positions.
-export function chooseMove(request, options = {}) {
+function chooseMoveBaseline(request, options = {}) {
   const budget = requestBudget(request), n = request.field.width * request.field.height;
   const occupied = request.points.red.length + request.points.blue.length;
   options.onDecision?.('portfolio');
@@ -1013,4 +1014,34 @@ export function chooseMove(request, options = {}) {
   if (selected < 0) return baseline;
   options.onDecision?.('pool-race');
   const result = coordinates(selected, width); options.checkpoint?.(result); return result;
+}
+// Early contested groups sometimes need a route toward the edge before the
+// enemy closes a wide contour. Restrict the extra search to this phase and
+// preserve the established engine and every explicit tactical proof.
+export function chooseMove(request, options = {}) {
+  const started = performance.now(), n = request.field.width * request.field.height;
+  const occupied = request.points.red.length + request.points.blue.length;
+  const share = Number.isFinite(request.timeLeftMs) ? request.timeLeftMs / Math.max(1, Math.ceil((n - occupied) / 2)) : Infinity;
+  const budget = Math.min(1950, requestBudget(request), share);
+  if (request.field.infinite || n < 100 || n > 1024 || occupied < Math.sqrt(n) * 1.5 || occupied > Math.sqrt(n) * 3 || budget < 1750)
+    return chooseMoveBaseline(request, options);
+  const { board, width, height } = buildBoard(request), red = request.you === 'red' ? OURS : THEIRS;
+  if (materialScore(board) !== 0 || reserveMargin(board, width, height) > 0) return chooseMoveBaseline(request, options);
+  const root = scanField(board, width, height, red);
+  const info = inspectRace(board, width, height, red, root, started + 70);
+  if (!info) return chooseMoveBaseline(request, options);
+  let proven = false;
+  const choice = chooseMoveBaseline({ ...request, moveTimeoutMs: Math.min(budget - 330, started + budget - performance.now() - 350) }, {
+    ...options, onProof: () => { proven = true; options.onProof?.(); }
+  });
+  const end = started + budget * .968;
+  if (!choice || proven || performance.now() >= end - 95) return choice;
+  const index = moveIndex(choice, board, width, height);
+  if (index < 0) return choice;
+  const selected = race(board, width, height, red, root, index, info, end);
+  if (selected < 0) return choice;
+  const move = coordinates(selected, width);
+  options.checkpoint?.(move);
+  options.onDecision?.('anchor-route-race');
+  return move;
 }

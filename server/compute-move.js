@@ -23,10 +23,10 @@ export function computeMove(request, signal, started = performance.now(), onDeci
     const cancel = () => finish(signal.reason);
     signal.addEventListener('abort', cancel, { once: true });
     let candidate;
-    timer = setTimeout(() => candidate ? finish(null, candidate) : finish(new Error('Превышен лимит расчёта хода')), Math.max(1, remaining()));
+    timer = setTimeout(() => candidate ? (onDecision('deadline-checkpoint'), finish(null, candidate)) : finish(new Error('Превышен лимит расчёта хода')), Math.max(1, remaining()));
     worker.on('message', message => {
       if (message.final) {
-        if (['portfolio', 'pool-baseline', 'pool-race', 'proof-retained', 'development', 'development-pincer', 'portfolio-baseline', 'portfolio-used'].includes(message.strategy)) onDecision(message.strategy);
+        if (['portfolio', 'pool-baseline', 'pool-race', 'proof-retained', 'development', 'development-pincer', 'portfolio-baseline', 'portfolio-used', 'anchor-route-race', 'deadline-checkpoint'].includes(message.strategy)) onDecision(message.strategy);
         finish(null, message.move);
       }
       else candidate = message.move;
