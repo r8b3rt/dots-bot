@@ -1,3 +1,4 @@
+import { inspectRace, race } from './anchor-route-v6.js';
 import {
   chooseHeuristicMove as legacyMove, buildBoard, applyMove, captureMoves, enclosed,
   rankMoves, evaluatePosition, materialScore, findFreeIndex, reserveMargin,
@@ -11,8 +12,19 @@ import { shoulderDefense } from './shoulder-defense-v6.js';
 import { frontierDefense } from './frontier-defense-v6.js';
 import { ladderDefense, shallowForkDefense } from './ladder-defense-v6.js';
 import { quietRelief } from './quiet-relief-v6.js';
-import { preemptTwoGapWall, twoGapRisk } from './two-gap-defense-v6.js';
-import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall } from './zero-concession-v6.js';
+import { guardOuterPerimeter, guardCompactTiedGap } from './frontier-cut-v6.js';
+import { guardActiveEnclosure } from './active-enclosure-v6.js';
+import { guardContourTempo } from './contour-tempo-v6.js';
+import { guardStrategicPerimeter } from './strategic-perimeter-v6.js';
+import { inspectContourRace, chooseContourRace } from './contour-race-v6.js';
+import { inspectHorizon, chooseHorizon, guardGroundedLead } from './contour-horizon-v6.js';
+import { develop, nearbyPincer } from './development-v6.js';
+import { poolMove } from './pool-planner-v6.js';
+import { tactical } from './contour-tactical-v6.js';
+import { inspectPortfolio, choosePortfolio } from './portfolio-v6.js';
+import { inspectPoolRace, choosePoolRace } from './pool-race-v6.js';
+import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
+import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
 const OURS = 1;
 const THEIRS = 2;
@@ -83,7 +95,7 @@ function preparationCandidates(board, width, height, redCode, scan, deadline) {
   return found;
 }
 
-function chooseMoveCore(request, { checkpoint } = {}) {
+function chooseMoveCore(request, { checkpoint,onProof } = {}) {
   if (request.field.infinite) return legacyMove(request, { checkpoint });
 
   const started = performance.now();
@@ -129,7 +141,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         const cut = guard(board,width,height,redCode,request.last,best,root,until);
         if (cut >= 0) {
           remember(coordinates(cut,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -149,7 +161,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             : frontierDefense(board,width,height,redCode,request.last,best,root,until);
           if (cut >= 0) {
             remember(coordinates(cut,width));
-            return coordinates(best,width);
+            onProof?.();return coordinates(best,width);
           }
         }
       }
@@ -167,7 +179,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         const cut = large >= 0 ? large : ladderDefense(board,width,height,redCode,request.last,best,root,until,true);
         if (cut >= 0) {
           remember(coordinates(cut,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -181,7 +193,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
           scanField(board,width,height,redCode),until,true);
         if (cut >= 0) {
           remember(coordinates(cut,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -197,7 +209,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             scanField(board,width,height,redCode),until,1);
           if (cut >= 0) {
             remember(coordinates(cut,width));
-            return coordinates(best,width);
+            onProof?.();return coordinates(best,width);
           }
         }
       }
@@ -212,7 +224,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const cut = quietRelief(board,width,height,redCode,request.last,best,
           scanField(board,width,height,redCode),until);
-        if (cut >= 0) { remember(coordinates(cut,width)); alreadyProtected = true; }
+        if (cut >= 0) { remember(coordinates(cut,width)); alreadyProtected = true;onProof?.(); }
       }
     }
     // Long two-gap walls are dangerous even before either side has a lead.
@@ -225,7 +237,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if (performance.now() < until) {
         const root = scanField(board,width,height,redCode);
         const cut = preemptTwoGapWall(board,width,height,redCode,best,root,until);
-        if (cut >= 0) { remember(coordinates(cut,width)); return coordinates(best,width); }
+        if (cut >= 0) { remember(coordinates(cut,width)); onProof?.();return coordinates(best,width); }
       }
     }
     if (!alreadyProtected && board.length >= 100 && board.length <= 1024 && remaining >= 8
@@ -238,7 +250,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         const fork=cut>=0?cut:preemptConcessionFork(board,width,height,redCode,request.last,best,root,until);
         if(fork>=0) {
           remember(coordinates(fork,width));
-          return coordinates(best,width);
+          onProof?.();return coordinates(best,width);
         }
       }
     }
@@ -249,7 +261,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       if(performance.now()<until) {
         const root=scanField(board,width,height,redCode);
         const cut=preemptCounterblock(board,width,height,redCode,best,root,until);
-        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+        if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
       }
     }
     if (!alreadyProtected && board.length >= 100 && board.length <= 1024 && remaining >= 8 && budget >= 330) {
@@ -262,8 +274,34 @@ function chooseMoveCore(request, { checkpoint } = {}) {
             ? activeOpeningCut(board,width,height,redCode,best,root,until)
             : occupied>=board.length*0.45?preemptThreeGapWall(board,width,height,redCode,request.last,best,root,until)
             : guardEstablishedReserve(board,width,height,redCode,best,root,until);
-          if(cut>=0)remember(coordinates(cut,width));
+          if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
         }
+      }
+    }
+    // Long-range complete-group contours are considered before the smaller
+    // attacking plans, but never override a completed earlier tactical proof.
+    if(!alreadyProtected&&budget>=500&&board.length>=100&&board.length<=1024){
+      const until=Math.min(started+clockShare,started+budget*.96,performance.now()+Math.min(720,budget*.40));
+      if(performance.now()<until){
+        const wide=guardStrategicPerimeter(board,width,height,redCode,best,scanField(board,width,height,redCode),until);
+        if(wide>=0){remember(coordinates(wide,width));return coordinates(best,width);}
+      }
+    }
+    // Existing defensive proofs and immediate captures always take priority.
+    // Spend remaining time on a validated large attacking contour instead
+    // of an otherwise quiet placement which merely preserves the position.
+    if(!alreadyProtected&&budget>=330&&board.length>=100&&board.length<=1024){
+      const until=Math.min(started+clockShare,started+budget*0.96,performance.now()+Math.min(330,budget*0.28));
+      if(performance.now()<until){
+        const cut=guardActiveEnclosure(board,width,height,redCode,best,scanField(board,width,height,redCode),request.last,until);
+        if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+      }
+    }
+    if(!alreadyProtected&&budget>=330&&board.length>=100&&board.length<=1024){
+      const until=Math.min(started+clockShare,started+budget*.96,performance.now()+Math.min(480,budget*.25));
+      if(performance.now()<until){
+        const tempo=guardContourTempo(board,width,height,redCode,best,scanField(board,width,height,redCode),request.last,until);
+        if(tempo>=0){remember(coordinates(tempo,width));return coordinates(best,width);}
       }
     }
     return coordinates(best, width);
@@ -275,8 +313,107 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     budget>=330&&materialScore(board)===0&&reserveMargin(board,width,height)>=scale/2){
     const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(220,budget*0.25));
     const cut=guardNeutralWall(board,width,height,redCode,request.last,scanField(board,width,height,redCode),until);
-    if(cut>=0){remember(coordinates(cut,width));return coordinates(best,width);}
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
     deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  // Protect major early/midgame walls before the broad search spends its
+  // wall-clock budget on development (especially under simultaneous requests).
+  const openingMaterial=materialScore(board);
+  // In a developed small lead a completely quiet frontier can conceal a
+  // three-gap wall. Give its existing full proof priority before generic
+  // wall scans consume the clock, but don't override any immediate threat.
+  const developingReserve=board.length>=100&&board.length<=1024&&budget>=330&&
+    occupied>=5*scale&&occupied<=6*scale&&openingMaterial>=8&&openingMaterial<=12&&
+    reserveMargin(board,width,height)>=1&&reserveMargin(board,width,height)<=scale/4;
+  let quietDevelopingChecked=false;
+  const developingLosses=developingReserve?board.reduce((n,cell)=>n+Number(cell===3),0):0;
+  if(developingReserve&&developingLosses>=1&&developingLosses<=3){
+    const t=performance.now(),root=scanField(board,width,height,redCode);
+    if(!root.captures[OURS].length&&!root.captures[THEIRS].length){
+      const until=Math.min(started+clockShare,started+budget*0.88,t+Math.min(760,budget*0.79));
+      const risk=twoGapRisk(board,width,height,redCode,until,1,true);
+      if(risk&&risk.peak===0){
+        quietDevelopingChecked=true;
+        const cut=guardDevelopingThreeGapWall(board,width,height,redCode,root,until,request.last);
+        if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+      }
+    }
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  if(budget>=330&&openingMaterial===0&&occupied>=scale&&occupied<=4*scale&&
+    (board.length>=576&&board.length<=1024||board.length>=100&&board.length<=256)){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(460,budget*0.52));
+    const root=scanField(board,width,height,redCode);
+    const cut=board.length>=576?guardOuterPerimeter(board,width,height,redCode,root,request.last,until)
+      :guardCompactTiedGap(board,width,height,redCode,root,request.last,until);
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial===0&&occupied>=scale&&occupied<=6*scale&&
+    reserveMargin(board,width,height)>=1&&reserveMargin(board,width,height)<=scale/4){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(760,budget*0.65));
+    const cut=guardTiedFrontier(board,width,height,redCode,scanField(board,width,height,redCode),request.last,until);
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  const sparseWall=board.length>=100&&board.length<=1024&&budget>=330&&
+    occupied>=scale&&occupied<4*scale&&openingMaterial===0&&reserveMargin(board,width,height)===0;
+  if(board.length>=100&&board.length<=1024&&(sparseWall||occupied>=4*scale&&occupied<=9*scale)&&
+    budget>=330&&openingMaterial>=0&&(openingMaterial>0||occupied<=7*scale)){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(420,budget*0.33));
+    const root=scanField(board,width,height,redCode);
+    let cut=guardCriticalOpeningWall(board,width,height,redCode,root,until);
+    if(cut<0&&sparseWall&&occupied<=2*scale)cut=guardSparseCounterwall(board,width,height,redCode,root,request.last,until);
+    if(cut<0&&openingMaterial>0)cut=guardLeadingWall(board,width,height,redCode,root,until,request.last);
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=6&&((occupied>=3*scale&&occupied<=4.5*scale&&openingMaterial<=12)||(occupied>=board.length*0.7&&remaining>=12&&openingMaterial<=scale/2))){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(350,budget*0.32));
+    const root=scanField(board,width,height,redCode);
+    const cut=guardEarlyForkCluster(board,width,height,redCode,root,until);
+    const late=cut>=0?cut:guardLateThreeGapWall(board,width,height,redCode,root,request.last,until);
+    if(late>=0){remember(coordinates(late,width));onProof?.();return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=4&&openingMaterial<=10&&occupied>=3*scale&&occupied<=5*scale){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(280,budget*0.25));
+    const cut=guardDeferredForkCapture(board,width,height,redCode,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  // Keep the strongest verified dual pressure even when the broad search
+  // might finish a different number of positional evaluations under load.
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial===0&&occupied>=3*scale&&occupied<3.5*scale&&reserveMargin(board,width,height)===0){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(390,budget*0.45));
+    const cut=guardOpeningPressure(board,width,height,redCode,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  // In the midgame the opening wall guard is no longer applicable. A large
+  // exposed frontier can still erase the lead, so afford a complete bounded
+  // scan before the clock-sensitive search chooses quiet development.
+  if(board.length>=100&&board.length<=1024&&budget>=330&&occupied>9*scale&&
+    occupied<board.length*2/3&&openingMaterial>=scale/2&&reserveMargin(board,width,height)<=scale/3){
+    const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(380,budget*0.40));
+    const cut=guardLeadingFrontier(board,width,height,redCode,scanField(board,width,height,redCode),request.last,until);
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+    deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+  }
+  // Preserve the material and established reserve before more speculative growth.
+  if(board.length>=100&&board.length<=1024&&budget>=330&&openingMaterial>=6){
+    const early=occupied>=3.5*scale&&occupied<4*scale&&openingMaterial<=12;
+    const matureWall=occupied>=7*scale&&occupied<=9*scale&&openingMaterial>=scale&&openingMaterial<=scale*1.25&&reserveMargin(board,width,height)>=scale;
+    const developing=(!quietDevelopingChecked&&occupied>=5*scale&&occupied<=7*scale&&openingMaterial>=8&&openingMaterial<=12)||matureWall;
+    const earlyReserve=occupied>=4*scale&&occupied<=5*scale&&openingMaterial>=6&&openingMaterial<=8&&reserveMargin(board,width,height)>scale/2;
+    const settled=occupied>=board.length*0.5&&occupied<board.length*2/3&&openingMaterial>=scale*0.75;
+    if(early||developing||settled||earlyReserve){
+      const t=performance.now(),until=Math.min(started+clockShare,deadline,t+Math.min(matureWall?680:developing?460:180,budget*(matureWall?0.70:developing?0.48:0.22)));
+      const root=scanField(board,width,height,redCode);
+      const cut=early?guardOpeningDoubleFork(board,width,height,redCode,root,until):developing?guardDevelopingThreeGapWall(board,width,height,redCode,root,until,request.last):earlyReserve?guardEarlyReserveGap(board,width,height,redCode,root,until):guardSettledIsolatedFork(board,width,height,redCode,root,until);
+      if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+      deadline=Math.min(deadline+performance.now()-t,started+budget*0.95);
+    }
   }
   // Protect an existing winning position before the broader search can
   // consume the clock on a quiet move. A qualified fork is fully checked.
@@ -293,7 +430,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
       const defense = protectLead(scanField(board, width, height, redCode), board, until);
       if (defense >= 0) {
         remember(coordinates(defense, width));
-        return coordinates(best, width);
+        onProof?.();return coordinates(best,width);
       }
     } catch (error) {
       if (error !== EXPIRED) throw error;
@@ -314,7 +451,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
         scanField(board,width,height,redCode),until,true);
       if (cut >= 0) {
         remember(coordinates(cut,width));
-        return coordinates(best,width);
+        onProof?.();return coordinates(best,width);
       }
       deadline = Math.min(deadline + performance.now() - now, started + budget * 0.95);
     }
@@ -324,8 +461,13 @@ function chooseMoveCore(request, { checkpoint } = {}) {
   let verified = false;
   remember(legacyMove({ ...request, moveTimeoutMs: Math.max(0, Math.min(budget, deadline - performance.now())) },
     { checkpoint: remember, verified: () => { verified = true; } }));
+  if(sparseWall&&occupied<=2*scale){
+    const t=performance.now(),until=Math.min(started+clockShare,started+budget*0.96,t+Math.min(80,budget*0.12));
+    const cut=guardSparseIsolatedFork(board,width,height,redCode,best,scanField(board,width,height,redCode),until);
+    if(cut>=0){remember(coordinates(cut,width));onProof?.();return coordinates(best,width);}
+  }
   // Established proofs can extend further than the general bounded search.
-  if (verified) return protectQuietChoice();
+  if (verified) { onProof?.();return protectQuietChoice(); }
   const legacy = best;
 
   const density = remaining / board.length;
@@ -553,7 +695,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
     if (remaining <= 9) {
       const solved = solveEndgame(board, (position, index, color) => simulate(position, index, color), deadline, 9);
       if (solved?.solved || solved?.depth >= 3) remember(coordinates(solved.move, width));
-      return coordinates(best, width);
+      onProof?.();return coordinates(best,width);
     }
     const root = scanField(board, width, height, redCode);
     let anchor = legacy;
@@ -658,7 +800,7 @@ function chooseMoveCore(request, { checkpoint } = {}) {
 // Keep the existing deeper result if it already denies immediate captures.
 // Only replace an unsafe quiet move, rather than overriding a planned
 // counter-capture or a proven long-line defense before search begins.
-export function chooseMove(request, options = {}) {
+function chooseMoveStandard(request, options = {}) {
   const started=performance.now(), budget=requestBudget(request);
   const choice=chooseMoveCore(request,options);
   if(!choice||request.field.infinite||budget<120||request.field.width*request.field.height>1024)return choice;
@@ -670,7 +812,27 @@ export function chooseMove(request, options = {}) {
   const end=started+Math.min(budget*0.97,clockShare);
   if(performance.now()>=end)return choice;
   const root=scanField(board,width,height,red);
-  if(!root.captures[THEIRS].length)return choice;
+  if(!root.captures[THEIRS].length){
+    const cut=guardQuietPairedGap(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(140,budget*0.18)));
+    if(cut<0||cut===index){
+      // A sparse zero-reserve opening has no protected waiting pool yet.
+      // Compare early quiet moves before a small ring forks; do not reopen
+      // any developed-position or compact-board proof from the core.
+      if(board.length>=324&&board.length-remaining<=2*Math.sqrt(board.length)&&
+        materialScore(board)===0&&reserveMargin(board,width,height)===0){
+        const tempo=guardContourTempo(board,width,height,red,index,root,request.last,Math.min(end,performance.now()+Math.min(280,budget*.20)));
+        if(tempo>=0){const result=coordinates(tempo,width);options.checkpoint?.(result);return result;}
+      }
+      // The exact guards above primarily retain an established lead; when
+      // already behind, keep looking for a way outside a large net.
+      if(materialScore(board)<0&&budget>=500){
+        const wide=guardStrategicPerimeter(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(720,budget*.4)));
+        if(wide>=0){const result=coordinates(wide,width);options.checkpoint?.(result);return result;}
+      }
+      return choice;
+    }
+    const result=coordinates(cut,width);options.checkpoint?.(result);options.onProof?.();return result;
+  }
   const after=applyMove(board,index,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
   const enemy=captureMoves(after,width,height,THEIRS,OURS,enclosed(after,width,height,OURS),red);
   if(!enemy.length||materialScore(after)!==materialScore(board))return choice;
@@ -679,6 +841,207 @@ export function chooseMove(request, options = {}) {
   const save=applyMove(board,cut,width,height,OURS,THEIRS,root.masks[THEIRS],red).board;
   // Do not dodge one small closure at the price of a much larger developing wall.
   const risk=twoGapRisk(save,width,height,red,Math.min(end,performance.now()+80),Math.max(2,enemy[0].count+1));
-  if(!risk||risk.peak>enemy[0].count)return choice;
-  const result=coordinates(cut,width); options.checkpoint?.(result); return result;
+  if(!risk)return choice;
+  if(risk.peak>enemy[0].count){
+    // In a secure lead, do not concede a small immediate capture for a
+    // quiet tempo when the only alternative risk is a bounded future gap.
+    // No attack or established reserve may be lost by the immediate block.
+    const scale=Math.sqrt(board.length),occupied=board.length-remaining;
+    if(occupied<6*scale||occupied>9*scale||materialScore(board)<scale/2||
+      reserveMargin(board,width,height)<scale/2||root.captures[OURS].length||
+      root.captures[THEIRS].length!==1||enemy[0].count>2||risk.peak>3||
+      reserveMargin(save,width,height)<reserveMargin(board,width,height)||
+      captureMoves(after,width,height,OURS,THEIRS,enclosed(after,width,height,THEIRS),red).length)return choice;
+  }
+  const result=coordinates(cut,width); options.checkpoint?.(result);options.onProof?.(); return result;
+}
+
+// Compare the completed general-engine result with a bounded strategic
+// portfolio. A verified tactical or reserve proof retains priority.
+// No search time is taken from the established algorithm.
+function chooseMoveContourRace(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  let protectedChoice=false;
+  const choice=chooseMoveStandard(request,{...options,onProof:()=>{protectedChoice=true;options.onProof?.();}});
+  if(!choice||protectedChoice||request.field.infinite||budget<900||
+    request.field.width*request.field.height<100||request.field.width*request.field.height>1024)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS;
+  const index=moveIndex(choice,board,width,height);if(index<0)return choice;
+  const remaining=board.reduce((n,x)=>n+Number(x===EMPTY),0);
+  const share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil(remaining/2)):Infinity;
+  const end=started+Math.min(budget*.97,share);
+  if(end-performance.now()<110)return choice;
+  const root=scanField(board,width,height,red);
+  const plan=inspectContourRace(board,width,height,red,root,Math.min(end,performance.now()+Math.min(85,budget*.05)));
+  if(!plan)return choice;
+  const proposed=chooseContourRace(board,width,height,red,index,root,plan,end);
+  if(proposed<0||proposed===index)return choice;
+  const move=coordinates(proposed,width);options.checkpoint?.(move);options.onProof?.();return move;
+}
+
+// A quiet proof is not a guarantee against a new, wider enemy contour. Keep
+// all earlier tactical code unchanged, compare actual completed responses
+// only with unused wall-clock budget, and preserve material and safe pools.
+function chooseMoveHorizon(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  let proven=false;const choice=chooseMoveContourRace(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
+  if(!choice||request.field.infinite||budget<900||request.field.width*request.field.height<100||request.field.width*request.field.height>1024)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS,index=moveIndex(choice,board,width,height);
+  if(index<0)return choice;
+  const remaining=board.reduce((n,x)=>n+Number(x===EMPTY),0),share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil(remaining/2)):Infinity;
+  const end=started+Math.min(budget*.96,share);
+  if(proven||end-performance.now()<100)return choice;
+  const root=scanField(board,width,height,red);
+  if(root.captures[OURS].length||root.captures[THEIRS].length)return choice;
+  const grounded=guardGroundedLead(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(180,budget*.12)));
+  if(grounded>=0){const result=coordinates(grounded,width);options.checkpoint?.(result);return result;}
+  if(end-performance.now()<135)return choice;
+  const horizon=inspectHorizon(board,width,height,red,root,Math.min(end,performance.now()+Math.min(100,budget*.07)));
+  if(!horizon)return choice;
+  const proposal=chooseHorizon(board,width,height,red,index,root,horizon,Math.min(end,performance.now()+Math.min(520,budget*.3)));
+  if(proposal<0)return choice;
+  const result=coordinates(proposal,width);options.checkpoint?.(result);return result;
+}
+
+// Preserve every prior tactical result as the baseline. The opening planner
+// may substitute a quiet development only after checking material, safe pools,
+// bounded long contours and the strongest tested replies. It never extends
+// the service deadline or removes an existing tactical capability.
+function chooseMoveDevelopment(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  let proven=false;
+  const choice=chooseMoveHorizon(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
+  // The earlier proof belongs to its selected move, not to an arbitrary
+  // later positional alternative. Do not retain the proof flag while silently
+  // replacing the move with an unproved development move.
+  if(proven){options.onDecision?.('proof-retained');return choice;}
+  const n=request.field.width*request.field.height;
+  if(!choice||request.field.infinite||budget<900||n<100||n>1024)return choice;
+  const occupied=request.points.red.length+request.points.blue.length;
+  if(occupied<6||occupied>Math.sqrt(n)*5)return choice;
+  const share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil((n-occupied)/2)):Infinity;
+  const end=started+Math.min(budget*.97,share);
+  if(end-performance.now()<100)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS,index=moveIndex(choice,board,width,height);
+  if(index<0)return choice;
+  const root=scanField(board,width,height,red);
+  const proposed=develop(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(280,budget*.15)));
+  if(proposed<0)return choice;
+  const pincer=occupied<=Math.ceil(Math.sqrt(n)/2)&&nearbyPincer(board,width,height,Array.from(board.keys()).filter(i=>board[i]===OURS)); options.onDecision?.(pincer?'development-pincer':'development');
+  const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
+}
+
+// A large prospective capture and a shortage of safe waiting moves require
+// different responses. Search the critical tactical line first, then develop
+// or cut a pool only when the actual reserve/material floor is preserved.
+// These bounded passes use only the remaining deadline, leaving the full
+// established decision path and its legal checkpoint intact.
+function chooseMoveExisting(request,options={}){
+  const started=performance.now(),budget=requestBudget(request);
+  let proven=false;
+  const choice=chooseMoveDevelopment(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
+  const n=request.field.width*request.field.height;
+  if(!choice||proven||request.field.infinite||n<100||n>1024||budget<900)return choice;
+  const occupied=request.points.red.length+request.points.blue.length;
+  if(occupied<12||occupied>n*.7)return choice;
+  const share=Number.isFinite(request.timeLeftMs)?request.timeLeftMs/Math.max(1,Math.ceil((n-occupied)/2)):Infinity;
+  const end=started+Math.min(budget*.965,share);
+  if(end-performance.now()<100)return choice;
+  const {board,width,height}=buildBoard(request),red=request.you==='red'?OURS:THEIRS,index=moveIndex(choice,board,width,height);
+  if(index<0)return choice;
+  const root=scanField(board,width,height,red);
+  let proposed=tactical(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(420,budget*.22)));
+  if(proposed<0&&end-performance.now()>=100)
+    proposed=poolMove(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(240,budget*.13)));
+  if(proposed<0)return choice;
+  const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
+}
+
+// A wide developing threat deserves predictable search time, rather than
+// whichever milliseconds remain after the ordinary search. Keep the existing
+// engine unchanged outside this narrow risk class and retain every explicit
+// tactical proof. The original legal checkpoint remains the fallback.
+function chooseMovePortfolio(request, options = {}) {
+  const budget = requestBudget(request), n = request.field.width * request.field.height;
+  const occupied = request.points.red.length + request.points.blue.length;
+  if (request.field.infinite || n < 100 || n > 1024 || budget < 1600
+      || occupied < 10 || occupied > n * .78) return chooseMoveExisting(request, options);
+  const { board, width, height } = buildBoard(request), red = request.you === 'red' ? OURS : THEIRS;
+  const mat = materialScore(board);
+  if (mat > 0 || (mat === 0 && reserveMargin(board, width, height) > 0))
+    return chooseMoveExisting(request, options);
+  const started = performance.now(), root = scanField(board, width, height, red);
+  const plans = inspectPortfolio(board, width, height, red, root, started + 35);
+  if (!plans) return chooseMoveExisting(request, options);
+  const share = Number.isFinite(request.timeLeftMs) ? request.timeLeftMs / Math.ceil((n - occupied) / 2) : Infinity;
+  const end = started + Math.min(budget * .965, share);
+  if (end - performance.now() < 1500) return chooseMoveExisting(request, options);
+  let proven = false;
+  options.onDecision?.('portfolio-baseline'); const baseline = chooseMoveExisting({ ...request, moveTimeoutMs: Math.min(budget * .57,
+    Math.max(900, end - performance.now() - 760)) }, { ...options, onProof: () => { proven = true; options.onProof?.(); } });
+  if (!baseline || proven) return baseline;
+  const index = moveIndex(baseline, board, width, height);
+  if (index < 0 || end - performance.now() < 100) return baseline;
+  const selected = choosePortfolio(board, width, height, red, index, root, end, plans);
+  if (selected < 0) return baseline; options.onDecision?.('portfolio-used');const result = coordinates(selected, width); options.checkpoint?.(result); return result;
+}
+
+// Give exact prospective empty-reserve geometry dedicated time only in the
+// quiet risk class. The old portfolio retains priority on tactical positions.
+function chooseMoveBaseline(request, options = {}) {
+  const budget = requestBudget(request), n = request.field.width * request.field.height;
+  const occupied = request.points.red.length + request.points.blue.length;
+  options.onDecision?.('portfolio');
+  if (request.field.infinite || n < 100 || n > 625 || budget < 1750 || occupied < 16 || occupied > n * .65)
+    return chooseMovePortfolio(request, options);
+  const started = performance.now();
+  const { board, width, height } = buildBoard(request), red = request.you === 'red' ? OURS : THEIRS;
+  const mat = materialScore(board);
+  if (mat > 0 || (mat === 0 && reserveMargin(board, width, height) >= Math.sqrt(n) * .35))
+    return chooseMovePortfolio(request, options);
+  const share = Number.isFinite(request.timeLeftMs) ? request.timeLeftMs / Math.ceil((n - occupied) / 2) : Infinity;
+  const end = started + Math.min(budget * .965, share), root = scanField(board, width, height, red);
+  const plans = inspectPoolRace(board, width, height, red, root, Math.min(end, started + 265));
+  if (!plans || end - performance.now() < 1450) return chooseMovePortfolio(request, options);
+  options.onDecision?.('pool-baseline');
+  let proven = false;
+  const baseline = chooseMovePortfolio({ ...request, moveTimeoutMs: Math.min(budget * .57,
+    Math.max(900, end - performance.now() - 735)) }, { ...options, onProof: () => { proven = true; options.onProof?.(); } });
+  if (!baseline || proven) return baseline;
+  const index = moveIndex(baseline, board, width, height);
+  if (index < 0 || end - performance.now() < 100) return baseline;
+  const selected = choosePoolRace(board, width, height, red, index, root, end, plans);
+  if (selected < 0) return baseline;
+  options.onDecision?.('pool-race');
+  const result = coordinates(selected, width); options.checkpoint?.(result); return result;
+}
+// Early contested groups sometimes need a route toward the edge before the
+// enemy closes a wide contour. Restrict the extra search to this phase and
+// preserve the established engine and every explicit tactical proof.
+export function chooseMove(request, options = {}) {
+  const started = performance.now(), n = request.field.width * request.field.height;
+  const occupied = request.points.red.length + request.points.blue.length;
+  const share = Number.isFinite(request.timeLeftMs) ? request.timeLeftMs / Math.max(1, Math.ceil((n - occupied) / 2)) : Infinity;
+  const budget = Math.min(1950, requestBudget(request), share);
+  if (request.field.infinite || n < 100 || n > 1024 || occupied < Math.sqrt(n) * 1.5 || occupied > Math.sqrt(n) * 3 || budget < 1750)
+    return chooseMoveBaseline(request, options);
+  const { board, width, height } = buildBoard(request), red = request.you === 'red' ? OURS : THEIRS;
+  if (materialScore(board) !== 0 || reserveMargin(board, width, height) > 0) return chooseMoveBaseline(request, options);
+  const root = scanField(board, width, height, red);
+  const info = inspectRace(board, width, height, red, root, started + 70);
+  if (!info) return chooseMoveBaseline(request, options);
+  let proven = false;
+  const choice = chooseMoveBaseline({ ...request, moveTimeoutMs: Math.min(budget - 330, started + budget - performance.now() - 350) }, {
+    ...options, onProof: () => { proven = true; options.onProof?.(); }
+  });
+  const end = started + budget * .968;
+  if (!choice || proven || performance.now() >= end - 95) return choice;
+  const index = moveIndex(choice, board, width, height);
+  if (index < 0) return choice;
+  const selected = race(board, width, height, red, root, index, info, end);
+  if (selected < 0) return choice;
+  const move = coordinates(selected, width);
+  options.checkpoint?.(move);
+  options.onDecision?.('anchor-route-race');
+  return move;
 }
