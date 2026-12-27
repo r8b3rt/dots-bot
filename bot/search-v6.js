@@ -908,7 +908,12 @@ function chooseMoveHorizon(request,options={}){
 // the service deadline or removes an existing tactical capability.
 function chooseMoveDevelopment(request,options={}){
   const started=performance.now(),budget=requestBudget(request);
-  const choice=chooseMoveHorizon(request,options);
+  let proven=false;
+  const choice=chooseMoveHorizon(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
+  // The earlier proof belongs to its selected move, not to an arbitrary
+  // later positional alternative. Do not retain the proof flag while silently
+  // replacing the move with an unproved development move.
+  if(proven){options.onDecision?.('proof-retained');return choice;}
   const n=request.field.width*request.field.height;
   if(!choice||request.field.infinite||budget<900||n<100||n>1024)return choice;
   const occupied=request.points.red.length+request.points.blue.length;
@@ -921,6 +926,7 @@ function chooseMoveDevelopment(request,options={}){
   const root=scanField(board,width,height,red);
   const proposed=develop(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(280,budget*.15)));
   if(proposed<0)return choice;
+  options.onDecision?.('development');
   const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
 }
 

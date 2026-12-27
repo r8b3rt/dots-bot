@@ -26,7 +26,7 @@ export function computeMove(request, signal, started = performance.now(), onDeci
     timer = setTimeout(() => candidate ? finish(null, candidate) : finish(new Error('Превышен лимит расчёта хода')), Math.max(1, remaining()));
     worker.on('message', message => {
       if (message.final) {
-        if (['portfolio', 'pool-baseline', 'pool-race'].includes(message.strategy)) onDecision(message.strategy);
+        if (['portfolio', 'pool-baseline', 'pool-race', 'proof-retained', 'development'].includes(message.strategy)) onDecision(message.strategy);
         finish(null, message.move);
       }
       else candidate = message.move;
