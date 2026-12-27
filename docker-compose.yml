@@ -8,7 +8,6 @@ services:
     environment:
       GAME_LOG_DIR: /app/data/games
       DOTS_INITIAL_ARENA_PAUSED: ${DOTS_INITIAL_ARENA_PAUSED:-0}
-      DOTS_OPENING_ADVISOR_MS: ${DOTS_OPENING_ADVISOR_MS:-3750}
     volumes:
       - game-logs:/app/data/games
     restart: always
