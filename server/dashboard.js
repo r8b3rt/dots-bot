@@ -448,7 +448,7 @@ export function createDashboard({ historyFile } = {}) {
       const score = readScore(request.score);
       const arenaMode = MODES.has(mode) ? mode : 'unknown';
       const record = { moveNo, mode: arenaMode, you, field, last: last ?? null, move, durationMs, fallback, score, receivedAt, status,
-        ...(!fallback && status === 200 && ['portfolio', 'pool-baseline', 'pool-race', 'proof-retained', 'development', 'development-pincer', 'portfolio-baseline', 'portfolio-used', 'anchor-route-race', 'deadline-checkpoint'].includes(strategy) ? { strategy } : {}) };
+        ...(!fallback && status === 200 && ['portfolio', 'pool-baseline', 'pool-race', 'proof-retained', 'development', 'development-pincer', 'portfolio-baseline', 'portfolio-used', 'anchor-route-race', 'trajectory-advisor', 'deadline-checkpoint'].includes(strategy) ? { strategy } : {}) };
       let game = games.get(session.id);
       if (!game) {
         game = { session, moves: new Map(), sequence: 0, mode: 'unknown' };
