@@ -20,6 +20,7 @@ import { inspectHorizon, chooseHorizon, guardGroundedLead } from './contour-hori
 import { develop } from './development-v6.js';
 import { poolMove } from './pool-planner-v6.js';
 import { tactical } from './contour-tactical-v6.js';
+import { inspectPortfolio, choosePortfolio } from './portfolio-v6.js';
 import { preemptTwoGapWall, twoGapRisk, guardCriticalOpeningWall, guardLeadingWall, guardSparseCounterwall } from './two-gap-defense-v6.js';
 import { immediateZeroDefense, preemptConcessionFork, preemptQuietGap, preemptCounterblock, activeOpeningCut, preemptThreeGapWall, guardEstablishedReserve, guardNeutralWall, guardEarlyForkCluster, guardLateThreeGapWall, guardSparseIsolatedFork, guardDeferredForkCapture, guardOpeningDoubleFork, guardDevelopingThreeGapWall, guardSettledIsolatedFork, guardOpeningPressure, guardEarlyReserveGap, guardQuietPairedGap, guardLeadingFrontier, guardTiedFrontier } from './zero-concession-v6.js';
 
@@ -927,7 +928,7 @@ function chooseMoveDevelopment(request,options={}){
 // or cut a pool only when the actual reserve/material floor is preserved.
 // These bounded passes use only the remaining deadline, leaving the full
 // established decision path and its legal checkpoint intact.
-export function chooseMove(request,options={}){
+function chooseMoveExisting(request,options={}){
   const started=performance.now(),budget=requestBudget(request);
   let proven=false;
   const choice=chooseMoveDevelopment(request,{...options,onProof:()=>{proven=true;options.onProof?.();}});
@@ -946,4 +947,34 @@ export function chooseMove(request,options={}){
     proposed=poolMove(board,width,height,red,index,root,Math.min(end,performance.now()+Math.min(240,budget*.13)));
   if(proposed<0)return choice;
   const result=coordinates(proposed,width);options.checkpoint?.(result);return result;
+}
+
+// A wide developing threat deserves predictable search time, rather than
+// whichever milliseconds remain after the ordinary search. Keep the existing
+// engine unchanged outside this narrow risk class and retain every explicit
+// tactical proof. The original legal checkpoint remains the fallback.
+export function chooseMove(request, options = {}) {
+  const budget = requestBudget(request), n = request.field.width * request.field.height;
+  const occupied = request.points.red.length + request.points.blue.length;
+  if (request.field.infinite || n < 100 || n > 1024 || budget < 1600
+      || occupied < 10 || occupied > n * .78) return chooseMoveExisting(request, options);
+  const { board, width, height } = buildBoard(request), red = request.you === 'red' ? OURS : THEIRS;
+  const mat = materialScore(board);
+  if (mat > 0 || (mat === 0 && reserveMargin(board, width, height) > 0))
+    return chooseMoveExisting(request, options);
+  const started = performance.now(), root = scanField(board, width, height, red);
+  const plans = inspectPortfolio(board, width, height, red, root, started + 35);
+  if (!plans) return chooseMoveExisting(request, options);
+  const share = Number.isFinite(request.timeLeftMs) ? request.timeLeftMs / Math.ceil((n - occupied) / 2) : Infinity;
+  const end = started + Math.min(budget * .965, share);
+  if (end - performance.now() < 1500) return chooseMoveExisting(request, options);
+  let proven = false;
+  const baseline = chooseMoveExisting({ ...request, moveTimeoutMs: Math.min(budget * .57,
+    Math.max(900, end - performance.now() - 760)) }, { ...options, onProof: () => { proven = true; options.onProof?.(); } });
+  if (!baseline || proven) return baseline;
+  const index = moveIndex(baseline, board, width, height);
+  if (index < 0 || end - performance.now() < 100) return baseline;
+  const selected = choosePortfolio(board, width, height, red, index, root, end, plans);
+  if (selected < 0) return baseline;
+  const result = coordinates(selected, width); options.checkpoint?.(result); return result;
 }
