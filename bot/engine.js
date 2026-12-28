@@ -55,6 +55,7 @@ function search(board, w, h, red, free, deadline, publish, last) {
   const alarms = [null, [], []];
   const pairs = [];
   const defenses = new Set();
+  const shared = new Int32Array(n);
   const splitRisk = new Int32Array(n);
   const addedRisk = new Int32Array(n);
   const danger = new Float64Array(n);
@@ -69,7 +70,10 @@ function search(board, w, h, red, free, deadline, publish, last) {
     const until = now() + (deadline - now()) * 0.1;
     for (const attacker of [2, 1]) {
       const weights = new Float64Array(n);
-      for (const { exits, size } of wallCuts(board, cross, attacker, () => now() >= until)) {
+      for (const { exits, size, mandatory } of wallCuts(board, cross, attacker, () => now() >= until)) {
+        if (attacker === 2) {
+          for (const i of mandatory) shared[i] += size;
+        }
         const weight = size * (exits.length === 2 ? 1 : 0.32);
         for (const i of exits) weights[i] += weight;
       }
@@ -119,6 +123,56 @@ function search(board, w, h, red, free, deadline, publish, last) {
         preference[i] += (side === 1 ? 1 : 0.18) *
           (Math.min(3, first) * 32 + Math.min(3, second) * 235 + Math.min(4, pool) * 16);
       }
+    }
+  }
+
+  // If two extra stones turn a quiet wall into a large one-move capture,
+  // collect the three missing points. A common gap can stop every route.
+  function threeGaps() {
+    if (exact || n > 625 || pairs.some(p => p.size >= 3) || defenses.size
+      || alarms[2].some(p => p.second > 0)
+      || a.captures.some((v, i) => v && !board[i]) || b.captures.some((v, i) => v && !board[i])) return;
+    const until = now() + (deadline - now()) * 0.21;
+    const frontier = [];
+    for (let i = 0; i < n; i++) {
+      if (board[i] || !a.seen[i] || !b.seen[i]) continue;
+      if (diagonal[i].some(j => board[j] === 2) || cross[i].some(j => board[j] === 2)) frontier.push(i);
+    }
+    // Do not start a batch that cannot finish within the probe cap.
+    if (frontier.length * (frontier.length - 1) > 8000) return;
+    const trial = workspace(n);
+    const copy = board.slice();
+    const seen = new Set(), routes = [];
+    for (let x = 0; x < frontier.length; x++) {
+      const i = frontier[x];
+      copy[i] = 2;
+      for (let y = x + 1; y < frontier.length; y++) {
+        if (now() >= until) return;
+        const j = frontier[y];
+        copy[j] = 2;
+        captureTopology(copy, w, h, 2, 1, null, trial);
+        for (let k = 0; k < n; k++) {
+          const size = trial.captures[k];
+          if (size < 4 || copy[k] || !a.seen[k] || !b.seen[k]) continue;
+          const gaps = [i, j, k].sort((x, y) => x - y);
+          const key = gaps.join();
+          if (!seen.has(key)) {
+            seen.add(key);
+            routes.push({ gaps, size });
+          }
+        }
+        copy[j] = 0;
+      }
+      copy[i] = 0;
+    }
+    if (routes.length < 2) return;
+    const peak = routes.reduce((v, r) => Math.max(v, r.size), 0);
+    const urgent = routes.filter(r => r.size * 2 >= peak);
+    for (const i of urgent[0].gaps) {
+      if (!urgent.every(r => r.gaps.includes(i))) continue;
+      priority[i] += 2000 * peak + 250 * shared[i];
+      preference[i] += 140 * peak + 40 * shared[i];
+      if (urgent.length > 1) defenses.add(i);
     }
   }
 
@@ -411,6 +465,7 @@ function search(board, w, h, red, free, deadline, publish, last) {
     preparations();
     wallExposure();
     perimeter();
+    threeGaps();
     for (const side of [2, 1]) if (alarms[side].length) ladderRisk(side);
     check();
     if (!exact && n <= 2500) screen(inspect(board, 1, 0, 1, -1).moves);

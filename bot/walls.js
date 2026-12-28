@@ -65,7 +65,22 @@ export function wallCuts(board, cross, attacker, stop) {
             const v = queue[k];
             if (!(v & 1) && parent[v + 1] === -1) exits.push(v / 2);
           }
-          cuts.push({ exits, size: group.length });
+          // An edge belonging to every minimum cut has its input on the
+          // source side and its output on the sink side in every solution.
+          // Find the latter set by traversing residual edges backwards.
+          const reachesSink = new Uint8Array(sink + 1);
+          reachesSink[sink] = 1;
+          const reverse = [sink];
+          for (const v of reverse) {
+            for (const e of edges[v]) {
+              if (residual[e ^ 1] && !reachesSink[to[e]]) {
+                reachesSink[to[e]] = 1;
+                reverse.push(to[e]);
+              }
+            }
+          }
+          const mandatory = exits.filter(j => reachesSink[j * 2 + 1]);
+          cuts.push({ exits, mandatory, size: group.length });
         }
         break;
       }

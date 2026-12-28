@@ -47,6 +47,11 @@ test('openings through a long wall are shared by connected victims', () => {
   b[17] = b[31] = 0;
   const [cut] = wallCuts(b, cross, 1, () => false);
   assert.equal(cut.size, 2);
+  // Each corridor also admits a plug one step farther out.
+  assert.deepEqual(cut.mandatory, []);
+  b[10] = b[38] = 2;
+  const [fixed] = wallCuts(b, cross, 1, () => false).filter(c => c.size === 2);
+  assert.deepEqual(fixed.mandatory.sort((a,b) => a-b), [17,31]);
   assert.deepEqual(cut.exits.sort((a,b) => a-b), [17,31]);
 });
 
