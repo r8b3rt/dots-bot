@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, captureMoves } from '../bot/index.js';
-import { scanField } from '../bot/reserve-v6.js';
+import { scanField } from './support/v6/reserve-v6.js';
 
 test('shared topology preserves both colors, dead stones and rectangular borders', () => {
   let rng = 45022301;

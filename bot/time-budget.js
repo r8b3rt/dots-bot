@@ -1,9 +1,9 @@
-export function responseLimit(value = process.env.MAX_RESPONSE_TIME_MS ?? '2000') {
+export function responseLimit(value = process.env.MAX_RESPONSE_TIME_MS ?? '1000') {
   const ms = Number(value);
   if (!Number.isSafeInteger(ms) || ms < 1 || ms > 2147483647) {
     throw new RangeError('MAX_RESPONSE_TIME_MS должен быть целым от 1 до 2147483647');
   }
-  return ms;
+  return Math.min(ms, 1000);
 }
 
 export function requestBudget(request, limit = responseLimit()) {

@@ -3,9 +3,9 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,enclosed,materialScore,reserveMargin,captureMoves} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {anchorDistances,strategicContours} from '../bot/strategic-contours-v6.js';
-import {inspectContourRace,chooseContourRace,contourExposure} from '../bot/contour-race-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {anchorDistances,strategicContours} from './support/v6/strategic-contours-v6.js';
+import {inspectContourRace,chooseContourRace,contourExposure} from './support/v6/contour-race-v6.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec27-contour-race.json',import.meta.url)));
 const peak=ps=>Math.max(0,...ps.map(p=>(p.count+.12*p.pool)/(p.cut.length+.5)));
 
@@ -46,7 +46,7 @@ for(const f of fixtures)for(const mirror of [false,true])test('contour race '+f.
 });
 
 test('integrated engine changes early wide-net defense without weakening winning opening',async t=>{
-  const {chooseMove}=await import('../bot/search-v6.js');
+  const {chooseMove}=await import('../bot/index.js');
   t.mock.method(performance,'now',()=>0);
   for(const [id,ply,expected] of [[900,34,215],[906,80,221],[905,29,245],[905,35,183]]){
     const f=fixtures.find(q=>q.id===id&&q.ply===ply),g=new DotsGame(20,20);

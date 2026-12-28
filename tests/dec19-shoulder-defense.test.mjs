@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, applyMove, materialScore, reserveMargin, chooseMove } from '../bot/index.js';
-import { shoulderDefense } from '../bot/shoulder-defense-v6.js';
+import { shoulderDefense } from './support/v6/shoulder-defense-v6.js';
 
 const f = JSON.parse(readFileSync(new URL('./fixtures/dec19-shoulder-defense.json', import.meta.url), 'utf8'));
 const w = f.width, h = f.height;

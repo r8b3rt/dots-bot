@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildBoard } from '../bot/index.js';
-import { analyzeReserve, scanField, waitingBalance } from '../bot/reserve-v6.js';
+import { analyzeReserve, scanField, waitingBalance } from './support/v6/reserve-v6.js';
 import { DotsGame } from './support/arena-reference.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/dec18-reserve-tempo.json', import.meta.url), 'utf8'));

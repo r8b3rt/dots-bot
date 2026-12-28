@@ -41,7 +41,7 @@ test('ошибка одного советника сохраняет второ
   assert.equal(adviser(model, 'critic'), undefined);
 });
 test('лимит на запрос учитывает настройки, арену и часы партии', () => {
-  for (const limit of [1000, 2000, 3000]) assert.equal(requestBudget({}, responseLimit(limit)), limit);
+  for (const limit of [350, 1000, 2000, 3000]) assert.equal(requestBudget({}, responseLimit(limit)), Math.min(limit, 1000));
   assert.equal(requestBudget({ moveTimeoutMs: 600, timeLeftMs: 450 }, 1000), 450);
   for (const bad of ['', -1, '1.5', 'abc', Infinity]) assert.throws(() => responseLimit(bad));
 });

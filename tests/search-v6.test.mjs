@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOT_VERSION, buildBoard, applyMove, chooseMove } from '../bot/index.js';
-import { scanField, analyzeReserve, waitingBalance } from '../bot/reserve-v6.js';
+import { scanField, analyzeReserve, waitingBalance } from './support/v6/reserve-v6.js';
 import { DotsGame } from './support/arena-reference.mjs';
 
 function request(game, color = game.turn) {
@@ -95,7 +95,7 @@ test('0.6.0: в тесной концовке точный поиск сохра
 });
 
 test('0.6.0: дальнее замыкание и зеркальные прямоугольные поля, оба цвета', () => {
-  assert.equal(BOT_VERSION, '0.6.0');
+  assert.equal(BOT_VERSION, '0.7.0');
   for (const [width, height] of [[7, 31], [31, 7], [45, 93], [93, 45]]) {
     for (const color of [1, 2]) {
       const arena = new DotsGame(width, height);

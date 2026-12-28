@@ -277,11 +277,11 @@ test('decision stage is recorded in authenticated archive, never in the public m
   const list = await games(api);
   assert.equal(list.length,1);
   const saved = await detail(api,list[0].id);
-  assert.equal(saved.moves[0].strategy,'portfolio');
+  assert.equal(saved.moves[0].strategy,'search-v7');
   assert.equal((await api('/api/games/'+encodeURIComponent(list[0].id))).status,401);
   const response = await api('/api/games/export.zip',{headers:auth});
   assert.equal(response.status,200);
   const files=unzip(Buffer.from(await response.arrayBuffer()));
   const replay=[...files.entries()].find(([name])=>name!=='manifest.json'&&name.endsWith('.json'));
-  assert.ok(replay); assert.equal(JSON.parse(replay[1]).moves[0].strategy,'portfolio');
+  assert.ok(replay); assert.equal(JSON.parse(replay[1]).moves[0].strategy,'search-v7');
 });

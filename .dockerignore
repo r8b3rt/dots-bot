@@ -6,3 +6,5 @@ npm-debug.log
 data
 datasets
 models
+
+tests/support/v6

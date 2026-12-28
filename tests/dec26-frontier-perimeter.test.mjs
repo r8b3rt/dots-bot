@@ -3,10 +3,10 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,materialScore,reserveMargin,enclosed} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {twoGapRisk} from '../bot/two-gap-defense-v6.js';
-import {enclosureCuts,guardOuterPerimeter,guardCompactTiedGap} from '../bot/frontier-cut-v6.js';
-import {chooseMove} from '../bot/search-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {twoGapRisk} from './support/v6/two-gap-defense-v6.js';
+import {enclosureCuts,guardOuterPerimeter,guardCompactTiedGap} from './support/v6/frontier-cut-v6.js';
+import {chooseMove} from '../bot/index.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec26-frontier-perimeter.json',import.meta.url)));
 for(const f of fixtures)for(const mirror of [false,true])test(`perimeter protection ${f.game}/${f.ply} ${f.w}x${f.h} mirrored ${mirror}`,t=>{
   const {w,h}=f,g=new DotsGame(w,h),xf=x=>mirror?w-1-x:x;

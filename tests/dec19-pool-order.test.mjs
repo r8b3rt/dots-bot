@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, applyMove, chooseMove } from '../bot/index.js';
-import { scanField, analyzeReserve } from '../bot/reserve-v6.js';
+import { scanField, analyzeReserve } from './support/v6/reserve-v6.js';
 
 const invading=[[3,3],[4,3],[5,4],[3,5],[4,5]];
 const walls=[[2,3],[1,4],[3,4],[2,5],[0,0]];

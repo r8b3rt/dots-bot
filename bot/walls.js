@@ -1,0 +1,81 @@
+// Minimum number of empty intersections required to seal an escape route.
+// Split each cell into input/output vertices. Live defenders and dead stones
+// cannot be occupied by the attacker, so give those vertices high capacity.
+// At four disjoint exits the group is outside our tactical horizon.
+export function wallCuts(board, cross, attacker, stop) {
+  const sink = board.length * 2;
+  const edges = Array.from({ length: sink + 1 }, () => []);
+  const to = [], capacity = [];
+  function connect(u, v, room) {
+    edges[u].push(to.length);
+    edges[v].push(to.length + 1);
+    to.push(v, u);
+    capacity.push(room, 0);
+  }
+  for (let i = 0; i < board.length; i++) {
+    if (board[i] === attacker) continue;
+    connect(i * 2, i * 2 + 1, board[i] ? 4 : 1);
+    if (cross[i].length < 4) connect(i * 2 + 1, sink, 4);
+    for (const j of cross[i]) {
+      if (board[j] !== attacker) connect(i * 2 + 1, j * 2, 4);
+    }
+  }
+  const parent = new Int32Array(sink + 1);
+  const queue = new Int32Array(sink + 1);
+  const residual = new Uint8Array(capacity);
+  const visited = new Uint8Array(board.length);
+  const cuts = [];
+  for (let i = 0; i < board.length; i++) {
+    if (board[i] !== 3 - attacker || visited[i]) continue;
+    if (stop()) break;
+    // Orthogonally connected stones share every escape cut.
+    const group = [i];
+    visited[i] = 1;
+    let anchored = false;
+    for (const v of group) {
+      if (cross[v].length < 4) anchored = true;
+      for (const j of cross[v]) {
+        if (board[j] === board[i] && !visited[j]) {
+          visited[j] = 1;
+          group.push(j);
+        }
+      }
+    }
+    if (anchored) continue;
+    residual.set(capacity);
+    const start = 2 * i;
+    for (let flow = 0; flow < 4; flow++) {
+      parent.fill(-1);
+      parent[start] = -2;
+      queue[0] = start;
+      let tail = 1;
+      for (let head = 0; head < tail && parent[sink] < 0; head++) {
+        for (const e of edges[queue[head]]) {
+          const v = to[e];
+          if (residual[e] && parent[v] === -1) {
+            queue[tail++] = v;
+            parent[v] = e;
+          }
+        }
+      }
+      if (parent[sink] < 0) {
+        if (flow >= 2) {
+          const exits = [];
+          for (let k = 0; k < tail; k++) {
+            const v = queue[k];
+            if (!(v & 1) && parent[v + 1] === -1) exits.push(v / 2);
+          }
+          cuts.push({ exits, size: group.length });
+        }
+        break;
+      }
+      for (let v = sink; v !== start;) {
+        const e = parent[v];
+        residual[e]--;
+        residual[e ^ 1]++;
+        v = to[e ^ 1];
+      }
+    }
+  }
+  return cuts;
+}

@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, applyMove, materialScore, reserveMargin } from '../bot/index.js';
-import { scanField } from '../bot/reserve-v6.js';
-import { preemptTwoGapWall, twoGapRisk } from '../bot/two-gap-defense-v6.js';
+import { scanField } from './support/v6/reserve-v6.js';
+import { preemptTwoGapWall, twoGapRisk } from './support/v6/two-gap-defense-v6.js';
 const fixtures = JSON.parse(fs.readFileSync(new URL('./fixtures/dec22-two-gap-walls.json',import.meta.url)));
 for (const fixture of fixtures) for (const mirror of [false,true]) test(`two-gap wall risk reduced at game ${fixture.game} ply ${fixture.ply}, mirror ${mirror}`, () => {
   const game=new DotsGame(20,20), transform=([x,y])=>[mirror?19-x:x,y];

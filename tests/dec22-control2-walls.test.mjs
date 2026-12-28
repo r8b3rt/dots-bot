@@ -3,10 +3,10 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,materialScore,reserveMargin,captureMoves,enclosed} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {guardEstablishedReserve,preemptThreeGapWall} from '../bot/zero-concession-v6.js';
-import {twoGapRisk} from '../bot/two-gap-defense-v6.js';
-import {chooseMove} from '../bot/search-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {guardEstablishedReserve,preemptThreeGapWall} from './support/v6/zero-concession-v6.js';
+import {twoGapRisk} from './support/v6/two-gap-defense-v6.js';
+import {chooseMove} from '../bot/index.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec22-control2-walls.json',import.meta.url)));
 for(const f of fixtures)for(const mirror of [false,true])test('control2 wall '+f.game+'/'+f.ply+' mirrored '+mirror,()=>{
   const game=new DotsGame(20,20),red=f.side==='red'?1:2,xf=x=>mirror?19-x:x;

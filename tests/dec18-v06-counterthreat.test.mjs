@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildBoard, chooseMove, applyMove, materialScore, reserveMargin } from '../bot/index.js';
-import { sparseCounterthreat } from '../bot/counterthreat-v6.js';
-import { scanField } from '../bot/reserve-v6.js';
+import { sparseCounterthreat } from './support/v6/counterthreat-v6.js';
+import { scanField } from './support/v6/reserve-v6.js';
 import { DotsGame } from './support/arena-reference.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/dec18-sparse-counterthreat.json', import.meta.url), 'utf8'));

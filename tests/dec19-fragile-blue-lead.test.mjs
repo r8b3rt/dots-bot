@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, applyMove, materialScore, reserveMargin } from '../bot/index.js';
-import { scanField } from '../bot/reserve-v6.js';
-import { frontierDefense } from '../bot/frontier-defense-v6.js';
-import { proveForkGain } from '../bot/fork-defense.js';
+import { scanField } from './support/v6/reserve-v6.js';
+import { frontierDefense } from './support/v6/frontier-defense-v6.js';
+import { proveForkGain } from './support/v6/fork-defense.js';
 
 const {moves} = JSON.parse(readFileSync(new URL('./fixtures/dec19-fragile-blue-lead.json', import.meta.url)));
 

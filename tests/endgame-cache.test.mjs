@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, applyMove } from '../bot/index.js';
-import { solveEndgame } from '../bot/endgame.js';
+import { solveEndgame } from './support/v6/endgame.js';
 
 function reference(player, g, memo) {
   if (g.full) return g.scoreOf(player) - g.scoreOf(3 - player);

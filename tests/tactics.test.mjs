@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzePosition } from '../bot/position-analysis.js';
+import { analyzePosition } from './support/v6/position-analysis.js';
 
 function analyze(ownIndices, enemyIndices, enclosedByEnemy = [], ownGroupIds) {
   const board = new Uint8Array(25);
@@ -69,7 +69,7 @@ test('расстояние от группы до края считается п
 
 test('вилка оставляет хотя бы один захват после любого допустимого ответа', async () => {
   const { applyMove } = await import('../bot/index.js');
-  const { proveForkGain, unavoidableForkLoss } = await import('../bot/fork-defense.js');
+  const { proveForkGain, unavoidableForkLoss } = await import('./support/v6/fork-defense.js');
   for (const offset of [0, 1, 2]) {
     const width = 9;
     const height = 5;
@@ -98,7 +98,7 @@ test('вилка оставляет хотя бы один захват посл
 });
 
 test('решатель эндшпиля совпадает с полным минимаксом без отсечений', async () => {
-  const { solveEndgame } = await import('../bot/endgame.js');
+  const { solveEndgame } = await import('./support/v6/endgame.js');
   const { applyMove } = await import('../bot/index.js');
   function minimax(board, side, simulate) {
     const free = Array.from(board.keys()).filter(index => board[index] === 0);

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {ladderDefense, shallowForkDefense} from '../bot/ladder-defense-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {ladderDefense, shallowForkDefense} from './support/v6/ladder-defense-v6.js';
 const replay=[[10,10],[6,9],[9,9],[7,10],[8,10],[4,7],[7,9],[2,5],[8,8],[0,3],[7,11],[6,10],[9,11],[5,10],[6,8],[8,13],[8,12],[4,9],[5,8],[3,8],[7,7],[5,6],[6,11],[2,9],[3,10],[7,14],[2,10],[6,15],[1,9],[5,14],[2,8],[3,9],[6,13],[1,8],[2,7],[1,10],[0,9],[4,13],[7,13],[3,12],[5,12],[9,14],[5,9],[8,15],[4,10],[5,11],[4,11],[6,5],[0,8],[1,7],[2,6],[1,6],[3,6],[3,5],[9,13],[4,6],[8,14],[7,4],[1,11],[0,10],[10,14],[9,15],[10,12],[8,3],[11,13],[9,16],[11,11],[10,17],[12,12],[11,18],[6,14],[7,15],[5,15],[4,15],[5,16],[12,17],[5,13],[4,14],[3,11],[13,16],[2,12],[14,15],[11,16],[13,14],[3,13],[4,12],[12,15],[3,14],[2,13],[12,9],[12,14],[13,10],[10,15],[11,8],[13,13],[14,11],[14,14],[13,15],[5,7],[14,13],[15,14],[4,16],[6,6],[6,16],[5,17],[4,17],[15,13],[14,12]];
 for (const rotate of [false,true]) test('preempts the ladder before any closure ('+rotate+')',()=>{
   const w=rotate?25:20,h=20;

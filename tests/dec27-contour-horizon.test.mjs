@@ -3,9 +3,9 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,enclosed,materialScore,reserveMargin,captureMoves} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {anchorDistances,strategicContours} from '../bot/strategic-contours-v6.js';
-import {contourHorizonValue,inspectHorizon,chooseHorizon,guardGroundedLead} from '../bot/contour-horizon-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {anchorDistances,strategicContours} from './support/v6/strategic-contours-v6.js';
+import {contourHorizonValue,inspectHorizon,chooseHorizon,guardGroundedLead} from './support/v6/contour-horizon-v6.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec27-contour-horizon.json',import.meta.url)));
 const rebuild=(f,mirror)=>{const g=new DotsGame(20,20),xf=x=>mirror?19-x:x;for(const [x,y,c] of f.moves)assert.ok(g.play(xf(x),y,c).ok);return{g,old:xf(f.old%20)+20*Math.floor(f.old/20)};};
 test('Distinct completion routes increase urgency without counting the same victim twice',()=>{

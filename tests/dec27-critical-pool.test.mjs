@@ -3,9 +3,9 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,enclosed,materialScore,reserveMargin,captureMoves} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {poolMove,pools} from '../bot/pool-planner-v6.js';
-import {tactical} from '../bot/contour-tactical-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {poolMove,pools} from './support/v6/pool-planner-v6.js';
+import {tactical} from './support/v6/contour-tactical-v6.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec27-critical-pool.json',import.meta.url)));
 for(const f of fixtures)for(const mirror of [false,true])test(`critical contour and pool ${f.id}/${f.ply} mirrored ${mirror}`,()=>{
   const g=new DotsGame(20,20),xf=x=>mirror?19-x:x;

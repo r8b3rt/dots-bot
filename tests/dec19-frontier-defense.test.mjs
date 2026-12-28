@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, chooseMove, reserveMargin } from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {frontierDefense} from '../bot/frontier-defense-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {frontierDefense} from './support/v6/frontier-defense-v6.js';
 
 const f=JSON.parse(fs.readFileSync(new URL('./fixtures/dec19-frontier-defense.json',import.meta.url)));
 for(const mirrored of [false,true]) test(`quiet counter-fork before a distant move (${mirrored})`,()=>{

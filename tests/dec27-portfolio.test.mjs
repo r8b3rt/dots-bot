@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import { DotsGame } from './support/arena-reference.mjs';
 import { buildBoard, applyMove, enclosed, materialScore, reserveMargin, captureMoves } from '../bot/index.js';
-import { scanField } from '../bot/reserve-v6.js';
-import { anchorDistances } from '../bot/strategic-contours-v6.js';
-import { inspectPortfolio, choosePortfolio } from '../bot/portfolio-v6.js';
+import { scanField } from './support/v6/reserve-v6.js';
+import { anchorDistances } from './support/v6/strategic-contours-v6.js';
+import { inspectPortfolio, choosePortfolio } from './support/v6/portfolio-v6.js';
 const fixtures = JSON.parse(fs.readFileSync(new URL('./fixtures/dec27-portfolio.json', import.meta.url)));
 for (const f of fixtures) for (const mirror of [false, true]) test(`wide portfolio ${f.id}/${f.ply} mirrored ${mirror}`, () => {
   const g = new DotsGame(20, 20), xf = x => mirror ? 19 - x : x;

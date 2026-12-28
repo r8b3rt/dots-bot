@@ -1,6 +1,6 @@
 // Optional extra search time is restricted to the early quiet finite-board
 // regime. It never removes the original limit or the arena clock reserve.
-import {responseLimit,requestBudget} from './time-budget.js';
+import {responseLimit,requestBudget} from '../../../bot/time-budget.js';
 export function openingAdvisorBudget(request,limit=responseLimit(),extra=Number(process.env.DOTS_OPENING_ADVISOR_MS??0)){
  const ordinary=requestBudget(request,limit);
  const w=request.field?.width,h=request.field?.height,n=w*h,occ=(request.points?.red?.length??0)+(request.points?.blue?.length??0);

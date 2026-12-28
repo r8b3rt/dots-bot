@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {fastApplyMove,fastEnclosed} from '../bot/fast-board.js';
+import {fastApplyMove,fastEnclosed} from './support/v6/fast-board.js';
 import {applyMove,enclosed,buildBoard} from '../bot/index.js';
-import {closeFlank} from '../bot/trajectory-hybrid.js';
+import {closeFlank} from './support/v6/trajectory-hybrid.js';
 import {DotsGame} from './support/arena-reference.mjs';
 let seed=0x9e3779b9;const random=n=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return(seed>>>0)%n;};
 test('row flood and captures exactly match original rules including revival',()=>{

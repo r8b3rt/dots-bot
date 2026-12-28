@@ -3,8 +3,8 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,materialScore,reserveMargin,captureMoves,enclosed} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {immediateZeroDefense,preemptConcessionFork,provesConcessionFork} from '../bot/zero-concession-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {immediateZeroDefense,preemptConcessionFork,provesConcessionFork} from './support/v6/zero-concession-v6.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec22-control1-concessions.json',import.meta.url)));
 const lost=b=>b.reduce((n,x)=>n+Number(x===3),0);
 for(const f of fixtures) for(const mirror of [false,true]) test(`zero concession: replay ${f.game} ply ${f.ply} mirror ${mirror}`,()=>{

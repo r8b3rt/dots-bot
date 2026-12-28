@@ -3,11 +3,11 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,enclosed,materialScore,reserveMargin} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {twoGapRisk} from '../bot/two-gap-defense-v6.js';
-import {enclosureCuts} from '../bot/frontier-cut-v6.js';
-import {guardContourTempo} from '../bot/contour-tempo-v6.js';
-import {chooseMove} from '../bot/search-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {twoGapRisk} from './support/v6/two-gap-defense-v6.js';
+import {enclosureCuts} from './support/v6/frontier-cut-v6.js';
+import {guardContourTempo} from './support/v6/contour-tempo-v6.js';
+import {chooseMove} from '../bot/index.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec26-contour-tempo.json',import.meta.url)));
 const danger=plans=>Math.max(0,...plans.map(p=>p.count/(p.cut.length-.5)));
 for(const f of fixtures)for(const mirrored of [false,true])test(`contour tempo ${f.game}/${f.ply} mirror=${mirrored}`,()=>{

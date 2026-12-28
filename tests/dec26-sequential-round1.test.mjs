@@ -3,10 +3,10 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import {DotsGame} from './support/arena-reference.mjs';
 import {buildBoard,applyMove,materialScore,reserveMargin,enclosed} from '../bot/index.js';
-import {scanField} from '../bot/reserve-v6.js';
-import {twoGapRisk} from '../bot/two-gap-defense-v6.js';
-import {guardDevelopingThreeGapWall,guardQuietPairedGap} from '../bot/zero-concession-v6.js';
-import {chooseMove} from '../bot/search-v6.js';
+import {scanField} from './support/v6/reserve-v6.js';
+import {twoGapRisk} from './support/v6/two-gap-defense-v6.js';
+import {guardDevelopingThreeGapWall,guardQuietPairedGap} from './support/v6/zero-concession-v6.js';
+import {chooseMove} from '../bot/index.js';
 const fixtures=JSON.parse(fs.readFileSync(new URL('./fixtures/dec26-sequential-round1.json',import.meta.url)));
 for(const f of fixtures)for(const mirror of [false,true])test(`sequential replay ${f.game}/${f.ply} mirrored ${mirror}`,t=>{
   const g=new DotsGame(20,20),xf=x=>mirror?19-x:x,idx=i=>xf(i%20)+20*Math.floor(i/20);

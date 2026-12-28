@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {openingAdvisorBudget} from '../bot/opening-budget.js';
+import {openingAdvisorBudget} from './support/v6/opening-budget.js';
 const request={field:{width:20,height:20},points:{red:[[9,9],[9,10],[9,11],[9,12],[4,12]],blue:[[10,10],[8,10],[8,11],[5,11]]},dead:{red:[],blue:[]},you:'blue',moveTimeoutMs:5000,timeLeftMs:900000};
 test('extra opening search stays within configured allowance, arena move and clock share',()=>{
  assert.equal(openingAdvisorBudget(request,2000,3750),3750);

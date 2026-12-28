@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import { DotsGame } from './support/arena-reference.mjs';
 import { applyMove, buildBoard, enclosed, materialScore, reserveMargin, captureMoves } from '../bot/index.js';
-import { scanField } from '../bot/reserve-v6.js';
-import { anchorDistances } from '../bot/strategic-contours-v6.js';
-import { emptyCuts } from '../bot/empty-contours-v6.js';
-import { inspectPoolRace, choosePoolRace } from '../bot/pool-race-v6.js';
+import { scanField } from './support/v6/reserve-v6.js';
+import { anchorDistances } from './support/v6/strategic-contours-v6.js';
+import { emptyCuts } from './support/v6/empty-contours-v6.js';
+import { inspectPoolRace, choosePoolRace } from './support/v6/pool-race-v6.js';
 
 for (const color of [1, 2]) for (const [w,h] of [[20,20],[23,17]]) test(`exact prospective empty contours ${color} ${w}x${h}`, () => {
   const b = new Uint8Array(w*h), holes = [5*w+8,12*w+10,9*w+5];
