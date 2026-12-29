@@ -74,7 +74,7 @@ test('панель и фавиконы доступны через GET и HEAD',
 test('browser administration is same-origin and does not change arena routes', async (t) => {
   const port = await start(t, { serveDashboard: true });
   const outside={'Sec-Fetch-Site':'cross-site','Content-Type':'application/json'};
-  for(const path of ['/api/dashboard-session','/api/dashboard-session/logout','/api/restart','/api/bot-state','/api/site-games/delete']) {
+  for(const path of ['/api/dashboard-session','/api/dashboard-session/logout','/api/restart','/api/bot-state','/api/site-games/delete','/api/project-link']) {
     const response=await get(port,path,'POST',outside);
     assert.equal(response.status,403,path);
     assert.equal(response.headers['x-content-type-options'],'nosniff');
@@ -133,7 +133,7 @@ test('главное меню и режим игрока открываются 
   assert.equal(atlasHead.status, 200);
   assert.equal(atlasHead.headers['content-length'], atlas.headers['content-length']);
   assert.equal(atlasHead.body, '');
-  for (const href of ['/play', '/developer', 'https://github.com/r8b3rt/dots-bot/tree/main',
+  for (const href of ['/play', '/developer',
     'https://arena.projectset.ru/', 'https://arena.projectset.ru/sandbox?p=dots',
     'https://arena.projectset.ru/student', 'https://arena.projectset.ru/docs']) {
     assert.ok(menu.body.includes(`href="${href}"`), href);
@@ -179,7 +179,7 @@ test('SERVE_DASHBOARD=0 отключает страницу и статичес�
     else process.env.SERVE_DASHBOARD = previous;
   });
   const port = await start(t);
-  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg', '/menu-replay.js', '/theme-preference.js', '/ink-flow.css', '/ink-pointer.js']) {
+  for (const route of ['/', '/developer', '/play', '/index.html', '/favicon.svg', '/favicon.ico', '/atlas.svg', '/menu-replay.js', '/theme-preference.js', '/ink-flow.css', '/ink-pointer.js', '/project-access.js', '/api/project-link']) {
     assert.equal((await get(port, route)).status, 404, route);
   }
   assert.equal((await get(port, '/v1/health')).status, 200);

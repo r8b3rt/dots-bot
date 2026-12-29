@@ -416,6 +416,17 @@ export function createBotServer({
         else sendError(res, 401, 'unauthorized', 'Неверный пароль');
         return;
       }
+      // The public menu receives no repository address. A real, unexpired browser
+      // session is required even if someone manually calls this endpoint.
+      if (serveDashboard && req.method === 'POST' && rawPath === '/api/project-link') {
+        if (!dashboardAccess.hasSession(req)) {
+          sendError(res, 401, 'unauthorized', 'Войдите в панель');
+          return;
+        }
+        sendJson(res, 200, { url: 'https://github.com/r8b3rt/dots-bot/tree/main' });
+        return;
+      }
+
       if (serveDashboard && req.method === 'POST' && ['/api/site-games/delete', '/api/site-games/export.zip'].includes(rawPath)) {
         if (!requireDashboardAccess(req, res)) return;
         if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {

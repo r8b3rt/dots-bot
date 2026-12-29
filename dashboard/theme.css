@@ -405,3 +405,27 @@ body::after {
 }
 :root[data-menu-morph] .menu-shell { z-index:1; transition:none; }
 :root[data-menu-morph="frame"] .menu-shell { pointer-events:none; }
+
+/* The repository is a protected action, not a public hyperlink. */
+.project-access-trigger { text-align: start; }
+.project-access-dialog {
+  width: min(28rem, calc(100% - 1.5rem));
+  max-height: calc(100% - 1.5rem);
+  margin: auto;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--card-radius);
+  box-shadow: var(--shadow);
+}
+.project-access-dialog[open] { animation: page-enter .24s var(--motion-ease) both; }
+.project-access-dialog::backdrop { background: #10172280; backdrop-filter: blur(5px); }
+.project-access-dialog h2 { margin: 0 0 .45rem; font-size: 1.25rem; }
+.project-access-dialog p { margin: .4rem 0 1rem; color: var(--muted); font-size: .9rem; }
+.project-access-dialog label { display: block; margin-bottom: .35rem; font-size: .9rem; }
+.project-access-dialog input { width: 100%; min-height: 46px; font-size: 16px; }
+.project-access-dialog #project-access-message { margin: .6rem 0 0; color: var(--red); }
+.project-access-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .55rem; margin-top: 1rem; }
+.project-access-actions button { min-height: 44px; }
+.project-access-dialog .project-access-confirm { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+:root[data-motion="off"] .project-access-dialog[open] { animation: none; }
+@media (prefers-reduced-motion: reduce) { .project-access-dialog[open] { animation: none; } }
