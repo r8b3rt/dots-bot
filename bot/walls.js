@@ -2,7 +2,7 @@
 // Split each cell into input/output vertices. Live defenders and dead stones
 // cannot be occupied by the attacker, so give those vertices high capacity.
 // At the configured number of disjoint exits the group is outside our tactical horizon.
-export function wallCuts(board, cross, attacker, stop, limit = 4, outside) {
+export function wallCuts(board, cross, attacker, stop, limit = 4, outside, sources) {
   const sink = board.length * 2;
   const edges = Array.from({ length: sink + 1 }, () => []);
   const to = [], capacity = [];
@@ -25,7 +25,7 @@ export function wallCuts(board, cross, attacker, stop, limit = 4, outside) {
   const residual = new Uint8Array(capacity);
   const visited = new Uint8Array(board.length);
   const cuts = [];
-  for (let i = 0; i < board.length; i++) {
+  for (const i of sources ?? board.keys()) {
     if (board[i] !== 3 - attacker || visited[i]) continue;
     if (stop()) break;
     // Orthogonally connected stones share every escape cut.

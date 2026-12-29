@@ -563,6 +563,93 @@ function search(board, w, h, red, free, deadline, publish, last) {
     }
   }
 
+  // A sequence of single-exit blocks can feed a whole line into a
+  // double closure. Follow growing threats only. A timeout, side capture
+  // or alternate defence invalidates the line, never the candidate.
+  function chaseLength(after, pivot, size, until) {
+    const scratch = workspace(n);
+    let probes = 0;
+    function follow(pos, end, loss, depth) {
+      if (cross[end].length < 4 || depth >= Math.min(60, Math.max(w,h))) return 0;
+      const replies = [];
+      for (const i of [...cross[end], ...diagonal[end]]) {
+        if (pos[i]) continue;
+        if (++probes > 240 || now() >= until) return 0;
+        pos[i] = 2;
+        captureTopology(pos,w,h,2,1,null,scratch);
+        pos[i] = 0;
+        if (!scratch.captures.some((v,j) => v > loss && j !== i && !pos[j])) continue;
+        const attack = applyMove(pos,i,w,h,2,1,null,red);
+        if (attack.board[i] !== 2 || attack.captured) continue;
+        const pending = scanTopologies(attack.board,w,h,red);
+        const first = pending.captures[2][0];
+        if (!first || first.count <= loss || pending.captures[1].length) continue;
+        if (pending.captures[2][1]?.count > loss &&
+            forkFloor(attack.board,2,pending,until) > loss) return depth+1;
+        if (!cross[end].includes(first.index)) continue;
+        // A pocket can protect a closing point without occupying it.
+        captureTopology(attack.board,w,h,1,2,null,scratch);
+        let alternate = false;
+        for (let j=0; j<n; j++) {
+          if (!scratch.pools[j] || attack.board[j] || j === first.index) continue;
+          if (now() >= until) return 0;
+          const guarded = applyMove(attack.board,j,w,h,1,2,null,red).board;
+          if (applyMove(guarded,first.index,w,h,2,1,null,red).captured < first.count) {
+            alternate = true;
+            break;
+          }
+        }
+        if (!alternate) replies.push({ board:attack.board, first });
+      }
+      for (const reply of replies) {
+        const {index,count} = reply.first;
+        const block = applyMove(reply.board,index,w,h,1,2,null,red);
+        if (block.captured || block.board[index] !== 1) continue;
+        const result = follow(block.board,index,count,depth+1);
+        if (result) return result;
+      }
+      return 0;
+    }
+    return follow(after,pivot,size,0);
+  }
+
+  // Resolve a race through a narrow exit by the number of independent
+  // routes left after our move, not just by distance from the last stone.
+  function reliefRace(safe, peak) {
+    const routes = pairs.filter(p => p.size === peak);
+    if (routes.length !== 1 || peak < (large ? 4 : 6)) return;
+    const {left,right} = routes[0];
+    // Do not trade a much larger ongoing enclosure for one exit.
+    if (safe.some(m => (m.cover ?? 0) > 0 && strategic[m.i] > peak * 2)) return;
+    const endpoints = safe.filter(m => m.i === left || m.i === right);
+    // A proven forcing pivot takes precedence over geometric escape.
+    if (!endpoints.length || endpoints.some(m => ladder[m.i] >= peak)) return;
+    const closed = board.slice();
+    closed[left] = closed[right] = 2;
+    const mask = enclosed(closed,w,h,2);
+    const target = board.findIndex((v,i) => v === 1 && mask[i] && b.seen[i]);
+    if (target < 0) return;
+    const before = escapeRoutes(board,cross,1,a).distance[target];
+    if (before > (large ? 10 : 2)) return;
+    const scores = [];
+    for (const m of endpoints) {
+      if (now() >= deadline) return;
+      const pos = applyMove(board,m.i,w,h,1,2,null,red).board;
+      const graph = captureTopology(pos,w,h,1,2);
+      const after = escapeRoutes(pos,cross,1,graph).distance[target];
+      const cuts = wallCuts(pos,cross,2,()=>false,5,graph.seen,[target]);
+      const paths = cuts[0]?.exits.length ?? 5;
+      if (paths < 3) continue;
+      const joins = cross[m.i].filter(j => board[j] === 1).length;
+      // A solid joint supported on two sides stays useful even if the
+      // opponent occupies the next point on the shortest route.
+      const support = joins >= 2 ? 600 : 0;
+      scores.push([m,peak * (2000 + 300*paths + 250*(before-after) + support)]);
+    }
+    if (!large && !endpoints.some(m => cross[m.i].some(j => cross[j].length < 4))) return;
+    for (const [m,value] of scores) m.cover = Math.max(value,m.cover ?? 0);
+  }
+
   function screen(candidates) {
     if (exact || n > 2500) return;
     const until = now() + (deadline - now()) * (large ? 0.32 : 0.18);
@@ -630,6 +717,21 @@ function search(board, w, h, red, free, deadline, publish, last) {
       // A direct block sometimes lengthens the victim group by one.
       // Compare that forced loss with playing the pivot immediately.
       const exposedBlock = immediate && !loss && current === initial && b.captures[m.i] && !canTake;
+      // Keeping the line alive buys a tempo when we are one
+      // preparation away from closing a much larger counter-wall.
+      if (large && direct?.index === m.i && !canTake && !scan.captures[1].length &&
+          !alarms[1].some(p => p.first > 2 * direct.count) &&
+          direct.count > loss && current === initial) {
+        const depth = chaseLength(after,m.i,direct.count,now() + (until-now()) * 0.6);
+        if (depth) {
+          // The same pocket is already priced into the exchange for
+          // alternatives. Charge it on the losing extension as well.
+          const closed = applyMove(board,m.i,w,h,2,1,null,red).board;
+          const stake = initial - materialScore(closed) +
+            0.4 * (reserves - reserveMargin(closed,w,h));
+          m.exposure = Math.max(0,stake - loss + Math.min(depth,6));
+        }
+      }
       // Extending a chain can create an entirely new fork absent at
       // the root. Prove it after the block, including all countercaptures.
       if (exposedBlock && initial >= 0 && direct.count >= 3 && !scan.captures[1].length && n <= 1024) {
@@ -782,6 +884,7 @@ function search(board, w, h, red, free, deadline, publish, last) {
         }
       }
     }
+    if (!immediate && !canTake && !hasFork) reliefRace(safe,largestWall);
     const cover = Math.max(0, ...safe.map(m => m.cover ?? 0));
     if (cover) safe.sort((x, y) => x.i - y.i);
     shortlist = new Set(safe.filter(m => !cover || m.cover === cover).map(m => m.i));
@@ -927,20 +1030,32 @@ function search(board, w, h, red, free, deadline, publish, last) {
   }
 
   try {
-    const first = inspect(board, 1, 0, 1, -1).moves[0];
+    const opening = inspect(board, 1, 0, 1, -1).moves;
+    const first = opening[0];
     publish(first.i);
-    survey();
-    if (large && !first.forcing && strategic[agenda[0]] >= 5) publish(agenda[0]);
-    preparations();
-    wallExposure();
-    perimeter();
-    threeGaps();
-    develop();
-    for (const side of [2, 1]) if (alarms[side].length) ladderRisk(side);
-    for (let i = 0; i < n; i++) priority[i] += 400 * sharedLadder[i];
-    check();
-    if (!exact && n <= 2500) screen(inspect(board, 1, 0, 1, -1).moves);
-    if (shortlist?.size === 1) return;
+    // Fewer than three stones cannot close a wall this turn. If all
+    // are at risk, spend the available time on escape and counterplay.
+    const isolate = large && first.forcing && b.captures[first.i] > 0 &&
+      b.captures[first.i] <= 2 &&
+      board.reduce((sum,c)=>sum+Number(c === 1),0) === b.captures[first.i];
+    if (isolate) screen(opening);
+    if (!shortlist) {
+      survey();
+      if (large && !first.forcing && strategic[agenda[0]] >= 5) publish(agenda[0]);
+      preparations();
+      wallExposure();
+      perimeter();
+      threeGaps();
+      develop();
+      for (const side of [2, 1]) if (alarms[side].length) ladderRisk(side);
+      for (let i = 0; i < n; i++) priority[i] += 400 * sharedLadder[i];
+      check();
+      if (!exact && n <= 2500) screen(inspect(board, 1, 0, 1, -1).moves);
+    }
+    // If the full reply screen ran out of time, keep the immediate
+    // tactical checkpoint. A shallow, unfiltered iteration can otherwise
+    // displace the only block without verifying the exchange.
+    if (shortlist?.size === 1 || (!exact && n <= 2500 && !shortlist && first.forcing)) return;
     for (let depth = 1; depth <= Math.min(free, 14); depth++) {
       visit(board, 1, depth, -Infinity, Infinity, 0);
     }
