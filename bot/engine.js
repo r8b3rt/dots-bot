@@ -55,7 +55,15 @@ function search(board, w, h, red, free, deadline, publish, last) {
   const alarms = [null, [], []];
   const pairs = [];
   const defenses = new Set();
+  const peakBlocks = new Set();
+  const relief = new Float64Array(n);
+  const pressure = new Float64Array(n);
+  const escape = new Float64Array(n);
+  const routeWeight = new Float64Array(n);
+  const sharedLadder = new Int32Array(n);
+  const ladder = new Int32Array(n);
   const shared = new Int32Array(n);
+  const counter = new Int32Array(n);
   const splitRisk = new Int32Array(n);
   const addedRisk = new Int32Array(n);
   const danger = new Float64Array(n);
@@ -70,7 +78,40 @@ function search(board, w, h, red, free, deadline, publish, last) {
     const until = now() + (deadline - now()) * 0.1;
     for (const attacker of [2, 1]) {
       const weights = new Float64Array(n);
-      for (const { exits, size, mandatory } of wallCuts(board, cross, attacker, () => now() >= until)) {
+      const wide = attacker === 2 && n - free <= n / 2;
+      const limit = wide ? Math.min(12, 1 + Math.ceil(Math.sqrt(n) / 3)) : 4;
+      const cuts = wallCuts(board, cross, attacker, () => now() >= until, limit, graphs[3-attacker].seen);
+      for (const { exits, outer, size, mandatory, victims } of cuts) {
+        // A unique pivot with two interchangeable closing routes can
+        // create several double threats without committing to either.
+        if (attacker === 1 && exits.length === 3 && mandatory.length === 1 && victims >= 5) {
+          const pivot = mandatory[0];
+          pressure[pivot] = Math.max(pressure[pivot], victims);
+          priority[pivot] += 300 * victims;
+        }
+        // With no common exit the attacker can shift the wall. Contest
+        // its far side before extending our own trapped group.
+        if (wide && !mandatory.length && exits.length <= 4 && victims >= 4 * exits.length) {
+          for (const i of [...outer, ...exits]) {
+            const contact = diagonal[i].filter(j => board[j] === 2).length;
+            const support = cross[i].filter(j => board[j] === 1).length;
+            const open = outer.includes(i) && contact && !support;
+            const rim = outer.includes(i) ? outer : exits;
+            const isolated = !cross[i].some(j => rim.includes(j)) &&
+              !diagonal[i].some(j => rim.includes(j));
+            const weight = victims * 100 + (open ? 80 : 0) + (isolated && exits.length === 3 ? 100 : 0) + 10 * contact;
+            relief[i] = Math.max(relief[i], weight);
+            priority[i] += weight;
+          }
+        }
+        if (wide && exits.length >= 3 && mandatory.length && mandatory.length < exits.length &&
+            victims >= 5 && (exits.length <= 4 || victims >= 1.75 * exits.length)) {
+          for (const i of mandatory) {
+            escape[i] = Math.max(escape[i], victims / exits.length);
+            priority[i] += 200 * size;
+          }
+        }
+        if (exits.length >= 4) continue;
         if (attacker === 2) {
           for (const i of mandatory) shared[i] += size;
         }
@@ -99,10 +140,17 @@ function search(board, w, h, red, free, deadline, publish, last) {
         copy[i] = side;
         captureTopology(copy, w, h, side, 3 - side, null, trial);
         copy[i] = 0;
-        let first = 0, second = 0, pool = 0, end = -1;
+        let first = 0, second = 0, pool = 0, end = -1, width = 0;
         for (let j = 0; j < n; j++) {
-          if (board[j] || j === i || !rival.seen[j]) continue;
-          const gain = trial.captures[j] - base.captures[j];
+          if (board[j] || j === i) continue;
+          let gain = trial.captures[j] - base.captures[j];
+          if (!rival.seen[j]) {
+            if (gain <= 0 || side !== red) continue;
+            // A red closure inside blue territory can revive immediately.
+            copy[i] = side;
+            gain = applyMove(copy, j, w, h, side, 3-side, null, red).captured - base.captures[j];
+            copy[i] = 0;
+          }
           if (side === 2 && gain > 0 && !base.captures[j]) {
             const route = Math.min(i, j) * n + Math.max(i, j);
             if (!routes.has(route)) {
@@ -110,15 +158,19 @@ function search(board, w, h, red, free, deadline, publish, last) {
               pairs.push({ left: i, right: j, size: gain });
             }
           }
+          if (gain > 0) width++;
           if (gain > first) { second = first; first = gain; end = j; }
           else second = Math.max(second, gain);
           pool = Math.max(pool, trial.pools[j] - base.pools[j]);
         }
-        if (first) alarms[side].push({ i, end, first, second });
+        if (first) alarms[side].push({ i, end, first, second, width });
         if (side === 2 && first) {
           danger[i] = Math.min(5000, first * 520 + second * 1200);
         }
-        if (side === 1) forcedGain[i] = second;
+        if (side === 1) {
+          forcedGain[i] = second;
+          counter[i] = first;
+        }
         priority[i] += 620 * first + 1800 * second + 155 * pool;
         preference[i] += (side === 1 ? 1 : 0.18) *
           (Math.min(3, first) * 32 + Math.min(3, second) * 235 + Math.min(4, pool) * 16);
@@ -129,10 +181,12 @@ function search(board, w, h, red, free, deadline, publish, last) {
   // If two extra stones turn a quiet wall into a large one-move capture,
   // collect the three missing points. A common gap can stop every route.
   function threeGaps() {
-    if (exact || n > 625 || pairs.some(p => p.size >= 3) || defenses.size
-      || alarms[2].some(p => p.second > 0)
-      || a.captures.some((v, i) => v && !board[i]) || b.captures.some((v, i) => v && !board[i])) return;
-    const until = now() + (deadline - now()) * 0.21;
+    if (exact || n > 625 || pairs.some(p => p.size >= 3)
+      || a.captures.some((v, i) => v && !board[i] && b.seen[i])
+      || b.captures.some((v, i) => v && !board[i] && a.seen[i])) return;
+    // Dense fronts need more probes. Keep at least half the remaining
+    // clock for verifying replies and completing the search.
+    const until = now() + (deadline - now()) * 0.44;
     const frontier = [];
     for (let i = 0; i < n; i++) {
       if (board[i] || !a.seen[i] || !b.seen[i]) continue;
@@ -165,14 +219,32 @@ function search(board, w, h, red, free, deadline, publish, last) {
       }
       copy[i] = 0;
     }
-    if (routes.length < 2) return;
+    if (!routes.length) return;
+    if (routes.length === 1) {
+      // Keep the initiative if an attacking move also interrupts the wall.
+      for (const i of routes[0].gaps) {
+        if (counter[i] >= 2 && routes[0].size >= 5) {
+          routeWeight[i] = routes[0].size;
+          priority[i] += 800 * routes[0].size;
+        }
+      }
+      return;
+    }
     const peak = routes.reduce((v, r) => Math.max(v, r.size), 0);
-    const urgent = routes.filter(r => r.size * 2 >= peak);
-    for (const i of urgent[0].gaps) {
-      if (!urgent.every(r => r.gaps.includes(i))) continue;
+    const urgent = routes.filter(r => r.size === peak);
+    if (peak < 8 && alarms[2].some(p => p.second) && !alarms[1].some(p => p.first >= 3)) return;
+    const frequency = new Map();
+    for (const {gaps} of urgent) {
+      for (const i of gaps) frequency.set(i, (frequency.get(i) ?? 0) + 1);
+    }
+    const most = Math.max(...frequency.values());
+    if (most < 2 || most < urgent.length - 1) return;
+    for (const [i, count] of frequency) {
+      if (count < most) continue;
+      routeWeight[i] = peak * count;
       priority[i] += 2000 * peak + 250 * shared[i];
       preference[i] += 140 * peak + 40 * shared[i];
-      if (urgent.length > 1) defenses.add(i);
+      defenses.add(i);
     }
   }
 
@@ -213,7 +285,10 @@ function search(board, w, h, red, free, deadline, publish, last) {
       const removesPeak = opened[i] === peaks;
       const weight = Math.min(7, weights[i]) * (leading ? 85 : 46);
       const bonus = removesPeak && largest >= 2 ? Math.min(5, largest) * (leading ? 270 : 135) : 0;
-      if (removesPeak && largest >= (leading ? 2 : 3)) defenses.add(i);
+      if (removesPeak && largest >= (leading ? 2 : 3)) {
+        defenses.add(i);
+        peakBlocks.add(i);
+      }
       preference[i] += weight + bonus;
       priority[i] += weight + bonus;
     }
@@ -223,7 +298,7 @@ function search(board, w, h, red, free, deadline, publish, last) {
   // the direct block, look for a second closing route near either end.
   function ladderRisk(side) {
     const rival = 3 - side;
-    if (graphs[side].captures.some((v, j) => v && !board[j])) return;
+    if (graphs[side].captures.some((v, j) => v > 1 && !board[j])) return;
     const until = now() + (deadline - now()) * 0.12;
     const scratch = workspace(n);
     alarms[side].sort((x, y) => y.first - x.first);
@@ -266,10 +341,12 @@ function search(board, w, h, red, free, deadline, publish, last) {
             if (size > top) { next = top; top = size; }
             else next = Math.max(next, size);
           }
+          if (side === 2 && next >= 4 && first >= 4) sharedLadder[j] += Math.min(first, next);
           risk = Math.max(risk, Math.min(first, next));
         }
       }
       if (risk) {
+        if (!second) ladder[i] = Math.max(ladder[i], risk);
         preference[i] += risk === 1 ? 55 : Math.min(6000, 620 * risk);
         priority[i] += 2200 * risk;
         if (side === 2) danger[i] += 1200 * risk;
@@ -277,13 +354,172 @@ function search(board, w, h, red, free, deadline, publish, last) {
     }
   }
 
+  // Evaluate a double threat after an actual move. A reply can occupy
+  // a finish, capture the attacking wall or close a defensive pocket.
+  // Other placements cannot destroy a wall or invalidate both finishes.
+  function forkFloor(pos, attacker, scan, until) {
+    const defender = 3 - attacker;
+    const sign = attacker === 1 ? 1 : -1;
+    const wins = scan.captures[attacker];
+    if (wins.length < 2) return 0;
+    const answers = new Set([...wins, ...scan.captures[defender]].map(m => m.index));
+    const graph = workspace(n);
+    captureTopology(pos, w, h, defender, attacker, null, graph);
+    for (let i = 0; i < n; i++) if (!pos[i] && graph.pools[i]) answers.add(i);
+    const before = sign * materialScore(pos);
+    let floor = wins[1].count;
+    for (const i of answers) {
+      if (now() >= until) return 0;
+      const reply = applyMove(pos, i, w, h, defender, attacker, null, red).board;
+      let gain = -Infinity;
+      for (const { index } of wins) {
+        if (index === i) continue;
+        const closed = applyMove(reply, index, w, h, attacker, defender, null, red).board;
+        gain = Math.max(gain, sign * materialScore(closed) - before);
+        if (gain >= floor) break;
+      }
+      if (gain <= 0) return 0;
+      floor = Math.min(floor, gain);
+    }
+    return floor;
+  }
+
+  // Evaluate remaining two-move threats on the board after a proposed
+  // block. Count each pair once, including newly endangered defenders.
+  function residual(pos, until) {
+    const scratch = workspace(n);
+    const visible = enclosed(pos, w, h, 1);
+    const routes = new Set();
+    let peak = 0, burden = 0;
+    for (let i = 0; i < n; i++) {
+      if (pos[i] || visible[i]) continue;
+      if (!cross[i].some(j => pos[j] === 2) && !diagonal[i].some(j => pos[j] === 2)) continue;
+      if (now() >= until) return null;
+      pos[i] = 2;
+      captureTopology(pos, w, h, 2, 1, null, scratch);
+      for (let j = 0; j < n; j++) {
+        if (pos[j] || !scratch.captures[j] || (visible[j] && red !== 2)) continue;
+        const key = Math.min(i,j) * n + Math.max(i,j);
+        if (routes.has(key)) continue;
+        const count = visible[j] ? applyMove(pos, j, w, h, 2, 1, visible, red).captured : scratch.captures[j];
+        routes.add(key);
+        peak = Math.max(peak, count);
+        burden += count;
+      }
+      pos[i] = 0;
+    }
+    return { peak, burden };
+  }
+
   // Evaluate the immediate exchange before spending time on distant lines.
   // A block can revive stones or destroy a wall, so replay actual captures.
+  // Develop only in quiet positions. A boundary contact anchors every
+  // orthogonally connected stone, even if the opposing line closes later.
+  const development = new Float64Array(n);
+  function develop() {
+    if (exact || n > 1600 || Math.min(w,h) < 6) return;
+    const score = materialScore(board);
+    const count = (cells, side) => cells.filter(j => board[j] === side).length;
+    const friendly = [], hostile = [];
+    let reserve = 0;
+    for (let i = 0; i < n; i++) {
+      if (board[i] === 1) friendly.push(i);
+      if (board[i] === 2) hostile.push(i);
+      if (!board[i]) reserve += b.seen[i] > 0 ? Number(!a.seen[i]) : -Number(!!a.seen[i]);
+    }
+    const distance = (i,j) => Math.abs(i%w-j%w) + Math.abs(Math.floor(i/w)-Math.floor(j/w));
+    const quiet = !pairs.length && !alarms[1].some(p => p.first > 1);
+    const opening = !score && n-free < Math.sqrt(n);
+    const compact = opening && !reserve && friendly.length >= 3 && !alarms[1].length &&
+      friendly.every(i => friendly.every(j => distance(i,j) <= 3)) &&
+      hostile.some(i => count(cross[i],2) >= 1) &&
+      hostile.every(i => friendly.some(j => distance(i,j) <= 2) || friendly.every(j => distance(i,j) > 6));
+    for (let i = 0; i < n; i++) {
+      if (board[i] || !a.seen[i] || !b.seen[i] || addedRisk[i]) continue;
+      const own = count(cross[i],1), enemy = count(cross[i],2);
+      const link = count(diagonal[i],1), split = count(diagonal[i],2);
+      const edge = cross[i].length < 4;
+      let value = 0;
+      if (edge && compact && friendly.length < Math.sqrt(n)/2) {
+        const reach = friendly.reduce((sum,j) => sum + distance(i,j),0);
+        value = Math.max(0, 100 - reach);
+      }
+      if (edge && score < 0 && own && enemy && split && n-free < n/4 &&
+          !alarms[1].some(p=>p.first>2)) value = 500 + 50 * own;
+      // Preserve an existing lead by extending the exposed flank instead
+      // of putting a new stone between two enemy neighbours.
+      if (quiet && reserve > 0 && score >= 0) {
+        if ((score > 0 || opening) && own && enemy === 0 && !edge) {
+          for (const j of cross[i]) {
+            if (counter[j] && count(cross[j],2) === 2 && !count(cross[j],1)) {
+              value = Math.max(value, 200 + split * 10);
+            }
+          }
+        }
+        if (score > 0 && counter[i] && !edge && enemy === 2 && link && reserve > score && cross[i].some(j=>cross[j].length<4)) {
+          value = Math.max(value, 2200);
+        }
+      }
+      if (!score && reserve > 0 && !alarms[1].length && b.pools[i] && !own && split >= 2) {
+        value = 300 * b.pools[i];
+      }
+      // Reinforce the end of a contested line one step from safety.
+      if (score > 0 && reserve > 0 && !pairs.length && !edge && cross[i].some(j=>cross[j].length<4)
+          && own && own+link >= 2 && enemy+split >= 2 && own+link+enemy+split >= 5) {
+        value = 300 * score + 100 * own;
+      }
+      if (opening && pairs.length === 1 && alarms[1].length >= 4 &&
+          counter[i] && enemy === 2 && link && !split && !own) {
+        value = 100 - center[i];
+      }
+      // A diagonal extension beyond a packed front can reach both
+      // wings without presenting a new target for an immediate block.
+      if (!score && !edge && !own && !enemy && link === 1 && !split &&
+          ((reserve > 0 && !alarms[1].length && !pairs.length) || alarms[1].some(p => p.first >= 10))) {
+        const ring = j => Math.max(Math.abs(j%w-i%w), Math.abs(Math.floor(j/w)-Math.floor(i/w))) === 2;
+        const support = friendly.filter(ring).length;
+        const opponents = hostile.filter(ring).length;
+        if (support >= 2 && opponents >= 4) value = 3000 + opponents * 50 - support;
+      }
+      if (value > 0) {
+        development[i] = value;
+        priority[i] += 1500 + value;
+      }
+    }
+  }
+
   function screen(candidates) {
     if (exact || n > 2500) return;
     const until = now() + (deadline - now()) * 0.18;
     const initial = materialScore(board);
-    const canTake = a.captures.some((v, j) => v && !board[j]);
+    const root = scanTopologies(board, w, h, red);
+    const canTake = root.captures[1].length > 0;
+    const direct = root.captures[2][0];
+    const threatsAfterBlock = new Map();
+    const reserve = a.pools.some((p, i) => !board[i] && p >= 3);
+    const threats = alarms[2].filter(p => p.second > 0).sort((a,b) => b.second - a.second);
+    const immediate = Boolean(direct);
+    const largestWall = alarms[2].reduce((v, t) => Math.max(v, t.first), 0);
+    const credible = new Map();
+    for (const alarm of threats.slice(0, 8)) {
+      if (now() >= until) return;
+      const prep = applyMove(board, alarm.i, w, h, 2, 1, null, red).board;
+      const pending = scanTopologies(prep, w, h, red);
+      const gain = forkFloor(prep, 2, pending, until);
+      if (gain) credible.set(alarm.i, gain);
+    }
+    const hasFork = credible.size > 0;
+    const strongest = Math.max(0, ...credible.values());
+    const bigAttack = alarms[1].some(p => p.first >= 3);
+    const urgentAttack = initial !== 0 && alarms[1].some(p => p.first > 3 && ladder[p.i] > 1);
+    const commonWall = routeWeight.some(weight => weight >= 16);
+    const stablePool = !hasFork && largestWall < 3 && !urgentAttack && !threats.some(p => p.second >= 2);
+    const maxTake = root.captures[1][0]?.count ?? 0;
+    // In an even opening without a counterattack, interrupt the only
+    // ladder at the end that splits more opposing diagonal connections.
+    const loneGap = !initial && !canTake && !immediate && !alarms[1].length &&
+      pairs.length === 1 && largestWall === 1 && n - free < n / 8 &&
+      !board.some((stone, i) => !stone && (!a.seen[i] || !b.seen[i]));
     let floor = -Infinity;
     for (const m of candidates) {
       if (now() >= until) return;
@@ -299,26 +535,144 @@ function search(board, w, h, red, free, deadline, publish, last) {
       const loss = current - worst;
       // A quiet double threat may be better than cashing in one stone.
       const fork = scan.captures[1][1]?.count ?? 0;
-      const credit = loss ? 0 : Math.max(0, Math.min(fork, forcedGain[m.i]) - 0.25);
+      let credit = loss ? 0 : Math.max(0, Math.min(fork, forcedGain[m.i]) - 0.25);
+      if (!loss && fork && canTake && current === initial &&
+          (direct?.index === m.i || (splitRisk[m.i] >= 3 && threats.length > 1))) {
+        const kept = forkFloor(after, 1, scan, until);
+        if (kept >= maxTake) {
+          const pivot = applyMove(board, m.i, w, h, 2, 1, null, red).board;
+          const possible = scanTopologies(pivot, w, h, red).captures[2];
+          const balanced = possible[1]?.count >= possible[0]?.count;
+          if (balanced || direct?.index === m.i) credit = Math.max(credit, kept + 0.2);
+        }
+      }
+      // A direct block sometimes lengthens the victim group by one.
+      // Compare that forced loss with playing the pivot immediately.
+      const exposedBlock = immediate && !loss && current === initial && b.captures[m.i] && !canTake;
+      if (exposedBlock && b.captures[m.i] < 8 && (initial < 0 || splitRisk.some(v => v > direct.count))) {
+        for (const alarm of threats.slice(0, 6)) {
+          if (alarm.i === m.i || alarm.second < b.captures[m.i]) continue;
+          const prep = applyMove(after, alarm.i, w, h, 2, 1, null, red).board;
+          if (prep[alarm.i] !== 2) continue;
+          const pending = scanTopologies(prep, w, h, red);
+          const forced = forkFloor(prep, 2, pending, until);
+          if (forced > b.captures[m.i] && forced <= b.captures[m.i] + 2) {
+            const distance = Math.abs(m.i % w - alarm.i % w) + Math.abs(Math.floor(m.i/w) - Math.floor(alarm.i/w));
+            threatsAfterBlock.set(alarm.i, forced - 0.01 * distance);
+            m.exposure = Math.max(m.exposure ?? 0, forced);
+          }
+        }
+      }
       // A smaller concession can be preferable to a double closure on a
       // large group. Give urgent forks priority over a cosmetic block.
-      const rescue = !canTake && splitRisk[m.i] >= Math.max(5, 2 * loss + 1) && current >= initial
+      const rescue = immediate && !canTake && splitRisk[m.i] >= Math.max(5, 2 * loss + 1) && current >= initial
         ? 0.6 * splitRisk[m.i] : 0;
-      m.floor = worst + credit + rescue - (loss ? 0.1 : 0);
-      if (defenses.has(m.i) && !loss && current >= initial && a.seen[m.i]) {
+      if (strongest > credit && !immediate && !canTake && credit > 0) {
+        // Do not count projected captures twice. If a counter-fork survives
+        // our preparation, compare both sequences on the same board.
+        for (const [pivot, gain] of credible) {
+          if (gain <= credit || after[pivot]) continue;
+          const prep = applyMove(after, pivot, w, h, 2, 1, null, red).board;
+          if (forkFloor(prep, 2, scanTopologies(prep, w, h, red), until) > 0) {
+            credit = 0;
+            break;
+          }
+        }
+      }
+      // A delayed fork does not pay for a larger double closure.
+      if (!immediate && !canTake && strongest > credit && strongest >= 5 && peakBlocks.size) credit = 0;
+      m.floor = worst + credit + rescue - (loss ? 0.1 : 0) - (m.exposure ?? 0);
+      if (direct?.count === 1 && !canTake && loss === 1 && sharedLadder[m.i] > largestWall) {
+        m.floor += 0.25 * sharedLadder[m.i];
+      }
+
+      if (!loss && current === initial && !immediate && !canTake) {
+        if (threats.length > 1 && counter[m.i] >= 2 * Math.max(6, ...threats.map(p => p.second))) {
+          m.cover = 200 * counter[m.i] - 25 * [...cross[m.i],...diagonal[m.i]].filter(j => board[j] === 1).length;
+        }
+        if (pressure[m.i] && !initial && largestWall <= 1 && !addedRisk[m.i] && strongest <= 1) {
+          m.cover = Math.max(m.cover ?? 0, 750 * pressure[m.i]);
+        }
+        if (relief[m.i] >= Math.max(1000, 300 * largestWall) && strongest <= 1 && initial < 0) {
+          m.cover = Math.max(m.cover ?? 0, relief[m.i] + 100 * fork);
+        }
+        if (stablePool && a.pools[m.i] >= 2) {
+          m.cover = Math.max(m.cover ?? 0, a.pools[m.i] * 650);
+        }
+      }
+      const counterAvailable = bigAttack || cross[m.i].filter(j => board[j] === 1).length >= 2;
+      const smallFork = credible.has(m.i) && (initial || threats.length > 1 || !counterAvailable);
+      const closeGap = (initial > 0 || loneGap) && largestWall === 1 && !canTake &&
+        pairs.some(p => p.left === m.i || p.right === m.i);
+      const guard = defenses.has(m.i) || credible.get(m.i) >= 2 || smallFork || closeGap;
+      if (guard && !loss && current >= initial && a.seen[m.i]) {
         // With a lead, preserve territory and prefer an active block
         // close to the latest incursion when the same wall has two exits.
         const distance = last ? Math.abs(m.i % w - last[0]) + Math.abs(Math.floor(m.i / w) - last[1]) : 0;
         m.cover = 300 * a.pools[m.i] + Math.max(0, 100 - distance)
           + 150 * (scan.captures[1][0]?.count ?? 0) - 200 * addedRisk[m.i]
-          + 400 * splitRisk[m.i];
+          + 400 * (credible.get(m.i) ?? 0) + 10 * splitRisk[m.i]
+          + 150 * (threats.find(p => p.i === m.i)?.width ?? 0);
+        if (loneGap) m.cover += 30 * diagonal[m.i].filter(j => board[j] === 2).length;
+      }
+      if (!immediate && !canTake && !loss && current === initial && a.seen[m.i]) {
+        const coverRoutes = routeWeight[m.i] >= 16 || (routeWeight[m.i] &&
+          (!hasFork || bigAttack || counter[m.i]) && (largestWall < 2 || routeWeight[m.i] >= 12));
+        if (coverRoutes && strongest < 3) {
+          m.cover = Math.max(m.cover ?? 0, 150 * routeWeight[m.i] + 250 * counter[m.i]);
+        }
+        if (initial && ladder[m.i] >= Math.max(3, largestWall) && !threats.length) m.cover = Math.max(m.cover ?? 0, 800 * ladder[m.i]);
+        if (!commonWall && escape[m.i] && largestWall <= 2 && (!hasFork || escape[m.i] >= 2.5) && !reserve && (!routeWeight[m.i] || !hasFork || bigAttack)) {
+          const distance = last ? Math.abs(m.i % w - last[0]) + Math.abs(Math.floor(m.i/w) - last[1]) : 0;
+          const stops = pairs.reduce((sum, p) => sum + (p.left === m.i || p.right === m.i ? p.size : 0), 0);
+          m.cover = Math.max(m.cover ?? 0, 700 * escape[m.i] + 30 * counter[m.i]
+            + 100 * (stops - addedRisk[m.i]) + 50 * a.pools[m.i] - distance);
+        }
+      }
+      if (!immediate && !canTake && !loss && current === initial && (!hasFork && largestWall <= 2 || development[m.i] >= 3000 && strongest <= 1) && development[m.i]) {
+        m.cover = Math.max(m.cover ?? 0, development[m.i]);
       }
       floor = Math.max(floor, m.floor);
       safety[m.i] = 100 * Math.min(3, worst - initial) - 330 * Math.min(3, loss);
     }
+    if (now() >= until) return;
+    for (const m of candidates) {
+      if (!threatsAfterBlock.has(m.i)) continue;
+      m.floor += 0.1 + 0.01 * threatsAfterBlock.get(m.i);
+      floor = Math.max(floor, m.floor);
+    }
     const safe = candidates.filter(m => m.floor >= floor);
+    const guards = safe.filter(m => m.cover > 0 && (!commonWall || routeWeight[m.i]) &&
+      (defenses.has(m.i) || escape[m.i] || credible.has(m.i)));
+    if (!immediate && !canTake && guards.length >= 2 && guards.length <= 6 && n <= 1024) {
+      const risks = [];
+      const stop = now() + (deadline - now()) * 0.13;
+      for (const m of guards) {
+        const pos = applyMove(board, m.i, w, h, 1, 2, null, red).board;
+        const risk = residual(pos, stop);
+        if (!risk) break;
+        risks.push(risk);
+      }
+      if (risks.length === guards.length) {
+        const low = Math.min(...risks.map(r => r.peak + r.burden * 0.4));
+
+        for (const [k,m] of guards.entries()) {
+          if (risks[k].peak + risks[k].burden * 0.4 > low) m.cover = 0;
+        }
+      }
+    }
+    if (!immediate && !canTake && largestWall >= 6 && (!initial || (initial < 0 && largestWall >= 8 && !hasFork))) {
+      for (const m of safe) {
+        if (peakBlocks.has(m.i) && m.cover > 0) {
+          const outside = !diagonal[m.i].some(j => board[j] === 1);
+          m.cover += 500 * largestWall + (outside && largestWall >= 8 ? 100 : 0);
+        }
+      }
+    }
     const cover = Math.max(0, ...safe.map(m => m.cover ?? 0));
+    if (cover) safe.sort((x, y) => x.i - y.i);
     shortlist = new Set(safe.filter(m => !cover || m.cover === cover).map(m => m.i));
+    if (cover && shortlist.size > 1) shortlist = new Set([shortlist.values().next().value]);
     publish(shortlist.values().next().value);
   }
 
@@ -466,7 +820,9 @@ function search(board, w, h, red, free, deadline, publish, last) {
     wallExposure();
     perimeter();
     threeGaps();
+    develop();
     for (const side of [2, 1]) if (alarms[side].length) ladderRisk(side);
+    for (let i = 0; i < n; i++) priority[i] += 400 * sharedLadder[i];
     check();
     if (!exact && n <= 2500) screen(inspect(board, 1, 0, 1, -1).moves);
     if (shortlist?.size === 1) return;

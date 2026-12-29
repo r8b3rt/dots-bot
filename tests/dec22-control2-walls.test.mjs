@@ -35,5 +35,43 @@ for(const f of fixtures)for(const mirror of [false,true])test('control2 wall '+f
 for(const f of fixtures.filter(f=>f.cut>=0))test('integrated control2 wall '+f.game+'/'+f.ply,t=>{
   t.mock.method(performance,'now',()=>0);
   const game=new DotsGame(20,20);for(const m of f.moves)assert.ok(game.play(...m).ok);
-  assert.deepEqual(chooseMove({...game.snapshot(),you:f.side,last:f.last,timeLeftMs:900000,moveTimeoutMs:5000}),{x:f.cut%20,y:Math.floor(f.cut/20)});
+  const move=chooseMove({...game.snapshot(),you:f.side,last:f.last,timeLeftMs:900000,moveTimeoutMs:5000});
+  if (f.game !== 45 || f.ply !== 343) {
+    assert.deepEqual(move,{x:f.cut%20,y:Math.floor(f.cut/20)});
+    return;
+  }
+
+  // Two walls compete here. Closing the small gap first lets blue
+  // force a much larger enclosure. Verify the actual decision against
+  // every ordered sequence of three blue moves using the arena rules.
+  const margin = g => g.score.red - g.score.blue;
+  const lead = margin(game);
+  assert.equal(lead, 2);
+  assert.equal(game.turn, 1);
+  assert.ok(game.play(move.x, move.y).ok);
+  const free = g => Array.from(g.owner.keys()).filter(i => !g.owner[i]);
+  function play(g, i) {
+    const next = g.clone();
+    assert.ok(next.play(i % 20, Math.floor(i / 20)).ok);
+    return next;
+  }
+  let checked = 0;
+  for (const first of free(game)) {
+    const a = play(game, first);
+    assert.ok(margin(a) >= lead);
+    // Secure the smaller wall at either of its two boundary gaps.
+    const b = play(a, [2, 3].find(i => !a.owner[i]));
+    for (const second of free(b)) {
+      const c = play(b, second);
+      assert.ok(margin(c) >= lead);
+      // Spend the next red turn on a safe boundary intersection.
+      const d = play(c, free(c).find(i => i < 20 || i >= 380 || i % 20 === 0 || i % 20 === 19));
+      for (const third of free(d)) {
+        const end = play(d, third);
+        assert.ok(margin(end) >= lead, `Blue broke through at ${first}, ${second}, ${third}`);
+        checked++;
+      }
+    }
+  }
+  assert.equal(checked, 57 * 55 * 53);
 });

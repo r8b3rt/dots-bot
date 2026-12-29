@@ -1,8 +1,8 @@
 // Minimum number of empty intersections required to seal an escape route.
 // Split each cell into input/output vertices. Live defenders and dead stones
 // cannot be occupied by the attacker, so give those vertices high capacity.
-// At four disjoint exits the group is outside our tactical horizon.
-export function wallCuts(board, cross, attacker, stop) {
+// At the configured number of disjoint exits the group is outside our tactical horizon.
+export function wallCuts(board, cross, attacker, stop, limit = 4, outside) {
   const sink = board.length * 2;
   const edges = Array.from({ length: sink + 1 }, () => []);
   const to = [], capacity = [];
@@ -14,10 +14,10 @@ export function wallCuts(board, cross, attacker, stop) {
   }
   for (let i = 0; i < board.length; i++) {
     if (board[i] === attacker) continue;
-    connect(i * 2, i * 2 + 1, board[i] ? 4 : 1);
-    if (cross[i].length < 4) connect(i * 2 + 1, sink, 4);
+    connect(i * 2, i * 2 + 1, board[i] || (outside && !outside[i]) ? limit : 1);
+    if (cross[i].length < 4) connect(i * 2 + 1, sink, limit);
     for (const j of cross[i]) {
-      if (board[j] !== attacker) connect(i * 2 + 1, j * 2, 4);
+      if (board[j] !== attacker) connect(i * 2 + 1, j * 2, limit);
     }
   }
   const parent = new Int32Array(sink + 1);
@@ -44,7 +44,7 @@ export function wallCuts(board, cross, attacker, stop) {
     if (anchored) continue;
     residual.set(capacity);
     const start = 2 * i;
-    for (let flow = 0; flow < 4; flow++) {
+    for (let flow = 0; flow < limit; flow++) {
       parent.fill(-1);
       parent[start] = -2;
       queue[0] = start;
@@ -61,8 +61,10 @@ export function wallCuts(board, cross, attacker, stop) {
       if (parent[sink] < 0) {
         if (flow >= 2) {
           const exits = [];
+          let victims = 0;
           for (let k = 0; k < tail; k++) {
             const v = queue[k];
+            if (!(v & 1) && board[v / 2] === 3 - attacker) victims++;
             if (!(v & 1) && parent[v + 1] === -1) exits.push(v / 2);
           }
           // An edge belonging to every minimum cut has its input on the
@@ -80,7 +82,12 @@ export function wallCuts(board, cross, attacker, stop) {
             }
           }
           const mandatory = exits.filter(j => reachesSink[j * 2 + 1]);
-          cuts.push({ exits, mandatory, size: group.length });
+          // The complement of the sink-reachable set gives the outermost minimum cut.
+          const outer = [];
+          for (let j = 0; j < board.length; j++) {
+            if (!board[j] && !reachesSink[2*j] && reachesSink[2*j+1]) outer.push(j);
+          }
+          cuts.push({ exits, outer, mandatory, victims, size: group.length });
         }
         break;
       }
