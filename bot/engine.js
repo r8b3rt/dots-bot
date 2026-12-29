@@ -1,5 +1,6 @@
+import { territoryPlans, escapeRoutes } from './territory.js';
 import { wallCuts } from './walls.js';
-import { applyMove, buildBoard, captureTopology, findFreeIndex, enclosed, materialScore, scanTopologies } from './rules.js';
+import { reserveMargin, applyMove, buildBoard, captureTopology, findFreeIndex, enclosed, materialScore, scanTopologies } from './rules.js';
 import { requestBudget } from './time-budget.js';
 import { infiniteFallback } from './field-profile.js';
 
@@ -125,14 +126,88 @@ function search(board, w, h, red, free, deadline, publish, last) {
     }
   }
 
+  // Survey the entire field before enumerating local threats. Price each
+  // missing intersection twice: expensive cuts isolate urgent pockets,
+  // cheaper ones identify a developing outer wall.
+  const large = n > 1600;
+  const strategic = new Float64Array(n);
+  const agenda = [];
+  function survey() {
+    if (exact || n > 2500 || n < 100 || n-free < 16) return;
+    const stopAt = now() + (deadline-now()) * (large ? 0.45 : 0.21);
+    const stop = () => now() >= stopAt;
+    // When short of waiting moves on a compact board, preserve the
+    // existing reserve search instead of chasing speculative territory.
+    if (!large && reserveMargin(board,w,h) < 0) return;
+    const live = board.reduce((sum,c)=>sum+Number(c === 1),0);
+    const ours = escapeRoutes(board, cross, 1, a);
+    const theirs = large && escapeRoutes(board, cross, 2, b);
+    const planValues = new Float64Array(n);
+    const urgency = new Float64Array(n);
+    // Complete the urgent pass for both colours before the wider one.
+    // A deadline in a later pass must not discard earlier complete cuts.
+    const enemy = board.reduce((sum,c)=>sum+Number(c === 2),0);
+    passes: for (const price of large ? [18,6] : [6,3]) {
+      for (const side of large ? [2,1] : [2]) {
+        if ((side === 2 ? enemy : live) < 4) continue;
+        const routes = side === 2 ? ours : theirs;
+        const plans = territoryPlans(board, cross, side, graphs[side], graphs[3-side], price, stop);
+        if (!plans) break passes;
+        for (const {stones,pool,exits,fixed,gains} of plans) {
+          const cost = exits.length;
+          const encircled = !large && cost <= 4 && stones >= 8 && stones * 2 >= live && pool >= 6;
+          if (!large && !encircled && (price < 6 || cost !== 2 || stones < 10 || pool < 6)) continue;
+          if (cost > 12) continue;
+          const stake = stones + pool * 0.4;
+          const value = stake / cost;
+          for (const i of exits) {
+            if (board[i] || !a.seen[i] || !b.seen[i]) continue;
+            const onRoute = Math.min(1, routes.weight[i] / Math.max(1,stones));
+            const anchor = routes.distance[i] === 1;
+            const gain = gains.get(i) ?? 0;
+            const importance = value * (0.65 + 0.35 * onRoute + 0.25 * Number(anchor)
+              + 0.1 * Number(fixed.includes(i))) * (side === 2 ? 1 : 0.8) + gain;
+            planValues[i] = Math.max(planValues[i], importance);
+            if (cost <= 5 && (side === 2 || large)) {
+              urgency[i] = Math.max(urgency[i], importance * (cost === 2 ? 1.4 : 1) * (encircled ? 3 : 1));
+            }
+          }
+        }
+      }
+    }
+    for (let i=0; i<n; i++) {
+      if (board[i] || !a.seen[i] || !b.seen[i]) continue;
+      const weight = ours.weight[i];
+      if (large) {
+        const anchor = ours.distance[i] === 1 && cross[i].some(j => board[j] === 1);
+        const progress = (anchor ? 2 : 0.45) * Math.min(weight, 30)
+          + 0.22 * Math.min(20, theirs.weight[i]);
+        preference[i] += 12 * progress + 110 * Math.min(12,a.pools[i]) + 105 * Math.min(12,b.pools[i]);
+        priority[i] += 35 * progress;
+        const pool = Math.max(a.pools[i],b.pools[i]);
+        if (pool >= 4) urgency[i] = Math.max(urgency[i], pool * 0.6);
+      }
+      if (!planValues[i] && !urgency[i]) continue;
+      priority[i] += 300 * planValues[i];
+      preference[i] += 50 * Math.min(14,planValues[i]);
+      strategic[i] = urgency[i];
+      agenda.push(i);
+    }
+    agenda.sort((i,j)=>strategic[j]-strategic[i] || i-j);
+  }
+
   function preparations() {
     if (exact || n > 2500) return;
-    const until = now() + (deadline - now()) * 0.16;
+    const until = now() + (deadline - now()) * (large ? 0.34 : 0.16);
     const trial = workspace(n);
     const routes = new Set();
     const copy = board.slice();
-    for (let i = 0; i < n; i++) {
-      if (board[i] || now() >= until) continue;
+    const planned = new Set(agenda);
+    for (let k = -agenda.length; k < n; k++) {
+      if (k >= 0 && planned.has(k)) continue;
+      const i = k < 0 ? agenda[k + agenda.length] : k;
+      if (now() >= until) break;
+      if (board[i]) continue;
       for (const side of [1, 2]) {
         const base = graphs[side], rival = graphs[3 - side];
         if (!rival.seen[i] || !base.seen[i] || base.captures[i]) continue;
@@ -490,8 +565,9 @@ function search(board, w, h, red, free, deadline, publish, last) {
 
   function screen(candidates) {
     if (exact || n > 2500) return;
-    const until = now() + (deadline - now()) * 0.18;
+    const until = now() + (deadline - now()) * (large ? 0.32 : 0.18);
     const initial = materialScore(board);
+    const reserves = large ? reserveMargin(board,w,h) : 0;
     const root = scanTopologies(board, w, h, red);
     const canTake = root.captures[1].length > 0;
     const direct = root.captures[2][0];
@@ -526,11 +602,16 @@ function search(board, w, h, red, free, deadline, publish, last) {
       const after = applyMove(board, m.i, w, h, 1, 2, null, red).board;
       const scan = scanTopologies(after, w, h, red);
       const current = materialScore(after);
+      // In an exchange the opponent may prefer a smaller capture that
+      // secures hundreds of future moves. Compare the resulting boards.
       let worst = current;
+      let exchange = Infinity;
       for (const reply of scan.captures[2]) {
         if (now() >= until) return;
         const leaf = applyMove(after, reply.index, w, h, 2, 1, null, red).board;
-        worst = Math.min(worst, materialScore(leaf));
+        const net = materialScore(leaf);
+        worst = Math.min(worst, net);
+        if (large) exchange = Math.min(exchange, net + 0.4 * (reserveMargin(leaf,w,h)-reserves));
       }
       const loss = current - worst;
       // A quiet double threat may be better than cashing in one stone.
@@ -549,6 +630,21 @@ function search(board, w, h, red, free, deadline, publish, last) {
       // A direct block sometimes lengthens the victim group by one.
       // Compare that forced loss with playing the pivot immediately.
       const exposedBlock = immediate && !loss && current === initial && b.captures[m.i] && !canTake;
+      // Extending a chain can create an entirely new fork absent at
+      // the root. Prove it after the block, including all countercaptures.
+      if (exposedBlock && initial >= 0 && direct.count >= 3 && !scan.captures[1].length && n <= 1024) {
+        for (const i of [...cross[m.i],...diagonal[m.i]]) {
+          if (after[i] || !a.seen[i] || now() >= until) continue;
+          const prep = applyMove(after,i,w,h,2,1,null,red).board;
+          const pending = scanTopologies(prep,w,h,red);
+          if (!(pending.captures[2][1]?.count > direct.count)) continue;
+          const forced = forkFloor(prep,2,pending,until);
+          if (forced > direct.count && candidates.some(c => c.i === i)) {
+            threatsAfterBlock.set(i,forced);
+            m.exposure = Math.max(m.exposure ?? 0,forced);
+          }
+        }
+      }
       if (exposedBlock && b.captures[m.i] < 8 && (initial < 0 || splitRisk.some(v => v > direct.count))) {
         for (const alarm of threats.slice(0, 6)) {
           if (alarm.i === m.i || alarm.second < b.captures[m.i]) continue;
@@ -582,6 +678,10 @@ function search(board, w, h, red, free, deadline, publish, last) {
       // A delayed fork does not pay for a larger double closure.
       if (!immediate && !canTake && strongest > credit && strongest >= 5 && peakBlocks.size) credit = 0;
       m.floor = worst + credit + rescue - (loss ? 0.1 : 0) - (m.exposure ?? 0);
+      if (large && (immediate || canTake)) {
+        const kept = current + 0.4 * (reserveMargin(after,w,h)-reserves);
+        m.floor += Math.min(kept,exchange) - worst;
+      }
       if (direct?.count === 1 && !canTake && loss === 1 && sharedLadder[m.i] > largestWall) {
         m.floor += 0.25 * sharedLadder[m.i];
       }
@@ -666,6 +766,19 @@ function search(board, w, h, red, free, deadline, publish, last) {
         if (peakBlocks.has(m.i) && m.cover > 0) {
           const outside = !diagonal[m.i].some(j => board[j] === 1);
           m.cover += 500 * largestWall + (outside && largestWall >= 8 ? 100 : 0);
+        }
+      }
+    }
+    // A provably losing reply cannot be rescued by positional bonuses.
+    // Among equally safe moves prefer preventing a large reserve swing.
+    if (!immediate && !canTake) {
+      for (const m of safe) {
+        const value = strategic[m.i];
+        const relevant = value >= Math.max(large ? 5 : 10, 1.5 * largestWall)
+          || (value >= 10 && peakBlocks.has(m.i));
+        const safeRace = strongest < 4 || (large && (value > 5 * strongest || credible.has(m.i)));
+        if (relevant && safeRace) {
+          m.cover = Math.max(m.cover ?? 0, 320 * value + 400 * (credible.get(m.i) ?? 0));
         }
       }
     }
@@ -816,6 +929,8 @@ function search(board, w, h, red, free, deadline, publish, last) {
   try {
     const first = inspect(board, 1, 0, 1, -1).moves[0];
     publish(first.i);
+    survey();
+    if (large && !first.forcing && strategic[agenda[0]] >= 5) publish(agenda[0]);
     preparations();
     wallExposure();
     perimeter();
@@ -897,7 +1012,7 @@ export function chooseMove(request, options = {}) {
   // On large sparse boards keep all stones and a four-cell escape margin.
   // Never crop a remote group, and map every checkpoint back to arena space.
   let left = 0, top = 0, w = width, h = height, position = board;
-  if (board.length > 1600 && board.length - free < 500) {
+  if (board.length > 1600 && board.length - free < (board.length <= 2500 ? 16 : 500)) {
     let right = 0, bottom = 0;
     left = width;
     top = height;
